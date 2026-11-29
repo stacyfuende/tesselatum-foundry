@@ -256,6 +256,21 @@ def run_one_customer_job(
                 lease_errors.append(error)
                 stop.set()
 
+    def reconcile_heartbeat_error(outcome: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Prefer the persisted terminal state over a transient heartbeat error."""
+        try:
+            current = repository.get(
+                tenant_id=job["tenant_id"], job_id=job["job_id"]
+            )
+        except Exception:
+            return {"job_id": str(job["job_id"]), "status": "lease_uncertain"}
+        status = current.get("status")
+        if status in {"succeeded", "failed", "cancelled", "timed_out"}:
+            if status == "succeeded" and outcome is not None:
+                return outcome
+            return {"job_id": str(job["job_id"]), "status": status}
+        return {"job_id": str(job["job_id"]), "status": "lease_uncertain"}
+
     heartbeat = threading.Thread(target=renew, name="foundry-job-heartbeat", daemon=True)
     heartbeat.start()
     try:
@@ -267,13 +282,13 @@ def run_one_customer_job(
             product_runner=product_runner,
         )
         if lease_errors:
-            raise CustomerJobError("The worker lease could not be renewed.")
+            return reconcile_heartbeat_error(outcome)
         return outcome
     except Exception as error:
         if isinstance(error, LeaseLost):
             return {"job_id": str(job["job_id"]), "status": "lease_lost"}
         if lease_errors:
-            return {"job_id": str(job["job_id"]), "status": "lease_uncertain"}
+            return reconcile_heartbeat_error()
         retryable = not isinstance(error, (ValueError, CustomerJobError))
         repository.fail(
             tenant_id=job["tenant_id"],
