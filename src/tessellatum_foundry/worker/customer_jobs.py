@@ -164,7 +164,7 @@ def execute_claimed_customer_job(
         expected_size_bytes=receipt.size_bytes,
     )
     artifact_metadata = {
-        "artifact_kind": "customer_product_bundle",
+        "artifact_kind": "delivery",
         "logical_name": f"{request['request_id']}-product.zip",
         "object_key": receipt.object_key,
         "media_type": receipt.media_type,
