@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:tessellatum-foundry:schema:customer-product-request:1.0.0",
+  "$id": "urn:tessellatum-foundry:schema:customer-product-request:1.1.0",
   "title": "Foundry Customer Product Request",
-  "description": "Customer-language request for a supported spatial product. It deliberately excludes execution graph and capability details.",
+  "description": "Customer-language request for a supported spatial product. Transit route requests require line geometries with stable route identifiers; they do not infer route geometry from termini.",
   "type": "object",
   "required": [
     "request_id",
@@ -18,7 +18,10 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
     },
     "job_type": {
-      "const": "standardize_site_coordinates"
+      "enum": [
+        "standardize_site_coordinates",
+        "standardize_transit_routes"
+      ]
     },
     "product_name": {
       "type": "string",
