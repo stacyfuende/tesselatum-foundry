@@ -270,8 +270,10 @@ def run_one_customer_job(
             raise CustomerJobError("The worker lease could not be renewed.")
         return outcome
     except Exception as error:
+        if isinstance(error, LeaseLost):
+            return {"job_id": str(job["job_id"]), "status": "lease_lost"}
         if lease_errors:
-            raise CustomerJobError("The worker lease could not be renewed.") from error
+            return {"job_id": str(job["job_id"]), "status": "lease_uncertain"}
         retryable = not isinstance(error, (ValueError, CustomerJobError))
         repository.fail(
             tenant_id=job["tenant_id"],
