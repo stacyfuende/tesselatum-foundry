@@ -6,6 +6,8 @@ import json
 import math
 from typing import Any
 
+from shapely.geometry import shape
+
 from tessellatum_foundry.execution.capabilities import CapabilityRegistry
 from tessellatum_foundry.execution.customer_requests import (
     prepare_customer_product_request,
@@ -82,10 +84,11 @@ def ingest_customer_geojson(
         raise CustomerSourceIngestionError(
             "Legacy embedded CRS is not accepted; declare EPSG:4326 in the request."
         )
+    is_transit = request["job_type"] == "standardize_transit_routes"
     features = payload.get("features")
     if not isinstance(features, list) or not features:
         raise CustomerSourceIngestionError(
-            "Source FeatureCollection must contain at least one site."
+            "Source FeatureCollection must contain at least one feature."
         )
     if len(features) > max_features:
         raise CustomerSourceIngestionError(
@@ -101,45 +104,37 @@ def ingest_customer_geojson(
                 f"Feature {index + 1} is not a GeoJSON Feature."
             )
         geometry = feature.get("geometry")
-        if not isinstance(geometry, dict) or geometry.get("type") != "Point":
-            raise CustomerSourceIngestionError(
-                f"Feature {index + 1} is not a Point; "
-                "this product accepts one point per site."
-            )
-        coordinates = geometry.get("coordinates")
-        valid_coordinates = (
-            isinstance(coordinates, list)
-            and len(coordinates) in (2, 3)
-            and all(
-                not isinstance(value, bool)
-                and isinstance(value, (int, float))
-                and math.isfinite(value)
-                for value in coordinates
-            )
-        )
-        if not valid_coordinates:
-            raise CustomerSourceIngestionError(
-                f"Feature {index + 1} has invalid 2D or 3D point coordinates."
-            )
-        longitude, latitude = coordinates[:2]
-        if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
-            raise CustomerSourceIngestionError(
-                f"Feature {index + 1} is outside WGS 84 coordinate bounds."
-            )
-        if not (west <= longitude <= east and south <= latitude <= north):
-            raise CustomerSourceIngestionError(
-                f"Feature {index + 1} falls outside the supported "
-                "Nairobi intake envelope."
-            )
+        allowed_types = {"LineString", "MultiLineString"} if is_transit else {"Point"}
+        if not isinstance(geometry, dict) or geometry.get("type") not in allowed_types:
+            expected = "LineString or MultiLineString" if is_transit else "Point"
+            raise CustomerSourceIngestionError(f"Feature {index + 1} must have {expected} geometry.")
         properties = feature.get("properties")
-        if properties is not None and not isinstance(properties, dict):
-            raise CustomerSourceIngestionError(
-                f"Feature {index + 1} properties must be an object or null."
-            )
-        observed_west = min(observed_west, longitude)
-        observed_south = min(observed_south, latitude)
-        observed_east = max(observed_east, longitude)
-        observed_north = max(observed_north, latitude)
+        if is_transit:
+            if not isinstance(properties, dict):
+                raise CustomerSourceIngestionError(f"Route feature {index + 1} properties must be an object.")
+            route_id_field = request.get("route_properties", {}).get("route_id_field", "route_id")
+            route_id = properties.get(route_id_field)
+            if not isinstance(route_id, (str, int)) or isinstance(route_id, bool) or not str(route_id).strip():
+                raise CustomerSourceIngestionError(f"Route feature {index + 1} is missing a non-empty route identifier in {route_id_field!r}.")
+        elif properties is not None and not isinstance(properties, dict):
+            raise CustomerSourceIngestionError(f"Feature {index + 1} properties must be an object or null.")
+        try:
+            parsed_geometry = shape(geometry)
+        except (TypeError, ValueError) as error:
+            raise CustomerSourceIngestionError(f"Feature {index + 1} has unreadable geometry.") from error
+        if parsed_geometry.is_empty or not parsed_geometry.is_valid:
+            raise CustomerSourceIngestionError(f"Feature {index + 1} geometry must be non-empty and valid.")
+        min_x, min_y, max_x, max_y = parsed_geometry.bounds
+        if not all(math.isfinite(value) for value in (min_x, min_y, max_x, max_y)):
+            raise CustomerSourceIngestionError(f"Feature {index + 1} contains non-finite coordinates.")
+        if min_x < -180 or max_x > 180 or min_y < -90 or max_y > 90:
+            raise CustomerSourceIngestionError(f"Feature {index + 1} is outside WGS 84 coordinate bounds.")
+        if min_x < west or max_x > east or min_y < south or max_y > north:
+            raise CustomerSourceIngestionError(f"Feature {index + 1} falls outside the supported Nairobi intake envelope.")
+        observed_west = min(observed_west, min_x)
+        observed_south = min(observed_south, min_y)
+        observed_east = max(observed_east, max_x)
+        observed_north = max(observed_north, max_y)
 
     request_id = request["request_id"]
     identity = hashlib.sha256(request_id.encode("utf-8")).hexdigest()[:24]
@@ -159,12 +154,12 @@ def ingest_customer_geojson(
                 observed_east,
                 observed_north,
             ],
-            "geometry_types": ["Point"],
+            "geometry_types": ["LineString", "MultiLineString"] if is_transit else ["Point"],
         },
         metadata={
             "customer_request_id": request_id,
             "source_file_name": request["source_file"]["file_name"],
-            "ingestion_validation": "customer-site-points-v1",
+            "ingestion_validation": "customer-transit-route-lines-v1" if is_transit else "customer-site-points-v1",
             "feature_count": len(features),
             "coordinate_order": "longitude, latitude",
         },
@@ -187,7 +182,7 @@ def ingest_customer_geojson(
             observed_east,
             observed_north,
         ],
-        "resolved_input_bindings": {"standardize.features": binding},
+        "resolved_input_bindings": {("standardize-routes.features" if is_transit else "standardize.features"): binding},
         "next_action": (
             "Compile the approved product plan with this immutable Artifact binding, "
             "then execute through the guarded Recipe Run service."
