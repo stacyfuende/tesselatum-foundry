@@ -46,4 +46,4 @@ The new tests use the in-memory store and fakes to verify source staging, checks
 
 `worker.runtime_adapter.adapt_local_foundry_runtime` maps the existing `LocalFoundry` artifact store, capability registry, recipe service, and contracts into the async worker's expected runtime shape. It does not instantiate a second engine or silently choose templates. Reviewed `cell_templates` and `output_bindings` must be supplied explicitly by the caller; the adapter validates that both are non-empty and preserves the original service instances.
 
-This bridges the Python interface contract only. A tenant resolver backed by local filesystem roots is still process-local and is not suitable as durable multi-worker hosting without a separate storage/isolation design.
+The existing `LocalTenantRuntimeResolver` now composes its approved Nairobi site-standardization templates and output bindings through this adapter. This bridges and wires the Python interface contract, but the resolver is backed by local filesystem roots and remains process-local; it is not suitable as durable multi-worker hosting without a separate storage/isolation design.
