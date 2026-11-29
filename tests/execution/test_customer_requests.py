@@ -91,3 +91,44 @@ def test_customer_request_rejects_path_like_file_names():
         prepare_customer_product_request(
             item, capabilities=CapabilityRegistry()
         )
+
+
+def test_transit_customer_request_resolves_to_dedicated_route_blueprint():
+    item = request()
+    item.update({
+        "request_id": "panda-roam-routes-001",
+        "job_type": "standardize_transit_routes",
+        "product_name": "Panda Roam Nairobi bus routes",
+        "source_file": {
+            "file_name": "nairobi-bus-routes.geojson",
+            "media_type": "application/geo+json",
+            "coordinate_reference_system": {"authority": "EPSG", "code": 4326},
+        },
+        "audience": "Panda Roam transit data team",
+        "decision_context": "Prepare supplied route lines for mapping and network analysis.",
+        "route_properties": {"route_id_field": "route_id"},
+    })
+
+    result = prepare_customer_product_request(
+        item, capabilities=CapabilityRegistry()
+    )
+
+    assert result["status"] == "awaiting_source_ingestion"
+    assert result["customer_summary"]["output_dataset"] == "bus route lines"
+    assert result["source_requirement"]["input_binding_key"] == "routes"
+    assert result["source_requirement"]["output_binding_id"] == "standardized-routes"
+    assert result["execution_plan"]["status"] == "planned"
+    assert result["execution_plan"]["node_order"] == ["standardize-routes"]
+    assert result["blueprint"]["blueprint_id"] == (
+        "nairobi-bus-route-network-standardization"
+    )
+
+
+def test_transit_customer_request_rejects_invalid_route_id_field_name():
+    item = request()
+    item["job_type"] = "standardize_transit_routes"
+    item["route_properties"] = {"route_id_field": "route-id"}
+    with pytest.raises(Exception):
+        prepare_customer_product_request(
+            item, capabilities=CapabilityRegistry()
+        )
