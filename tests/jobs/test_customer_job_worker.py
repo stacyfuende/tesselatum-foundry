@@ -277,3 +277,45 @@ def test_worker_does_not_return_published_artifact_when_atomic_commit_loses_leas
     assert repository.completed is None
     # The object may exist as an orphan, but it is not registered as an artifact.
     assert store.get(object_key=repository.atomic_completion["artifact"]["object_key"]) == b"bundle"
+
+
+def test_worker_does_not_fail_job_after_lease_lost():
+    from tessellatum_foundry.jobs import LeaseLost
+    from tessellatum_foundry.worker.customer_jobs import run_one_customer_job
+
+    store = InMemoryObjectStore()
+    repository = FakeRepository()
+    request = {
+        "request_id": "site-lease-lost",
+        "source_file": {"file_name": "sites.json", "media_type": "application/json"},
+    }
+    submit_customer_product_job(
+        repository=repository, object_store=store, tenant_id="tenant-a",
+        actor_id="actor-a", idempotency_key="lease-lost-intake",
+        request=request, source_bytes=b"{}",
+    )
+    job = {
+        "job_id": uuid4(), "tenant_id": "tenant-a", "actor_id": "actor-a",
+        "lease_token": uuid4(), "request_payload": repository.submission["request_payload"],
+    }
+    repository.claim_next = lambda **kwargs: job
+    repository.complete_with_artifact = lambda **kwargs: (_ for _ in ()).throw(
+        LeaseLost("ownership changed before completion")
+    )
+    repository.fail = lambda **kwargs: pytest.fail("must not fail a job with a stale lease")
+    runtime = {
+        "artifact_store": object(), "capabilities": object(),
+        "recipe_service": object(), "cell_templates": {}, "output_bindings": {},
+    }
+    def runner(*args, **kwargs):
+        return {
+            "status": "delivered", "delivery": {"content": b"bundle"},
+            "acceptance": {"status": "accepted"},
+        }
+    outcome = run_one_customer_job(
+        repository=repository, object_store=store,
+        runtime_resolver=lambda tenant: runtime,
+        worker_id="worker-test", lease_seconds=20,
+        heartbeat_interval_seconds=10, product_runner=runner,
+    )
+    assert outcome == {"job_id": str(job["job_id"]), "status": "lease_lost"}
