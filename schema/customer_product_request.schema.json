@@ -84,6 +84,18 @@
       "enum": [
         "Nairobi metropolitan region"
       ]
+    },
+    "route_properties": {
+      "type": "object",
+      "properties": {
+        "route_id_field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false
