@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from tessellatum_foundry.local import LocalFoundry
+from tessellatum_foundry.worker.runtime_adapter import adapt_local_foundry_runtime
 
 
 _VECTOR_MEDIA_TYPE = (
@@ -83,13 +84,10 @@ class LocalTenantRuntimeResolver:
                 return cached[1]
 
             foundry = LocalFoundry(self.root / tenant_key)
-            runtime = {
-                "artifact_store": foundry.artifacts,
-                "capabilities": foundry.capabilities,
-                "recipe_service": foundry.recipes,
-                "cell_templates": _site_standardization_templates(),
-                "output_bindings": _site_standardization_outputs(),
-                "contracts": foundry.contracts,
-            }
+            runtime = adapt_local_foundry_runtime(
+                foundry,
+                cell_templates=_site_standardization_templates(),
+                output_bindings=_site_standardization_outputs(),
+            )
             self._runtimes[tenant_key] = (foundry, runtime)
             return runtime
