@@ -124,7 +124,6 @@ def prepare_customer_product_request(
             "delivery_format": "GeoJSON",
             "output_coordinate_reference_system": "EPSG:32737",
             "output_dataset": "bus route lines" if input_key == "routes" else "site locations",
-            "output_dataset": "bus route lines" if input_key == "routes" else "site locations",
         },
         "source_requirement": {
             "file_name": request["source_file"]["file_name"],
@@ -132,8 +131,6 @@ def prepare_customer_product_request(
             "coordinate_reference_system": "EPSG:4326",
             "coordinate_order": "longitude, latitude",
             "required_input": required_input,
-            "input_binding_key": input_key,
-            "output_binding_id": output_id,
             "input_binding_key": input_key,
             "output_binding_id": output_id,
             "ingestion_required": True,
