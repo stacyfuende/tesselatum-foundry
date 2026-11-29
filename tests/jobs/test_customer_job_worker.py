@@ -97,6 +97,7 @@ def test_worker_reuses_product_pipeline_and_publishes_verified_bundle():
         seen["request"] = received_request
         seen["source"] = received_source
         seen["actor_id"] = kwargs["actor_id"]
+        seen["export_limit"] = kwargs["max_export_bytes"]
         return {
             "status": "delivered",
             "delivery": {"content": b"verified-zip-bytes"},
@@ -109,6 +110,7 @@ def test_worker_reuses_product_pipeline_and_publishes_verified_bundle():
         "recipe_service": object(),
         "cell_templates": {},
         "output_bindings": {},
+        "max_export_bytes": 1024,
     }
     result = execute_claimed_customer_job(
         repository=repository,
@@ -117,7 +119,12 @@ def test_worker_reuses_product_pipeline_and_publishes_verified_bundle():
         runtime_resolver=lambda tenant: runtime,
         product_runner=runner,
     )
-    assert seen == {"request": request, "source": source, "actor_id": "actor-a"}
+    assert seen == {
+        "request": request,
+        "source": source,
+        "actor_id": "actor-a",
+        "export_limit": 1024,
+    }
     assert result["job"]["status"] == "succeeded"
     assert repository.artifact["artifact_kind"] == "delivery"
     assert repository.artifact["format"] == "zip"
