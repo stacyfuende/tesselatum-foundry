@@ -20,7 +20,8 @@ class CustomerProductRequestError(ValueError):
 
 
 _SUPPORTED_JOB_TEMPLATES = {
-    "standardize_site_coordinates": "nairobi-site-coordinate-standardization.json",
+    "standardize_site_coordinates": ("nairobi-site-coordinate-standardization.json", "coordinate-standardization", "sites", "site locations", "standardized-sites"),
+    "standardize_transit_routes": ("nairobi-bus-route-network-standardization.json", "transit-route-standardization", "routes", "bus route line geometries", "standardized-routes"),
 }
 
 
@@ -40,11 +41,12 @@ def prepare_customer_product_request(
     contracts = contracts or ContractRegistry()
     contracts.validate("customer_product_request.schema.json", request)
 
-    template_name = _SUPPORTED_JOB_TEMPLATES.get(request["job_type"])
-    if template_name is None:
+    template_config = _SUPPORTED_JOB_TEMPLATES.get(request["job_type"])
+    if template_config is None:
         raise CustomerProductRequestError(
             "This request does not match an installed, approved product template."
         )
+    template_name, expected_category, input_key, required_input, output_id = template_config
     template_resource = files("tessellatum_foundry").joinpath(
         "product_templates", template_name
     )
@@ -83,6 +85,16 @@ def prepare_customer_product_request(
     resolved_blueprint["intent"]["geographic_scope"] = {
         "description": request["geographic_scope"]
     }
+    if request["job_type"] == "standardize_transit_routes":
+        # Enforce route semantics at intake; the generic reprojection capability
+        # intentionally supports many geometry types and is not transit-specific.
+        route_properties = request.get("route_properties", {})
+        route_id_field = route_properties.get("route_id_field", "route_id")
+        resolved_blueprint["intent"]["constraints"].append({
+            "id": "route-id-required",
+            "description": f"Every route feature must contain a non-empty {route_id_field!r} property.",
+            "kind": "hard",
+        })
 
     plan = plan_product_blueprint(
         resolved_blueprint,
@@ -96,8 +108,8 @@ def prepare_customer_product_request(
     else:
         status = "awaiting_source_ingestion"
         next_action = (
-            "Ingest and validate the supplied GeoJSON as an immutable Artifact; "
-            "then bind it to the planned site-coordinate input before execution."
+            f"Ingest and validate the supplied GeoJSON as an immutable Artifact; "
+            f"then bind it to the planned {required_input} input before execution."
         )
 
     return {
@@ -111,13 +123,16 @@ def prepare_customer_product_request(
             "geographic_scope": resolved_blueprint["intent"]["geographic_scope"]["description"],
             "delivery_format": "GeoJSON",
             "output_coordinate_reference_system": "EPSG:32737",
+            "output_dataset": "bus route lines" if input_key == "routes" else "site locations",
         },
         "source_requirement": {
             "file_name": request["source_file"]["file_name"],
             "media_type": request["source_file"]["media_type"],
             "coordinate_reference_system": "EPSG:4326",
             "coordinate_order": "longitude, latitude",
-            "required_input": "site locations",
+            "required_input": required_input,
+            "input_binding_key": input_key,
+            "output_binding_id": output_id,
             "ingestion_required": True,
         },
         "next_action": next_action,
