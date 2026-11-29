@@ -1,0 +1,118 @@
+{
+  "blueprint_id": "nairobi-bus-route-network-standardization",
+  "version": "1.0.0",
+  "title": "Nairobi bus route network standardization",
+  "description": "Validate supplied Nairobi bus route line features and transform their declared WGS 84 coordinates into a metric projected coordinate system.",
+  "intent": {
+    "outcome": "Produce a projected, machine-readable bus route line dataset in UTM zone 37S (EPSG:32737), preserving route identifiers and source attributes for subsequent network analysis.",
+    "audience": "Panda Roam transit data and service-planning analysts",
+    "decision_context": "Prepare authoritative or otherwise documented bus route geometries for consistent local measurement, mapping and downstream network analysis.",
+    "geographic_scope": {
+      "description": "Nairobi metropolitan region."
+    },
+    "constraints": [
+      {
+        "id": "source-crs-explicit",
+        "description": "Source coordinates must be explicitly declared as EPSG:4326; coordinate order is longitude, latitude.",
+        "kind": "hard"
+      },
+      {
+        "id": "route-lines-only",
+        "description": "Every feature must have a non-empty, valid LineString or MultiLineString geometry. This recipe does not infer route paths from termini or repair missing geometry.",
+        "kind": "hard"
+      },
+      {
+        "id": "route-identity",
+        "description": "Each route feature must carry a stable route identifier in its properties; source attributes are preserved.",
+        "kind": "hard"
+      },
+      {
+        "id": "target-crs",
+        "description": "Output coordinates must be EPSG:32737.",
+        "kind": "hard"
+      }
+    ],
+    "success_criteria": [
+      "The registered reprojection Run succeeds.",
+      "Every feature is a valid LineString or MultiLineString and retains its identifier and properties.",
+      "Output Artifact declares EPSG:32737 and has a verified checksum."
+    ]
+  },
+  "evidence": {
+    "requirements": []
+  },
+  "reasoning": {
+    "nodes": [
+      {
+        "id": "standardize-routes",
+        "capability": "vector.reproject",
+        "capability_version": "1.0.0",
+        "inputs": {
+          "features": "input:routes"
+        },
+        "parameters": {
+          "target_crs": {
+            "authority": "EPSG",
+            "code": 32737
+          }
+        },
+        "purpose": "Transform supplied WGS 84 bus route lines into a projected metric CRS without changing route geometry type, feature identity or source attributes."
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "id": "standardized-routes",
+      "product_type": "dataset",
+      "experience": "A validated GeoJSON bus route line dataset with EPSG:32737 coordinates, preserving route IDs and supplied attributes for downstream network analysis.",
+      "delivery_targets": [],
+      "presentation_parameters": {
+        "format": "GeoJSON",
+        "coordinate_reference_system": "EPSG:32737"
+      }
+    }
+  ],
+  "acceptance": {
+    "checks": [
+      {
+        "id": "run-succeeded",
+        "kind": "computation",
+        "description": "The registered reprojection Run succeeds.",
+        "validator": "runs.succeeded",
+        "required": true
+      },
+      {
+        "id": "output-present",
+        "kind": "product",
+        "description": "The standardized route dataset exists.",
+        "validator": "outputs.present",
+        "required": true
+      },
+      {
+        "id": "metadata-valid",
+        "kind": "product",
+        "description": "Output Artifact metadata is complete.",
+        "validator": "artifacts.metadata_valid",
+        "required": true
+      },
+      {
+        "id": "checksum-verified",
+        "kind": "product",
+        "description": "Output bytes match the immutable Artifact checksum.",
+        "validator": "artifacts.checksum_verified",
+        "required": true
+      }
+    ]
+  },
+  "resource_limits": {
+    "max_runtime_seconds": 180,
+    "max_bytes_read": 100000000,
+    "max_artifact_bytes": 100000000,
+    "max_parallel_tasks": 1
+  },
+  "metadata": {
+    "category": "transit-route-standardization",
+    "example": false,
+    "customer_job": "Standardize supplied Nairobi bus route geometries for downstream transit network analysis."
+  }
+}
