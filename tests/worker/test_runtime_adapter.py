@@ -7,10 +7,17 @@ import pytest
 from tessellatum_foundry.worker.runtime_adapter import adapt_local_foundry_runtime
 
 
-def test_adapter_maps_existing_local_foundry_services_without_replacing_them():
-    foundry = SimpleNamespace(
-        artifacts=object(), capabilities=object(), recipes=object(), contracts=object()
+def _foundry():
+    return SimpleNamespace(
+        artifacts=object(),
+        capabilities=object(),
+        recipes=object(),
+        contracts=object(),
     )
+
+
+def test_adapter_maps_existing_local_foundry_services_without_replacing_them():
+    foundry = _foundry()
     templates = {"buffer": {"capability_id": "vector.buffer"}}
     bindings = {"result": {"output": "artifact"}}
     runtime = adapt_local_foundry_runtime(
@@ -27,7 +34,7 @@ def test_adapter_maps_existing_local_foundry_services_without_replacing_them():
 
 @pytest.mark.parametrize("templates,bindings", [({}, {"x": {}}), ({"x": {}}, {})])
 def test_adapter_requires_explicit_nonempty_installed_mappings(templates, bindings):
-    foundry = SimpleNamespace(artifacts=object(), capabilities=object(), recipes=object(), contracts=object())
+    foundry = _foundry()
     with pytest.raises(ValueError):
         adapt_local_foundry_runtime(
             foundry, cell_templates=templates, output_bindings=bindings
@@ -41,7 +48,7 @@ def test_adapter_rejects_incomplete_runtime_and_invalid_limit():
             cell_templates={"x": {}},
             output_bindings={"x": {}},
         )
-    foundry = SimpleNamespace(artifacts=object(), capabilities=object(), recipes=object(), contracts=object())
+    foundry = _foundry()
     with pytest.raises(ValueError, match="positive integer"):
         adapt_local_foundry_runtime(
             foundry,
