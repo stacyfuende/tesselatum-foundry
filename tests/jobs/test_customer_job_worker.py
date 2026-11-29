@@ -366,3 +366,54 @@ def test_worker_does_not_fail_job_after_lease_lost():
         product_runner=runner,
     )
     assert outcome == {"job_id": str(job["job_id"]), "status": "lease_lost"}
+
+def test_worker_enforces_runtime_export_limit_even_if_runner_ignores_it():
+    store = InMemoryObjectStore()
+    repository = FakeRepository()
+    request = {
+        "request_id": "site-export-limit",
+        "source_file": {"file_name": "sites.json", "media_type": "application/json"},
+    }
+    submit_customer_product_job(
+        repository=repository,
+        object_store=store,
+        tenant_id="tenant-a",
+        actor_id="actor-a",
+        idempotency_key="export-limit-intake",
+        request=request,
+        source_bytes=b"{}",
+    )
+    job = {
+        "job_id": uuid4(),
+        "tenant_id": "tenant-a",
+        "actor_id": "actor-a",
+        "lease_token": uuid4(),
+        "request_payload": repository.submission["request_payload"],
+    }
+    runtime = {
+        "artifact_store": object(),
+        "capabilities": object(),
+        "recipe_service": object(),
+        "cell_templates": {},
+        "output_bindings": {},
+        "max_export_bytes": 4,
+    }
+
+    def oversized_runner(*args, **kwargs):
+        assert kwargs["max_export_bytes"] == 4
+        return {
+            "status": "delivered",
+            "delivery": {"content": b"five!"},
+            "acceptance": {"status": "accepted"},
+        }
+
+    with pytest.raises(Exception, match="exceeds the delivery limit"):
+        execute_claimed_customer_job(
+            repository=repository,
+            object_store=store,
+            job=job,
+            runtime_resolver=lambda tenant: runtime,
+            product_runner=oversized_runner,
+        )
+    assert repository.artifact is None
+    assert repository.completed is None
