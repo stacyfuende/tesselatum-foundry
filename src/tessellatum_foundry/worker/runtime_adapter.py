@@ -24,7 +24,11 @@ def adapt_local_foundry_runtime(
         raise ValueError("cell_templates must be a non-empty mapping.")
     if not isinstance(output_bindings, dict) or not output_bindings:
         raise ValueError("output_bindings must be a non-empty mapping.")
-    if isinstance(max_export_bytes, bool) or not isinstance(max_export_bytes, int) or max_export_bytes < 1:
+    if (
+        isinstance(max_export_bytes, bool)
+        or not isinstance(max_export_bytes, int)
+        or max_export_bytes < 1
+    ):
         raise ValueError("max_export_bytes must be a positive integer.")
     required_attributes = ("artifacts", "capabilities", "recipes", "contracts")
     missing = [name for name in required_attributes if not hasattr(foundry, name)]
