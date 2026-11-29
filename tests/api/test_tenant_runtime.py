@@ -30,9 +30,16 @@ def test_local_tenant_runtime_is_stable_and_isolated(tmp_path):
         "capability_id": "vector.reproject",
         "version": "1.0.0",
     }
+    assert first["cell_templates"]["standardize-routes"]["output_contracts"]["result"]["geometry_types"] == [
+        "LineString", "MultiLineString"
+    ]
     assert first["output_bindings"] == {
         "standardized-sites": {
             "node_id": "standardize",
+            "output_port": "result",
+        },
+        "standardized-routes": {
+            "node_id": "standardize-routes",
             "output_port": "result",
         },
     }
