@@ -6,8 +6,6 @@ import json
 import math
 from typing import Any
 
-from shapely.geometry import shape
-
 from tessellatum_foundry.execution.capabilities import CapabilityRegistry
 from tessellatum_foundry.execution.customer_requests import (
     prepare_customer_product_request,
@@ -116,25 +114,38 @@ def ingest_customer_geojson(
             route_id = properties.get(route_id_field)
             if not isinstance(route_id, (str, int)) or isinstance(route_id, bool) or not str(route_id).strip():
                 raise CustomerSourceIngestionError(f"Route feature {index + 1} is missing a non-empty route identifier in {route_id_field!r}.")
-        elif properties is not None and not isinstance(properties, dict):
-            raise CustomerSourceIngestionError(f"Feature {index + 1} properties must be an object or null.")
-        try:
-            parsed_geometry = shape(geometry)
-        except (TypeError, ValueError) as error:
-            raise CustomerSourceIngestionError(f"Feature {index + 1} has unreadable geometry.") from error
-        if parsed_geometry.is_empty or not parsed_geometry.is_valid:
-            raise CustomerSourceIngestionError(f"Feature {index + 1} geometry must be non-empty and valid.")
-        min_x, min_y, max_x, max_y = parsed_geometry.bounds
-        if not all(math.isfinite(value) for value in (min_x, min_y, max_x, max_y)):
-            raise CustomerSourceIngestionError(f"Feature {index + 1} contains non-finite coordinates.")
-        if min_x < -180 or max_x > 180 or min_y < -90 or max_y > 90:
-            raise CustomerSourceIngestionError(f"Feature {index + 1} is outside WGS 84 coordinate bounds.")
-        if min_x < west or max_x > east or min_y < south or max_y > north:
-            raise CustomerSourceIngestionError(f"Feature {index + 1} falls outside the supported Nairobi intake envelope.")
-        observed_west = min(observed_west, min_x)
-        observed_south = min(observed_south, min_y)
-        observed_east = max(observed_east, max_x)
-        observed_north = max(observed_north, max_y)
+            coordinates = geometry.get("coordinates")
+            if geometry["type"] == "LineString":
+                line_parts = [coordinates]
+            else:
+                line_parts = coordinates if isinstance(coordinates, list) else []
+            if not line_parts:
+                raise CustomerSourceIngestionError(f"Route feature {index + 1} must contain at least one line.")
+            positions = []
+            for part in line_parts:
+                if not isinstance(part, list) or len(part) < 2:
+                    raise CustomerSourceIngestionError(f"Route feature {index + 1} contains a line with fewer than two positions.")
+                for position in part:
+                    if not isinstance(position, list) or len(position) not in (2, 3) or not all(not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) for value in position):
+                        raise CustomerSourceIngestionError(f"Route feature {index + 1} contains an invalid coordinate position.")
+                    positions.append(position)
+        else:
+            if properties is not None and not isinstance(properties, dict):
+                raise CustomerSourceIngestionError(f"Feature {index + 1} properties must be an object or null.")
+            coordinates = geometry.get("coordinates")
+            if not isinstance(coordinates, list) or len(coordinates) not in (2, 3) or not all(not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) for value in coordinates):
+                raise CustomerSourceIngestionError(f"Feature {index + 1} has invalid 2D or 3D point coordinates.")
+            positions = [coordinates]
+        for position in positions:
+            longitude, latitude = position[:2]
+            if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
+                raise CustomerSourceIngestionError(f"Feature {index + 1} is outside WGS 84 coordinate bounds.")
+            if not (west <= longitude <= east and south <= latitude <= north):
+                raise CustomerSourceIngestionError(f"Feature {index + 1} falls outside the supported Nairobi intake envelope.")
+            observed_west = min(observed_west, longitude)
+            observed_south = min(observed_south, latitude)
+            observed_east = max(observed_east, longitude)
+            observed_north = max(observed_north, latitude)
 
     request_id = request["request_id"]
     identity = hashlib.sha256(request_id.encode("utf-8")).hexdigest()[:24]
