@@ -128,6 +128,14 @@ def execute_claimed_customer_job(
     }
     if not isinstance(runtime, dict) or not required.issubset(runtime):
         raise CustomerJobError("The tenant execution runtime is not configured.")
+    runtime_export_limit = runtime.get("max_export_bytes", max_output_bytes)
+    if (
+        isinstance(runtime_export_limit, bool)
+        or not isinstance(runtime_export_limit, int)
+        or runtime_export_limit < 1
+    ):
+        raise CustomerJobError("The tenant runtime export limit is invalid.")
+    effective_export_limit = min(max_output_bytes, runtime_export_limit)
     result = product_runner(
         request,
         source_bytes,
@@ -139,7 +147,7 @@ def execute_claimed_customer_job(
         actor_id=job["actor_id"],
         policy=runtime.get("policy"),
         max_source_bytes=max_source_bytes,
-        max_export_bytes=max_output_bytes,
+        max_export_bytes=effective_export_limit,
         contracts=runtime.get("contracts"),
     )
     if not isinstance(result, dict):
@@ -148,7 +156,7 @@ def execute_claimed_customer_job(
     bundle = delivery.get("content") if isinstance(delivery, dict) else None
     if result.get("status") != "delivered" or not isinstance(bundle, bytes):
         raise CustomerJobError("The spatial product did not pass release acceptance.")
-    if not bundle or len(bundle) > max_output_bytes:
+    if not bundle or len(bundle) > effective_export_limit:
         raise CustomerJobError("The generated product exceeds the delivery limit.")
 
     # Content-address outputs so retries with non-deterministic ZIP bytes never
