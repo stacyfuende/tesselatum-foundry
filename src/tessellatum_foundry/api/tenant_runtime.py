@@ -22,27 +22,27 @@ _PROJECTED_CRS = {"authority": "EPSG", "code": 32737}
 
 
 def _site_standardization_templates() -> dict[str, dict[str, Any]]:
-    """Return the reviewed Cell template for the installed site job."""
+    """Return reviewed Cell templates for the installed site and transit jobs."""
     return {
         "standardize": {
-            "capability": {
-                "capability_id": "vector.reproject",
-                "version": "1.0.0",
-            },
+            "capability": {"capability_id": "vector.reproject", "version": "1.0.0"},
             "output_contracts": {
                 "result": {
                     "data_kind": "vector",
                     "media_types": [_VECTOR_MEDIA_TYPE],
                     "crs": dict(_PROJECTED_CRS),
-                    "geometry_types": [
-                        "Point",
-                        "MultiPoint",
-                        "LineString",
-                        "MultiLineString",
-                        "Polygon",
-                        "MultiPolygon",
-                        "GeometryCollection",
-                    ],
+                    "geometry_types": ["Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon", "GeometryCollection"],
+                },
+            },
+        },
+        "standardize-routes": {
+            "capability": {"capability_id": "vector.reproject", "version": "1.0.0"},
+            "output_contracts": {
+                "result": {
+                    "data_kind": "vector",
+                    "media_types": [_VECTOR_MEDIA_TYPE],
+                    "crs": dict(_PROJECTED_CRS),
+                    "geometry_types": ["LineString", "MultiLineString"],
                 },
             },
         },
@@ -51,10 +51,8 @@ def _site_standardization_templates() -> dict[str, dict[str, Any]]:
 
 def _site_standardization_outputs() -> dict[str, dict[str, str]]:
     return {
-        "standardized-sites": {
-            "node_id": "standardize",
-            "output_port": "result",
-        },
+        "standardized-sites": {"node_id": "standardize", "output_port": "result"},
+        "standardized-routes": {"node_id": "standardize-routes", "output_port": "result"},
     }
 
 
