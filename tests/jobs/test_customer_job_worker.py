@@ -27,7 +27,10 @@ class FakeRepository:
         self.artifact = kwargs["artifact"]
         self.completed = kwargs
         artifact_row = {"artifact_id": uuid4(), **kwargs["artifact"]}
-        manifest = {**kwargs["result_manifest"], "artifact_id": str(artifact_row["artifact_id"])}
+        manifest = {
+            **kwargs["result_manifest"],
+            "artifact_id": str(artifact_row["artifact_id"]),
+        }
         completed = {
             "job_id": kwargs["job_id"],
             "status": "succeeded",
@@ -217,19 +220,27 @@ def test_output_objects_are_content_addressed_across_retry_variants():
         "cell_templates": {},
         "output_bindings": {},
     }
+
     def runner_with(bundle):
         return lambda *args, **kwargs: {
             "status": "delivered",
             "delivery": {"content": bundle},
             "acceptance": {"status": "accepted"},
         }
+
     first = execute_claimed_customer_job(
-        repository=repository, object_store=store, job=job,
-        runtime_resolver=lambda tenant: runtime, product_runner=runner_with(b"zip-A"),
+        repository=repository,
+        object_store=store,
+        job=job,
+        runtime_resolver=lambda tenant: runtime,
+        product_runner=runner_with(b"zip-A"),
     )
     second = execute_claimed_customer_job(
-        repository=repository, object_store=store, job=job,
-        runtime_resolver=lambda tenant: runtime, product_runner=runner_with(b"zip-B"),
+        repository=repository,
+        object_store=store,
+        job=job,
+        runtime_resolver=lambda tenant: runtime,
+        product_runner=runner_with(b"zip-B"),
     )
     assert first["manifest"]["object_key"] != second["manifest"]["object_key"]
     assert store.get(object_key=first["manifest"]["object_key"]) == b"zip-A"
@@ -246,37 +257,57 @@ def test_worker_does_not_return_published_artifact_when_atomic_commit_loses_leas
         "source_file": {"file_name": "sites.json", "media_type": "application/json"},
     }
     submit_customer_product_job(
-        repository=repository, object_store=store, tenant_id="tenant-a",
-        actor_id="actor-a", idempotency_key="stale-intake",
-        request=request, source_bytes=b"{}",
+        repository=repository,
+        object_store=store,
+        tenant_id="tenant-a",
+        actor_id="actor-a",
+        idempotency_key="stale-intake",
+        request=request,
+        source_bytes=b"{}",
     )
     job = {
-        "job_id": uuid4(), "tenant_id": "tenant-a", "actor_id": "actor-a",
-        "lease_token": uuid4(), "request_payload": repository.submission["request_payload"],
+        "job_id": uuid4(),
+        "tenant_id": "tenant-a",
+        "actor_id": "actor-a",
+        "lease_token": uuid4(),
+        "request_payload": repository.submission["request_payload"],
     }
     runtime = {
-        "artifact_store": object(), "capabilities": object(),
-        "recipe_service": object(), "cell_templates": {}, "output_bindings": {},
+        "artifact_store": object(),
+        "capabilities": object(),
+        "recipe_service": object(),
+        "cell_templates": {},
+        "output_bindings": {},
     }
+
     def stale_completion(**kwargs):
         repository.atomic_completion = kwargs
         raise LeaseLost("lease expired before commit")
+
     repository.complete_with_artifact = stale_completion
 
     def runner(*args, **kwargs):
         return {
-            "status": "delivered", "delivery": {"content": b"bundle"},
+            "status": "delivered",
+            "delivery": {"content": b"bundle"},
             "acceptance": {"status": "accepted"},
         }
+
     with pytest.raises(LeaseLost):
         execute_claimed_customer_job(
-            repository=repository, object_store=store, job=job,
-            runtime_resolver=lambda tenant: runtime, product_runner=runner,
+            repository=repository,
+            object_store=store,
+            job=job,
+            runtime_resolver=lambda tenant: runtime,
+            product_runner=runner,
         )
     assert repository.artifact is None
     assert repository.completed is None
     # The object may exist as an orphan, but it is not registered as an artifact.
-    assert store.get(object_key=repository.atomic_completion["artifact"]["object_key"]) == b"bundle"
+    assert (
+        store.get(object_key=repository.atomic_completion["artifact"]["object_key"])
+        == b"bundle"
+    )
 
 
 def test_worker_does_not_fail_job_after_lease_lost():
@@ -290,13 +321,20 @@ def test_worker_does_not_fail_job_after_lease_lost():
         "source_file": {"file_name": "sites.json", "media_type": "application/json"},
     }
     submit_customer_product_job(
-        repository=repository, object_store=store, tenant_id="tenant-a",
-        actor_id="actor-a", idempotency_key="lease-lost-intake",
-        request=request, source_bytes=b"{}",
+        repository=repository,
+        object_store=store,
+        tenant_id="tenant-a",
+        actor_id="actor-a",
+        idempotency_key="lease-lost-intake",
+        request=request,
+        source_bytes=b"{}",
     )
     job = {
-        "job_id": uuid4(), "tenant_id": "tenant-a", "actor_id": "actor-a",
-        "lease_token": uuid4(), "request_payload": repository.submission["request_payload"],
+        "job_id": uuid4(),
+        "tenant_id": "tenant-a",
+        "actor_id": "actor-a",
+        "lease_token": uuid4(),
+        "request_payload": repository.submission["request_payload"],
     }
     repository.claim_next = lambda **kwargs: job
     repository.complete_with_artifact = lambda **kwargs: (_ for _ in ()).throw(
@@ -304,18 +342,27 @@ def test_worker_does_not_fail_job_after_lease_lost():
     )
     repository.fail = lambda **kwargs: pytest.fail("must not fail a job with a stale lease")
     runtime = {
-        "artifact_store": object(), "capabilities": object(),
-        "recipe_service": object(), "cell_templates": {}, "output_bindings": {},
+        "artifact_store": object(),
+        "capabilities": object(),
+        "recipe_service": object(),
+        "cell_templates": {},
+        "output_bindings": {},
     }
+
     def runner(*args, **kwargs):
         return {
-            "status": "delivered", "delivery": {"content": b"bundle"},
+            "status": "delivered",
+            "delivery": {"content": b"bundle"},
             "acceptance": {"status": "accepted"},
         }
+
     outcome = run_one_customer_job(
-        repository=repository, object_store=store,
+        repository=repository,
+        object_store=store,
         runtime_resolver=lambda tenant: runtime,
-        worker_id="worker-test", lease_seconds=20,
-        heartbeat_interval_seconds=10, product_runner=runner,
+        worker_id="worker-test",
+        lease_seconds=20,
+        heartbeat_interval_seconds=10,
+        product_runner=runner,
     )
     assert outcome == {"job_id": str(job["job_id"]), "status": "lease_lost"}
