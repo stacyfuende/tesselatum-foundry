@@ -417,3 +417,65 @@ def test_worker_enforces_runtime_export_limit_even_if_runner_ignores_it():
         )
     assert repository.artifact is None
     assert repository.completed is None
+
+def test_worker_reports_persisted_success_after_transient_heartbeat_error():
+    from threading import Event
+    from tessellatum_foundry.worker.customer_jobs import run_one_customer_job
+
+    store = InMemoryObjectStore()
+    repository = FakeRepository()
+    request = {
+        "request_id": "site-heartbeat-race",
+        "source_file": {"file_name": "sites.json", "media_type": "application/json"},
+    }
+    submit_customer_product_job(
+        repository=repository,
+        object_store=store,
+        tenant_id="tenant-a",
+        actor_id="actor-a",
+        idempotency_key="heartbeat-race-intake",
+        request=request,
+        source_bytes=b"{}",
+    )
+    job = {
+        "job_id": uuid4(),
+        "tenant_id": "tenant-a",
+        "actor_id": "actor-a",
+        "lease_token": uuid4(),
+        "request_payload": repository.submission["request_payload"],
+    }
+    repository.claim_next = lambda **kwargs: job
+    heartbeat_seen = Event()
+
+    def heartbeat_error(**kwargs):
+        heartbeat_seen.set()
+        raise RuntimeError("temporary database connection failure")
+
+    repository.heartbeat = heartbeat_error
+    repository.get = lambda **kwargs: {"status": "succeeded"}
+    runtime = {
+        "artifact_store": object(),
+        "capabilities": object(),
+        "recipe_service": object(),
+        "cell_templates": {},
+        "output_bindings": {},
+    }
+
+    def runner(*args, **kwargs):
+        assert heartbeat_seen.wait(timeout=2)
+        return {
+            "status": "delivered",
+            "delivery": {"content": b"bundle"},
+            "acceptance": {"status": "accepted"},
+        }
+
+    outcome = run_one_customer_job(
+        repository=repository,
+        object_store=store,
+        runtime_resolver=lambda tenant: runtime,
+        worker_id="worker-test",
+        lease_seconds=20,
+        heartbeat_interval_seconds=0.01,
+        product_runner=runner,
+    )
+    assert outcome["job"]["status"] == "succeeded"
