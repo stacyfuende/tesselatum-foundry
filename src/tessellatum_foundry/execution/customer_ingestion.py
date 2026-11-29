@@ -96,6 +96,7 @@ def ingest_customer_geojson(
     west, south, east, north = _NAIROBI_ENVELOPE
     observed_west = observed_south = math.inf
     observed_east = observed_north = -math.inf
+    observed_geometry_types: set[str] = set()
     for index, feature in enumerate(features):
         if not isinstance(feature, dict) or feature.get("type") != "Feature":
             raise CustomerSourceIngestionError(
@@ -106,6 +107,7 @@ def ingest_customer_geojson(
         if not isinstance(geometry, dict) or geometry.get("type") not in allowed_types:
             expected = "LineString or MultiLineString" if is_transit else "Point"
             raise CustomerSourceIngestionError(f"Feature {index + 1} must have {expected} geometry.")
+        observed_geometry_types.add(geometry["type"])
         properties = feature.get("properties")
         if is_transit:
             if not isinstance(properties, dict):
@@ -165,7 +167,7 @@ def ingest_customer_geojson(
                 observed_east,
                 observed_north,
             ],
-            "geometry_types": ["LineString", "MultiLineString"] if is_transit else ["Point"],
+            "geometry_types": sorted(observed_geometry_types),
         },
         metadata={
             "customer_request_id": request_id,
