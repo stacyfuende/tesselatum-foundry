@@ -264,9 +264,6 @@ class PostgresJobRepository:
         manifest = self._json(result_manifest)
         with self._connection() as conn:
             with conn.cursor() as cur:
-                committed_manifest = dict(result_manifest)
-                committed_manifest["artifact_id"] = str(artifact_row["artifact_id"])
-                manifest_json = self._json(committed_manifest)
                 cur.execute(
                     """update foundry.jobs
                        set status = 'succeeded', result_manifest = %s::jsonb,
@@ -351,6 +348,9 @@ class PostgresJobRepository:
                         )
                 if artifact_row is None:
                     raise JobRepositoryError("Artifact insert returned no row.")
+                committed_manifest = dict(result_manifest)
+                committed_manifest["artifact_id"] = str(artifact_row["artifact_id"])
+                manifest_json = self._json(committed_manifest)
                 cur.execute(
                     """update foundry.jobs
                        set status = 'succeeded', result_manifest = %s::jsonb,
