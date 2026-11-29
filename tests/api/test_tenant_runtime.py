@@ -36,6 +36,8 @@ def test_local_tenant_runtime_is_stable_and_isolated(tmp_path):
             "output_port": "result",
         },
     }
+    assert first["contracts"] is not None
+    assert first["max_export_bytes"] == 100 * 1024 * 1024
 
 
 @pytest.mark.parametrize("tenant_id", ["", "  ", None])
