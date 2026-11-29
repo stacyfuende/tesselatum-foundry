@@ -114,6 +114,7 @@ def test_worker_reuses_product_pipeline_and_publishes_verified_bundle():
     )
     assert seen == {"request": request, "source": source, "actor_id": "actor-a"}
     assert result["job"]["status"] == "succeeded"
+    assert repository.artifact["artifact_kind"] == "delivery"
     assert repository.artifact["format"] == "zip"
     assert repository.atomic_completion["lease_token"] == job["lease_token"]
     assert repository.atomic_completion["artifact"]["checksum_sha256"] == result["manifest"]["checksum_sha256"]
