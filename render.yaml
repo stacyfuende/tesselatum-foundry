@@ -1,0 +1,27 @@
+# Foundry network-route API smoke test only.
+# Free Render services sleep after inactivity and have ephemeral filesystems.
+# This is for temporary connectivity/provider verification, NOT production.
+services:
+  - type: web
+    name: tessellatum-foundry-route-smoke
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./workers/network_route_api/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: off
+    healthCheckPath: /healthz
+    maxShutdownDelaySeconds: 120
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: FOUNDRY_API_HOST
+        value: 0.0.0.0
+      - key: FOUNDRY_API_PORT
+        value: "8080"
+      - key: FOUNDRY_DATA_DIR
+        value: /tmp/tessellatum-foundry
+      - key: FOUNDRY_API_TOKEN
+        sync: false
+      - key: OPENROUTESERVICE_API_KEY
+        sync: false
