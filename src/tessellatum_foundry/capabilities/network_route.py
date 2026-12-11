@@ -308,7 +308,11 @@ class OpenRouteServiceAdapter:
 
         if not isinstance(segments, list) or len(segments) != expected_legs:
             segment_count = len(segments) if isinstance(segments, list) else None
-            property_keys = sorted(str(key) for key in properties) if isinstance(properties, Mapping) else []
+            property_keys = (
+                sorted(str(key) for key in properties)
+                if isinstance(properties, Mapping)
+                else []
+            )
             raise NetworkRouteProviderError(
                 "incomplete_route",
                 "Provider route metrics do not match the requested legs "
