@@ -72,6 +72,9 @@ def test_adapter_closes_round_trip_without_reordering_stops():
     def transport(url, headers, body, timeout):
         captured["payload"] = json.loads(body)
         payload = response()
+        payload["features"][0]["geometry"]["coordinates"] = [
+            [36.8, -1.3], [36.9, -1.2], [36.8, -1.3]
+        ]
         return payload
 
     result = OpenRouteServiceAdapter(api_key="secret", transport=transport).route(
