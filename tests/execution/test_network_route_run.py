@@ -299,3 +299,28 @@ def test_network_route_runner_participates_in_recipe_and_exposes_both_ports(tmp_
     run = result.node_results["route"].run
     assert run["recipe_execution_id"] == result.execution_id
     assert {item["output_port"] for item in run["outputs"]} == {"route", "legs"}
+
+
+
+def test_network_route_run_rejects_arbitrarily_large_stop_coordinate_before_provider_call(tmp_path):
+    worker = FakeNetworkRouteWorker()
+    store, _, service = make_service(tmp_path, worker)
+    source = make_source(store)
+    stops = json.loads(store.read_bytes(source))
+    stops["features"][0]["geometry"]["coordinates"][0] = 10**10000
+    invalid = store.put_bytes(
+        artifact_id="source.oversized-coordinate",
+        version="1.0.0",
+        content=json.dumps(stops).encode("utf-8"),
+        created_by="route-test",
+        media_type=ROUTE_MEDIA,
+        format_name="Foundry Spatial Feature Collection JSON",
+        spatial={"kind": "vector", "crs": WGS84, "geometry_types": ["Point"]},
+    )
+    with __import__("pytest").raises(ExecutionPreconditionError):
+        service.execute(
+            cell=make_cell(invalid),
+            capability=service.capabilities.get("network.route", "1.0.0"),
+            actor_id="route-test",
+        )
+    assert worker.calls == 0
