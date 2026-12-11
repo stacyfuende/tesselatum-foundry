@@ -22,7 +22,7 @@ def _path(
     origin: str,
     destination: str,
     blocked: set[str] | None = None,
-)
+):
     distances = {origin: 0.0}
     previous: dict[str, str] = {}
     queue = [(0.0, origin)]
