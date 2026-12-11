@@ -27,7 +27,6 @@ from tessellatum_foundry.storage.artifacts import (
     utc_timestamp,
 )
 from tessellatum_foundry.validation.contracts import ContractRegistry
-from tessellatum_foundry.validation.output import OutputFinding
 from tessellatum_foundry.validation.network_route import inspect_network_route_output
 from tessellatum_foundry.validation.rights import build_rights_provenance_report
 
