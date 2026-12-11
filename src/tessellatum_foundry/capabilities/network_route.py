@@ -131,7 +131,8 @@ class OpenRouteServiceAdapter:
         parsed_url = urlsplit(base_url)
         if (
             parsed_url.scheme != "https"
-            or not parsed_url.hostname
+            or parsed_url.hostname != "api.openrouteservice.org"
+            or parsed_url.port not in {None, 443}
             or parsed_url.username is not None
             or parsed_url.password is not None
             or parsed_url.query
@@ -139,8 +140,8 @@ class OpenRouteServiceAdapter:
             or base_url.endswith("/")
         ):
             raise ValueError(
-                "base_url must be an HTTPS URL without credentials, query, "
-                "fragment, or trailing slash."
+                "base_url must use the official OpenRouteService HTTPS host "
+                "without credentials, a custom port, query, fragment, or trailing slash."
             )
         self._api_key = api_key
         self._transport = transport
