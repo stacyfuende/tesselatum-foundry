@@ -558,6 +558,15 @@ class NetworkRouteRunService(VectorBufferRunService):
         return ExecutionResult(finished, route_artifact, output_report)
 
     @staticmethod
+    def _finite_number(value: Any) -> bool:
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return False
+        try:
+            return math.isfinite(value)
+        except OverflowError:
+            return False
+
+    @staticmethod
     def _resolve_crs(value: Any) -> CRS:
         if not isinstance(value, dict):
             raise ValueError("CRS declaration must be an object.")
@@ -597,12 +606,7 @@ class NetworkRouteRunService(VectorBufferRunService):
                 or geometry.get("type") != "Point"
                 or not isinstance(coordinates, (list, tuple))
                 or len(coordinates) != 2
-                or any(
-                    not isinstance(value, (int, float))
-                    or isinstance(value, bool)
-                    or not math.isfinite(value)
-                    for value in coordinates
-                )
+                or any(not self._finite_number(value) for value in coordinates)
                 or not -180 <= coordinates[0] <= 180
                 or not -90 <= coordinates[1] <= 90
             ):
