@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from pyproj import CRS, Geod
+from pyproj.exceptions import CRSError
+from shapely.errors import GEOSException
 from shapely.geometry import shape
 
 from .output import OutputFinding
@@ -116,7 +118,7 @@ def inspect_network_route_output(
             and expected.equals(CRS.from_epsg(4326), ignore_axis_order=True)
         )
         crs_message = "Route coordinates are declared and returned in WGS84 longitude/latitude."
-    except (TypeError, ValueError) as error:
+    except (CRSError, TypeError, ValueError) as error:
         crs_matches = False
         crs_message = f"Route CRS could not be resolved: {error}"
     add("network_route.crs_wgs84", crs_matches, crs_message, "/spatial/crs")
@@ -200,7 +202,7 @@ def inspect_network_route_output(
                     "Route geometry coordinates must be finite WGS84 longitude/latitude."
                 )
             route_message = "Route is one valid, non-empty, 2D WGS84 network geometry."
-        except (TypeError, ValueError, KeyError) as error:
+        except (GEOSException, TypeError, ValueError, KeyError) as error:
             valid_route = False
             route_message = str(error)
     else:
