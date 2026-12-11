@@ -161,9 +161,12 @@ def design_candidate_corridors(request: dict[str, Any]) -> dict[str, Any]:
         "cost_unit": "metres",
         "candidates": candidates,
         "limitations": [
-            "Uses supplied network links and costs; it does not infer connections from coordinates.",
-            "Returns candidate stop order only; pass each sequence to network.route for geometry and leg metrics.",
-            "Does not evaluate demand, legal access, transfer quality, capacity, timetables, or coverage.",
+            "Uses supplied network links and costs; it does not infer "
+            "connections from coordinates.",
+            "Returns candidate stop order only; pass each sequence to network.route "
+            "for geometry and leg metrics.",
+            "Does not evaluate demand, legal access, transfer quality, "
+            "capacity, timetables, or coverage.",
             "Required stops are visited in the exact order supplied by the request.",
         ],
     }
