@@ -1,6 +1,6 @@
 # ADR-045: Provider-neutral network routing capability
 
-**Status:** Accepted for contract development  
+**Status:** Accepted; initial provider adapter and Run integration implemented on feature branch, CI verification pending  
 **Date:** 2026-12-11
 
 ## Context
@@ -34,13 +34,13 @@ The shared suite must test:
 - unreachable stops, partial responses, snapping failures, provider errors, and timeouts;
 - provenance completeness and absence of silent provider substitution.
 
-Provider-specific tolerances and limitations must be declared by each implementation and reviewed before it can be treated as conformant. The independent output critic checks WGS84 CRS, valid route geometry, stop endpoint correspondence within an explicit tolerance, exact ordered leg cardinality and stop references, finite non-negative metric values, and supplied hard limits. Network provenance itself must be established by the implementation and immutable Run evidence; geometry alone cannot prove that a line follows a routable network. A passing contract-schema test alone is not implementation conformance.
+Provider-specific tolerances and limitations must be declared by each implementation and reviewed before it can be treated as conformant. The independent output critic checks WGS84 CRS, valid route geometry, ordered stop occurrence along the route, MultiLineString part continuity, stop endpoint correspondence within an explicit tolerance, exact ordered leg cardinality and stop references, finite non-negative metric values, and supplied hard limits. Network provenance itself must be established by the implementation and immutable Run evidence; geometry alone cannot prove that a line follows a routable network. A passing contract-schema test alone is not implementation conformance.
 
 ## Consequences
 
 Foundry can expose a stable routing operation to RouteTool and future products while retaining provider choice behind the implementation boundary. RouteTool remains responsible for its user experience, planning workflows, saved plans, and commercial rules.
 
-This decision does not register a routing implementation, establish provider coverage, grant provider data rights, or authorize production traffic. The capability remains non-executable until an implementation, independent critic, lifecycle integration, and conformance evidence are complete.
+The initial OpenRouteService adapter is registered separately from the contract and wired to the Run/Artifact/Validation Report lifecycle on the feature branch. It emits separate route-geometry and leg-metric Artifacts, records provider attribution in Run events and Artifact metadata, and can participate in Recipes. Its tests use injected provider responses; they do not establish live provider availability, geographic coverage, legal data rights, or production readiness. No live provider request or production traffic is authorized by this ADR.
 
 ## Alternatives considered
 
