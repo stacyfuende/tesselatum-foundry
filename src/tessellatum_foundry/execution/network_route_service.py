@@ -606,7 +606,7 @@ class NetworkRouteRunService(VectorBufferRunService):
                 or geometry.get("type") != "Point"
                 or not isinstance(coordinates, (list, tuple))
                 or len(coordinates) != 2
-                or any(not self._finite_number(value) for value in coordinates)
+                or any(not NetworkRouteRunService._finite_number(value) for value in coordinates)
                 or not -180 <= coordinates[0] <= 180
                 or not -90 <= coordinates[1] <= 90
             ):
