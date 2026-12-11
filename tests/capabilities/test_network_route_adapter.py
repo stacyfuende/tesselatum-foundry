@@ -90,6 +90,16 @@ def test_adapter_closes_round_trip_without_reordering_stops():
     assert result.legs["legs"][-1]["to_stop_id"] == "A"
 
 
+def test_adapter_rejects_non_object_provider_response():
+    def transport(url, headers, body, timeout):
+        return ["not", "an", "object"]
+
+    with pytest.raises(NetworkRouteProviderError, match="JSON object"):
+        OpenRouteServiceAdapter(api_key="secret", transport=transport).route(
+            input_stops=STOPS, parameters={}
+        )
+
+
 def test_adapter_rejects_partial_provider_responses():
     def transport(url, headers, body, timeout):
         payload = response()
