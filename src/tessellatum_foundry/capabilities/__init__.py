@@ -13,6 +13,10 @@ def __getattr__(name: str):
         from . import vector_reproject
 
         return getattr(vector_reproject, name)
+    if name in {"OpenRouteServiceAdapter", "NetworkRouteProviderError"}:
+        from . import network_route
+
+        return getattr(network_route, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -24,4 +28,6 @@ __all__ = [
     "reproject_feature_collection",
     "ReprojectContractError",
     "ReprojectOutput",
+    "OpenRouteServiceAdapter",
+    "NetworkRouteProviderError",
 ]

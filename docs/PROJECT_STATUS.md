@@ -1,6 +1,6 @@
 # Project status and collaboration guide
 
-**Last updated:** 2026-11-09  
+**Last updated:** 2026-12-11  
 **Status:** Living engineering tracker. Update this document when a capability, validation gate, PR dependency, or operational assumption changes.
 
 This page is the working hand-off for contributors and future sessions. It separates implemented behavior from work that is merely proposed, in review, or not yet verified. A checked implementation item does not imply that its current branch has passed CI or is production-ready. Read [Project vision](PROJECT_VISION.md) for the broader product ambition; this tracker remains the source of truth for implementation status.
@@ -22,6 +22,7 @@ Engineering principles:
 | Area | Implemented / evidenced | Remaining / qualification |
 |---|---|---|
 | Contracts and registries | JSON Schema validation, semantic Recipe graph validation, canonical Capability registry, conformance-gated implementation registry | Continue contract evolution and installed-package checks for every new capability |
+| Network routing | Provider-neutral `network.route@1.0.0`; OpenRouteService adapter; conformance-gated implementation manifest; independent route critic; two-output Run/Artifact lifecycle; provider provenance; Recipe runner and mocked integration tests on `feat/network-route-capability-v1` | Full repository CI passed on branch head `d97cab4dc544490ab90bc647b7880cbf3bd6bca2` (workflow run 48776120364; 236 tests), including package installation, lint, schema validation, both Docker builds, PostGIS, and the full test suite. Live provider availability, geographic coverage, usage/licensing review, and production deployment remain unverified; no live ORS call has been made |
 | Vector buffer | Shapely and PostGIS realizations; shared conformance; dedicated Run path and isolated local Docker worker | Broader CRS/geometry edge-case coverage; suitability and authoritative rights/security policy remain outside current evidence |
 | Vector reprojection | Shapely/pyproj kernel; dedicated Run path and worker; independent output critic; mixed Recipe use; target-CRS-aware evidence-gated cache | Area-of-use review is proposed in PR #20; not a positional-accuracy guarantee |
 | Recipe execution | Deterministic sequential topological execution; upstream Artifact and Run lineage; mixed buffer/reproject Recipe coverage | Parallel scheduling, retries/resume policy, and broader capability families |
@@ -34,6 +35,7 @@ Engineering principles:
 
 All states below are a snapshot; check GitHub before acting.
 
+- [PR #25 — provider-neutral network routing](https://github.com/stacyfuende/tesselatum-foundry/pull/25) (feat/network-route-capability-v1, draft): OpenRouteService adapter, conformance-gated implementation manifest, independent critic for route geometry and ordered stops, two-output Run/Artifact lifecycle, provider provenance, mocked worker/adapter tests, Recipe registration and LocalFoundry injection. No live ORS call or production traffic. Full CI passed on implementation head `d97cab4dc544490ab90bc647b7880cbf3bd6bca2` (workflow run 48776120364; 236 tests); live provider coverage, account access, usage/licensing, and production network behavior remain unverified before merge or external use.
 - [PR #21 — first raster capability: band statistics](https://github.com/stacyfuende/tesselatum-foundry/pull/21) (feat/raster-band-statistics): contract, Rasterio/NumPy kernel, critic, packaging, tests and ADR-044. The contract JSON serialization defect was corrected in commit 0a15c8e916325398902ee231233fdbda4e463789. Windowed kernel/critic processing and a multi-tile regression test were added through commit 3b1505d4baf2332de428dc51ff609c6869e34aac; subsequent commits added non-finite floating-sample coverage, an independent critic pass across a multi-tile raster, and a tampered-output regression test. A malformed literal-newline import in the test module was found during review and corrected; the critic was also tightened to reject boolean values masquerading as integer dimensions, band counts, or pixel counts. Latest PR head known to this tracker: 6823c6422d43b8f4e204e57ecd25cdb2bc852d5d. Added a striped GeoTIFF window-aggregation regression test. GitHub Actions and combined-status queries returned no runs or statuses for this head; do not mark CI as passed. The PR explicitly says its implementation manifest is not_run and that runtime integration is follow-on work.
 - [PR #20 — reprojection area-of-use coverage](https://github.com/stacyfuende/tesselatum-foundry/pull/20) (feat/reproject-area-of-use-check): extent-level comparison against PROJ operation area-of-use, including antimeridian-wrapping bounds. This is a methodological warning, not a guarantee of positional accuracy.
 - [PR #13 — remote worker concurrency bound](https://github.com/stacyfuende/tesselatum-foundry/pull/13): process-local semaphore and overload response. Verify full CI and container behavior before merge.
@@ -84,6 +86,7 @@ Do not equate an empty status list with success. Do not claim a CI pass without 
 ## Decision and evidence index
 
 - [ADR-043](decisions/043-reprojection-area-of-use-coverage.md): reprojection area-of-use coverage (PR #20).
+- [ADR-045](decisions/045-provider-neutral-network-routing.md): provider-neutral network routing contract; implementation and runtime integration remain follow-on work.
 - [ADR-044](decisions/044-raster-band-statistics.md): raster band statistics scope and semantics (PR #21).
 - [ADR-039](decisions/039-methodological-evidence.md), [ADR-040](decisions/040-buffer-arc-approximation.md), [ADR-041](decisions/041-buffer-arc-tolerance.md), [ADR-042](decisions/042-reprojection-operation-evidence.md): methodology and operation evidence.
 - [ADR-032](decisions/032-authenticated-remote-worker-transport.md) and [ADR-036](decisions/036-remote-vector-capability-dispatch.md): remote transport and capability dispatch.
