@@ -11,13 +11,13 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] JSON Schema validator and Recipe graph semantic validator implemented with CI tests.
 - [x] Spatial metadata, CRS and measurement-unit validation implemented.
 - [x] Engine-independent vector.buffer contract and shared request validator implemented.
-- [~] Provider-neutral network.route@1.0.0 contract and contract-level tests added; no routing implementation is registered or executable yet.
+- [~] Provider-neutral network.route@1.0.0 contract plus an OpenRouteService implementation, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, and Recipe integration are implemented on the active feature branch; latest CI verification is pending.
 - [x] Independent Shapely and PostGIS vector.buffer implementations pass shared geometry conformance.
 - [x] Canonical Capability registry and conformance-gated implementation registry implemented.
 - [x] Immutable versioned Cell and Recipe definition storage implemented.
 - [x] Local Docker execution path for one vector.buffer Geo-Cell implemented and integration-tested.
 - [x] Sequential Recipe runner resolves upstream Runs to immutable Artifacts and preserves node lineage.
-- [x] Installed distribution packages schemas, Capability contracts, and implementation manifests.
+- [x] Installed distribution packages schemas, Capability contracts, and implementation manifests, including network.route and its OpenRouteService adapter.
 - [x] Minimal local Python SDK composes canonical registries, immutable stores, and sequential Recipe execution.
 - [~] Execution/output validation and operation-specific methodological evidence are implemented for vector.buffer and vector.reproject. Rights provenance evidence records declarations and lineage without inferring permission. Analytical suitability, area-of-use/accuracy review, and authoritative rights/security policy evaluation remain outstanding.
 - [~] Recipe orchestration dispatches through exact capability-version runner registrations. vector.buffer@1.0.0 and vector.reproject@1.0.0 now have separate Run services and isolated local Docker workers; a mixed-capability sequential Recipe is integration-tested. Parallel scheduling remains outstanding.
@@ -31,7 +31,7 @@ Items are marked complete when implementation and corresponding tests are presen
 
 ## Python SDK
 
-The local SDK is the first convenience interface over the canonical contracts. It registers exact runners for both vector.buffer and vector.reproject; install the Shapely extra for host-side output validation, then use an explicit persistent directory. Each capability executes through its isolated Docker worker by default:
+The local SDK is the first convenience interface over the canonical contracts. It registers exact runners for vector.buffer and vector.reproject; an optional provider-backed network.route runner can be supplied explicitly. Install the Shapely extra for host-side output validation, then use an explicit persistent directory. The vector capabilities use isolated Docker workers by default:
 
 ```bash
 pip install 'tessellatum-foundry[shapely]'
@@ -53,7 +53,9 @@ result = foundry.execute_recipe(
 print(result.status, result.execution_id)
 ```
 
-Pass `reproject_worker` to `LocalFoundry` to override the default reprojection worker; the original `worker` argument remains the vector.buffer worker for compatibility. The facade also exposes `store_artifact`, `get_run`, `list_recipe_runs`, `get_artifact`, `get_validation_report`, and `read_artifact`. The latter verifies the Artifact checksum. This is a local SDK, not an authenticated network API or multi-tenant service. See [ADR-025](docs/decisions/025-local-python-sdk.md).
+Pass `reproject_worker` to override the default reprojection worker; the original `worker` argument remains the vector.buffer worker for compatibility. Pass `network_route_worker=OpenRouteServiceAdapter(api_key=os.environ['OPENROUTESERVICE_API_KEY'])` to enable provider-backed routing. Supply the key from a secret manager or environment variable; do not put credentials in a Geo-Cell, manifest, source file, or Artifact. Routing makes an outbound request to OpenRouteService from the configured Python process and is not an isolated Docker worker. The provider adapter is nondeterministic, is not cached, and fails closed on provider errors or invalid/incomplete outputs. Its test suite uses a mocked transport; live coverage and production readiness remain unverified. The facade also exposes `store_artifact`, `get_run`, `list_recipe_runs`, `get_artifact`, `get_validation_report`, and `read_artifact`. The latter verifies the Artifact checksum. This is a local SDK, not an authenticated network API or multi-tenant service. See [ADR-025](docs/decisions/025-local-python-sdk.md).
+
+See [Network routing guide](docs/guides/network-routing.md) for the provider-backed route adapter and two-output Run lifecycle.
 
 ## Read-only Recipe viewer
 
