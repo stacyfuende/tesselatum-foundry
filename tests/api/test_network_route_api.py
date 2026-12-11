@@ -12,8 +12,8 @@ TOKEN = "test-service-token-that-is-at-least-32-chars"
 STOPS = {
     "type": "FeatureCollection",
     "features": [
-        {"type": "Feature", "id": "origin", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
-        {"type": "Feature", "id": "destination", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]}, "properties": {}},
+        {\n            "type": "Feature",\n            "id": "origin",\n            "geometry": {"type": "Point", "coordinates": [36.8, -1.3]},\n            "properties": {},\n        },
+        {\n            "type": "Feature",\n            "id": "destination",\n            "geometry": {"type": "Point", "coordinates": [36.9, -1.2]},\n            "properties": {},\n        },
     ],
 }
 
