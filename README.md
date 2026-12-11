@@ -11,6 +11,7 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] JSON Schema validator and Recipe graph semantic validator implemented with CI tests.
 - [x] Spatial metadata, CRS and measurement-unit validation implemented.
 - [x] Engine-independent vector.buffer contract and shared request validator implemented.
+- [~] Provider-neutral network.route@1.0.0 contract and contract-level tests added; no routing implementation is registered or executable yet.
 - [x] Independent Shapely and PostGIS vector.buffer implementations pass shared geometry conformance.
 - [x] Canonical Capability registry and conformance-gated implementation registry implemented.
 - [x] Immutable versioned Cell and Recipe definition storage implemented.
@@ -93,6 +94,10 @@ The Validation Report is a separate evidence object. Implementations are registe
 ## Vector capabilities
 
 `vector.reproject@1.0.0` is the second registered vector operation. Its Shapely/pyproj kernel accepts an explicit source CRS from Artifact metadata and an explicit target CRS parameter, uses x/y axis order, rejects ballpark coordinate operations, preserves feature IDs/properties and geometry types, and fails closed on invalid or non-finite geometries. It deliberately does not repair geometry, densify edges, clip, or split antimeridian crossings. Its contract and kernel pass the registered conformance suite in [CI run 502](https://github.com/stacyfuende/tesselatum-foundry/actions/runs/42509028218). It now has a dedicated Run service, local Docker worker, and independent output critic; mixed-capability sequential Recipe execution is tested. It uses the shared spatial output critic 0.2.0 and can reuse deterministic outputs only when the source Run's complete validation evidence, target-CRS invariant, Artifact metadata, rights, and checksum all pass cache checks. See [ADR-033](docs/decisions/033-vector-reproject-crs-semantics.md), [ADR-035](docs/decisions/035-vector-reproject-run-integration.md), and [ADR-037](docs/decisions/037-reprojection-cache-evidence.md).
+
+## Network routing capability
+
+`network.route@1.0.0` defines a provider-neutral contract for routing through ordered WGS84 stops. It produces network-derived route geometry and ordered leg metrics, declares neutral travel profiles and objectives, and fails closed on partial routes, unsupported constraints, missing stops, or synthetic straight-line fallbacks. Because provider network data and service conditions can change, v1 is explicitly nondeterministic and non-cacheable. The contract and schema-level tests are present; provider adapters, independent output critics, Run/Artifact/Recipe integration, and provider conformance evidence are not yet implemented. See [ADR-045](docs/decisions/045-provider-neutral-network-routing.md).
 
 ## First capability: vector.buffer
 
