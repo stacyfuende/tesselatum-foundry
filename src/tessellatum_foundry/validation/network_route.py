@@ -34,6 +34,16 @@ class NetworkRouteInspection:
         )
 
 
+def _resolve_crs(value: Any) -> CRS:
+    if isinstance(value, Mapping):
+        if "authority" in value and "code" in value:
+            return CRS.from_authority(str(value["authority"]), str(value["code"]))
+        if "wkt2" in value:
+            return CRS.from_wkt(value["wkt2"])
+        raise ValueError("CRS declaration must contain authority/code or WKT2.")
+    return CRS.from_user_input(value)
+
+
 def _finite_number(value: Any) -> bool:
     return (
         isinstance(value, (int, float))
@@ -152,8 +162,8 @@ def inspect_network_route_output(
         ))
 
     try:
-        expected = CRS.from_user_input(expected_crs)
-        actual = CRS.from_user_input(actual_crs)
+        expected = _resolve_crs(expected_crs)
+        actual = _resolve_crs(actual_crs)
         crs_matches = (
             expected.is_geographic
             and actual.is_geographic
