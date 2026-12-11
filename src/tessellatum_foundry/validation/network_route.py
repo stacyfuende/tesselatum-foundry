@@ -93,6 +93,7 @@ def inspect_network_route_output(
     """
     findings: list[OutputFinding] = []
     geometry_types: set[str] = set()
+    tolerance_valid = _finite_number(endpoint_tolerance_m) and endpoint_tolerance_m >= 0
     total_distance: float | None = None
     total_duration: float | None = None
 
@@ -119,6 +120,14 @@ def inspect_network_route_output(
         crs_matches = False
         crs_message = f"Route CRS could not be resolved: {error}"
     add("network_route.crs_wgs84", crs_matches, crs_message, "/spatial/crs")
+    add(
+        "network_route.endpoint_tolerance",
+        tolerance_valid,
+        "Endpoint snapping tolerance is finite and non-negative."
+        if tolerance_valid
+        else "Endpoint snapping tolerance must be finite and non-negative.",
+        "/critic/endpoint_tolerance_m",
+    )
 
     features = input_stops.get("features") if isinstance(input_stops, Mapping) else None
     valid_input = (
@@ -217,7 +226,7 @@ def inspect_network_route_output(
                 break
             pair = (leg.get("from_stop_id"), leg.get("to_stop_id"))
             actual_pairs.append(pair)
-            if leg.get("sequence") != index:
+            if isinstance(leg.get("sequence"), bool) or not isinstance(leg.get("sequence"), int) or leg.get("sequence") != index:
                 valid_legs = False
                 leg_message = f"Leg at index {index} has an invalid sequence number."
                 break
@@ -244,7 +253,8 @@ def inspect_network_route_output(
             first, last = _geometry_endpoints(route_geometry)
             final_stop = stop_coordinates[0] if round_trip else stop_coordinates[-1]
             endpoint_match = (
-                _distance_m(first, stop_coordinates[0]) <= endpoint_tolerance_m
+                tolerance_valid
+                and _distance_m(first, stop_coordinates[0]) <= endpoint_tolerance_m
                 and _distance_m(last, final_stop) <= endpoint_tolerance_m
             )
             endpoint_message = (
