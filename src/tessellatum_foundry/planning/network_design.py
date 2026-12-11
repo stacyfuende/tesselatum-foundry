@@ -36,6 +36,8 @@ def _path(
                 result.append(previous[result[-1]])
             return list(reversed(result)), cost
         for neighbour, weight in sorted(graph.get(current, [])):
+            if blocked and neighbour in blocked and neighbour != destination:
+                continue
             candidate = cost + weight
             known = distances.get(neighbour, math.inf)
             if candidate < known or (
