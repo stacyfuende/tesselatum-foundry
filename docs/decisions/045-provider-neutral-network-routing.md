@@ -1,6 +1,6 @@
 # ADR-045: Provider-neutral network routing capability
 
-**Status:** Accepted; initial provider adapter and Run integration implemented on feature branch, CI verification pending  
+**Status:** Accepted; initial provider adapter and Run integration implemented on feature branch, full repository CI passed (232 tests)  
 **Date:** 2026-12-11
 
 ## Context
