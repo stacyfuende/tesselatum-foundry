@@ -11,7 +11,6 @@ services:
     dockerContext: .
     autoDeployTrigger: off
     healthCheckPath: /healthz
-    maxShutdownDelaySeconds: 120
     envVars:
       - key: PORT
         value: "8080"
