@@ -288,10 +288,32 @@ class OpenRouteServiceAdapter:
         properties = provider_feature.get("properties")
         segments = properties.get("segments") if isinstance(properties, Mapping) else None
         expected_legs = len(stop_ids) if round_trip else len(stop_ids) - 1
+
+        # Some ORS-compatible deployments return route-level summary metrics but
+        # omit the per-segment array for a simple two-stop route. A single-leg
+        # request has an unambiguous mapping, so safely normalize its summary
+        # into that one leg. Never distribute a multi-leg total across stops.
+        if (
+            (not isinstance(segments, list) or len(segments) != expected_legs)
+            and expected_legs == 1
+            and isinstance(properties, Mapping)
+            and isinstance(properties.get("summary"), Mapping)
+        ):
+            summary = properties["summary"]
+            if _finite_number(summary.get("distance")) and _finite_number(summary.get("duration")):
+                segments = [{
+                    "distance": summary["distance"],
+                    "duration": summary["duration"],
+                }]
+
         if not isinstance(segments, list) or len(segments) != expected_legs:
+            segment_count = len(segments) if isinstance(segments, list) else None
+            property_keys = sorted(str(key) for key in properties) if isinstance(properties, Mapping) else []
             raise NetworkRouteProviderError(
                 "incomplete_route",
-                "Provider did not return one metric segment for every requested leg.",
+                "Provider route metrics do not match the requested legs "
+                f"(expected {expected_legs}, received {segment_count}; "
+                f"available route properties: {property_keys}).",
             )
 
         legs: list[dict[str, Any]] = []
