@@ -6,7 +6,7 @@
 
 ## Configure the provider
 
-The adapter is injected into `LocalFoundry`; credentials are not part of the Capability, Geo-Cell, Recipe, or implementation manifest.
+The adapter is injected into `LocalFoundry`; credentials are not part of the Capability, Geo-Cell, Recipe, or implementation manifest. It uses the current HeiGIT-hosted OpenRouteService API base URL, `https://api.heigit.org/openrouteservice` (the former `api.openrouteservice.org` host was removed on 24 November 2026).
 
 ```python
 import os
