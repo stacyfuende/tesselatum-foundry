@@ -11,7 +11,7 @@ from typing import Any
 from pyproj import CRS
 from pyproj.exceptions import CRSError
 
-from tessellatum_foundry.capabilities.network_route import NetworkRouteProviderError
+from tessellatum_foundry.capabilities.network_route_errors import NetworkRouteProviderError
 from tessellatum_foundry.execution.capabilities import CapabilityRegistryError
 from tessellatum_foundry.execution.implementations import ImplementationRegistryError
 from tessellatum_foundry.execution.protocol import NetworkRouteWorker
