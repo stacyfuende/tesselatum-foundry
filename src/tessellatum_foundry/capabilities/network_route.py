@@ -41,11 +41,12 @@ _PROFILE_MAP = {
 
 
 def _finite_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _http_transport(
@@ -75,6 +76,10 @@ def _http_transport(
     except URLError as error:
         raise NetworkRouteProviderError(
             "provider_unavailable", "OpenRouteService could not be reached.", retryable=True
+        ) from error
+    except OSError as error:
+        raise NetworkRouteProviderError(
+            "provider_unavailable", "OpenRouteService transport failed.", retryable=True
         ) from error
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise NetworkRouteProviderError(
@@ -148,11 +153,11 @@ class OpenRouteServiceAdapter:
         profile = parameters.get("travel_profile", "car")
         objective = parameters.get("objective", "fastest")
         round_trip = parameters.get("round_trip", False)
-        if profile not in _PROFILE_MAP:
+        if not isinstance(profile, str) or profile not in _PROFILE_MAP:
             raise NetworkRouteProviderError(
                 "unsupported_profile", f"Travel profile {profile!r} is not supported."
             )
-        if objective not in {"fastest", "shortest"}:
+        if not isinstance(objective, str) or objective not in {"fastest", "shortest"}:
             raise NetworkRouteProviderError(
                 "unsupported_objective", f"Objective {objective!r} is not supported."
             )
@@ -160,6 +165,13 @@ class OpenRouteServiceAdapter:
             raise NetworkRouteProviderError(
                 "invalid_parameters", "round_trip must be a boolean."
             )
+        for limit_name in ("max_route_distance_m", "max_route_duration_s"):
+            if limit_name in parameters and (
+                not _finite_number(parameters[limit_name]) or parameters[limit_name] <= 0
+            ):
+                raise NetworkRouteProviderError(
+                    "invalid_parameters", f"{limit_name} must be a finite positive number."
+                )
 
         stop_ids: list[str] = []
         coordinates: list[list[float]] = []
@@ -278,6 +290,18 @@ class OpenRouteServiceAdapter:
 
         metadata = response.get("metadata")
         metadata = metadata if isinstance(metadata, Mapping) else {}
+        query = metadata.get("query")
+        query = query if isinstance(query, Mapping) else {}
+        if query.get("profile") not in {None, provider_profile}:
+            raise NetworkRouteProviderError(
+                "provider_profile_mismatch",
+                "Provider response metadata does not match the requested travel profile.",
+            )
+        if query.get("preference") not in {None, objective}:
+            raise NetworkRouteProviderError(
+                "provider_objective_mismatch",
+                "Provider response metadata does not match the requested objective.",
+            )
         engine = metadata.get("engine")
         engine = engine if isinstance(engine, Mapping) else {}
         return NetworkRouteResult(
@@ -293,14 +317,13 @@ class OpenRouteServiceAdapter:
             provenance={
                 "provider_id": self.provider_id,
                 "provider_profile": provider_profile,
-                "provider_request_id": request_id,
-                "provider_response_request_id": (
-                    metadata.get("query", {}).get("id")
-                    if isinstance(metadata.get("query"), Mapping)
-                    else None
-                ),
+                "foundry_run_id": request_id,
+                "provider_response_request_id": query.get("id"),
+                "provider_query_profile": query.get("profile"),
+                "provider_query_preference": query.get("preference"),
                 "provider_engine_version": engine.get("version"),
                 "provider_engine_build_date": engine.get("build_date"),
+                "provider_graph_date": engine.get("graph_date"),
                 "provider_attribution": metadata.get("attribution"),
                 "provider_response_timestamp": metadata.get("timestamp"),
                 "travel_profile": profile,
