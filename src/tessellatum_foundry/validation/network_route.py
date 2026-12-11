@@ -10,7 +10,7 @@ from typing import Any
 from pyproj import CRS, Geod
 from pyproj.exceptions import CRSError
 from shapely.errors import GEOSException
-from shapely.geometry import shape
+from shapely.geometry import Point, shape
 
 from .output import OutputFinding
 
@@ -74,6 +74,49 @@ def _geometry_endpoints(geometry: Any) -> tuple[tuple[float, float], tuple[float
 def _distance_m(left: tuple[float, float], right: tuple[float, float]) -> float:
     _, _, distance = _GEOD.inv(left[0], left[1], right[0], right[1])
     return abs(float(distance))
+
+def _ordered_stops_match_route(
+    geometry: Any,
+    stop_coordinates: list[tuple[float, float]],
+    tolerance_m: float,
+) -> bool:
+    """Require each requested stop to occur along the route in visit order."""
+    parts = [geometry] if geometry.geom_type == "LineString" else list(geometry.geoms)
+    part_lengths = [_GEOD.geometry_length(part) for part in parts]
+    cumulative_lengths: list[float] = []
+    cumulative = 0.0
+    for length in part_lengths:
+        cumulative_lengths.append(cumulative)
+        cumulative += length
+
+    previous_measure = -1.0
+    for coordinate in stop_coordinates:
+        point = Point(coordinate)
+        candidates: list[tuple[float, float]] = []
+        for part, part_length, offset in zip(parts, part_lengths, cumulative_lengths):
+            fraction = part.project(point, normalized=True)
+            nearest = part.interpolate(fraction, normalized=True)
+            nearest_coordinates = (float(nearest.x), float(nearest.y))
+            distance = _distance_m(coordinate, nearest_coordinates)
+            measure = offset + fraction * part_length
+            if distance <= tolerance_m and measure >= previous_measure - 0.01:
+                candidates.append((measure, distance))
+        if not candidates:
+            return False
+        previous_measure = min(candidates, key=lambda item: (item[0], item[1]))[0]
+    return True
+
+
+def _multiline_parts_are_connected(geometry: Any, tolerance_m: float) -> bool:
+    if geometry.geom_type != "MultiLineString":
+        return True
+    parts = list(geometry.geoms)
+    for left, right in zip(parts, parts[1:]):
+        left_end = tuple(list(left.coords)[-1][:2])
+        right_start = tuple(list(right.coords)[0][:2])
+        if _distance_m(left_end, right_start) > tolerance_m:
+            return False
+    return True
 
 
 def inspect_network_route_output(
@@ -208,6 +251,38 @@ def inspect_network_route_output(
     else:
         route_message = "Route output must contain exactly one Feature."
     add("network_route.geometry", valid_route, route_message, "/features")
+    parts_connected = (
+        valid_route
+        and route_geometry is not None
+        and tolerance_valid
+        and _multiline_parts_are_connected(route_geometry, endpoint_tolerance_m)
+    )
+    add(
+        "network_route.geometry_continuity",
+        parts_connected,
+        "MultiLineString parts are connected in declared route order."
+        if parts_connected
+        else "Route geometry parts are disconnected or cannot be checked.",
+        "/features/0/geometry/coordinates",
+    )
+
+    stops_follow_route = (
+        valid_input
+        and valid_route
+        and route_geometry is not None
+        and tolerance_valid
+        and _ordered_stops_match_route(
+            route_geometry, stop_coordinates, endpoint_tolerance_m
+        )
+    )
+    add(
+        "network_route.stops_on_geometry",
+        stops_follow_route,
+        "Every requested stop occurs along the route geometry in visit order."
+        if stops_follow_route
+        else "One or more requested stops are absent from the route or appear out of order.",
+        "/features/0/geometry",
+    )
 
     legs = legs_collection.get("legs") if isinstance(legs_collection, Mapping) else None
     expected_leg_count = len(stop_ids) if round_trip else max(0, len(stop_ids) - 1)
