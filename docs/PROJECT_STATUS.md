@@ -1,6 +1,6 @@
 # Project status and collaboration guide
 
-**Last updated:** 2026-11-09  
+**Last updated:** 2026-12-11  
 **Status:** Living engineering tracker. Update this document when a capability, validation gate, PR dependency, or operational assumption changes.
 
 This page is the working hand-off for contributors and future sessions. It separates implemented behavior from work that is merely proposed, in review, or not yet verified. A checked implementation item does not imply that its current branch has passed CI or is production-ready. Read [Project vision](PROJECT_VISION.md) for the broader product ambition; this tracker remains the source of truth for implementation status.
@@ -22,7 +22,7 @@ Engineering principles:
 | Area | Implemented / evidenced | Remaining / qualification |
 |---|---|---|
 | Contracts and registries | JSON Schema validation, semantic Recipe graph validation, canonical Capability registry, conformance-gated implementation registry | Continue contract evolution and installed-package checks for every new capability |
-| Network routing | Provider-neutral `network.route@1.0.0` contract, ADR-045, packaging entry, and schema-level tests added on `feat/network-route-capability-v1` | Independent route-output critic and unit tests added; no registered implementation; provider adapters, Run/Artifact/Recipe integration, provenance enforcement, provider conformance suite, and runtime evidence remain outstanding |
+| Network routing | Provider-neutral `network.route@1.0.0`; OpenRouteService adapter; conformance-gated implementation manifest; independent route critic; two-output Run/Artifact lifecycle; provider provenance; Recipe runner and mocked integration tests on `feat/network-route-capability-v1` | Latest full CI must pass before merge. Live provider availability, geographic coverage, usage/licensing review, and production deployment remain unverified; no live ORS call has been made |
 | Vector buffer | Shapely and PostGIS realizations; shared conformance; dedicated Run path and isolated local Docker worker | Broader CRS/geometry edge-case coverage; suitability and authoritative rights/security policy remain outside current evidence |
 | Vector reprojection | Shapely/pyproj kernel; dedicated Run path and worker; independent output critic; mixed Recipe use; target-CRS-aware evidence-gated cache | Area-of-use review is proposed in PR #20; not a positional-accuracy guarantee |
 | Recipe execution | Deterministic sequential topological execution; upstream Artifact and Run lineage; mixed buffer/reproject Recipe coverage | Parallel scheduling, retries/resume policy, and broader capability families |
