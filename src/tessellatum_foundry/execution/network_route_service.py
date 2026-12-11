@@ -198,7 +198,8 @@ class NetworkRouteRunService(VectorBufferRunService):
                 or not isinstance(artifact_ref, dict)
             ):
                 raise ExecutionPreconditionError(
-                    "Resolved upstream input must identify its source Run, output port, and Artifact."
+                    "Resolved upstream input must identify its source Run, "
+                    "output port, and Artifact."
                 )
             source_run = self.run_repository.get_run(source_run_id)
             if (
@@ -319,7 +320,8 @@ class NetworkRouteRunService(VectorBufferRunService):
                 or previous.get("recipe_node_order") != recipe_node_order
             ):
                 raise ExecutionPreconditionError(
-                    "A retry must preserve the exact Cell, Capability, inputs, parameters and Recipe context."
+                    "A retry must preserve the exact Cell, Capability, inputs, "
+                    "parameters and Recipe context."
                 )
             attempt = previous["attempt"] + 1
 
