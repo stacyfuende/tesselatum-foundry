@@ -144,7 +144,7 @@ def test_route_critic_rejects_geometry_that_skips_an_intermediate_stop():
     changed = deepcopy(ROUTE)
     changed["features"][0]["geometry"]["coordinates"] = [
         [36.8, -1.3],
-        [36.95, -1.15],
+        [36.95, -1.25],
         [37.0, -1.1],
     ]
     result = inspect(route=changed)
