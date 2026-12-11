@@ -84,7 +84,7 @@
     {
       "port_id": "legs",
       "data_kind": "table",
-      "description": "One ordered record for each traversed leg, including stable from/to stop identifiers and measured distance and duration.",
+      "description": "A NetworkRouteLegCollection JSON object: {type: 'NetworkRouteLegCollection', legs: [...]}. Each leg contains zero-based sequence, from_stop_id, to_stop_id, distance_m (metres), and duration_s (seconds). It contains exactly one record per traversed leg, in requested visit order.",
       "media_types": [
         "application/vnd.tessellatum.network-route-legs+json"
       ]
