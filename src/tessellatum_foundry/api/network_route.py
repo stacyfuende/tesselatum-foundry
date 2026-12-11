@@ -151,13 +151,23 @@ def create_server(
             if not hmac.compare_digest(supplied, expected):
                 self._json(
                     401,
-                    {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}},
+                    {
+                        "error": {
+                            "code": "unauthorized",
+                            "message": "Valid service credentials are required.",
+                        }
+                    },
                 )
                 return
             if self.headers.get_content_type() != "application/json":
                 self._json(
                     415,
-                    {"error": {"code": "unsupported_media_type", "message": "Send application/json."}},
+                    {
+                        "error": {
+                            "code": "unsupported_media_type",
+                            "message": "Send application/json.",
+                        }
+                    },
                 )
                 return
             raw_length = self.headers.get("Content-Length")
@@ -169,7 +179,12 @@ def create_server(
                 status = 413 if length > _MAX_BODY_BYTES else 400
                 self._json(
                     status,
-                    {"error": {"code": "invalid_content_length", "message": "Request body must be between 0 and 2 MiB."}},
+                    {
+                        "error": {
+                            "code": "invalid_content_length",
+                            "message": "Request body must be between 0 and 2 MiB.",
+                        }
+                    },
                 )
                 return
             try:
@@ -178,20 +193,38 @@ def create_server(
             except (UnicodeDecodeError, json.JSONDecodeError):
                 self._json(
                     400,
-                    {"error": {"code": "invalid_json", "message": "Request body must be valid UTF-8 JSON."}},
+                    {
+                        "error": {
+                            "code": "invalid_json",
+                            "message": "Request body must be valid UTF-8 JSON.",
+                        }
+                    },
                 )
                 return
             if not isinstance(request, dict) or set(request) - ({"stops"} | _ALLOWED_PARAMETERS):
                 self._json(
                     400,
-                    {"error": {"code": "invalid_request", "message": "Request must contain stops and only supported network.route parameters."}},
+                    {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": (
+                                "Request must contain stops and only supported "
+                                "network.route parameters."
+                            ),
+                        }
+                    },
                 )
                 return
             stops = request.get("stops")
             if not isinstance(stops, dict):
                 self._json(
                     400,
-                    {"error": {"code": "invalid_stops", "message": "stops must be a GeoJSON FeatureCollection."}},
+                    {
+                        "error": {
+                            "code": "invalid_stops",
+                            "message": "stops must be a GeoJSON FeatureCollection.",
+                        }
+                    },
                 )
                 return
             parameters = {
@@ -259,7 +292,12 @@ def create_server(
                 # Do not expose provider credentials, internal paths, or stack traces.
                 self._json(
                     500,
-                    {"error": {"code": "internal_error", "message": "Foundry could not complete the route request."}},
+                    {
+                        "error": {
+                            "code": "internal_error",
+                            "message": "Foundry could not complete the route request.",
+                        }
+                    },
                 )
 
     return _BoundedHTTPServer((host, port), Handler, max_concurrency=max_concurrency)
