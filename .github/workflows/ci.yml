@@ -45,7 +45,7 @@ jobs:
     env:
       FOUNDRY_POSTGIS_DSN: postgresql://postgres:postgres@localhost:5432/foundry
       FOUNDRY_VECTOR_BUFFER_IMAGE: tessellatum-foundry/vector-buffer-shapely:ci
-      FOUNDRY_VECTOR_BUFFER_REMOTE_IMAGE: tessellatum-foundry/vector-buffer-remote:ci
+      FOUNDRY_VECTOR_BUFFER_REMOTE_IMAGE: tessellatum-foundry/vector-buffer-remote:ci\n      FOUNDRY_NETWORK_ROUTE_API_IMAGE: tessellatum-foundry/network-route-api:ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -70,5 +70,5 @@ jobs:
         run: docker build --file workers/vector_buffer/Dockerfile --tag "$FOUNDRY_VECTOR_BUFFER_IMAGE" .
       - name: Build authenticated remote worker image
         run: docker build --file workers/vector_buffer/Dockerfile.remote --tag "$FOUNDRY_VECTOR_BUFFER_REMOTE_IMAGE" .
-      - name: Run tests, including Docker and PostGIS execution
+      - name: Build authenticated Foundry network route API image\n        run: docker build --file workers/network_route_api/Dockerfile --tag "$FOUNDRY_NETWORK_ROUTE_API_IMAGE" .\n      - name: Run tests, including Docker and PostGIS execution
         run: python -m pytest
