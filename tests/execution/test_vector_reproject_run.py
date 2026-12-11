@@ -357,10 +357,9 @@ def test_recipe_dispatches_reproject_then_buffer_across_two_capability_runners(t
 
 def test_reproject_run_executes_through_authenticated_remote_worker(tmp_path, monkeypatch):
     import threading
-    from http.server import ThreadingHTTPServer
 
     from tessellatum_foundry.execution.remote_worker import RemoteVectorReprojectWorker
-    from tessellatum_foundry.worker.http_server import WorkerHandler
+    from tessellatum_foundry.worker.http_server import BoundedThreadingHTTPServer, WorkerHandler
 
     digest = "sha256:" + "e" * 64
     monkeypatch.setenv("FOUNDRY_REMOTE_WORKER_TOKEN", "test-secret")
@@ -370,7 +369,7 @@ def test_reproject_run_executes_through_authenticated_remote_worker(tmp_path, mo
     monkeypatch.setenv(
         "FOUNDRY_IMPLEMENTATION_ID", "vector-reproject-pyproj-shapely"
     )
-    server = ThreadingHTTPServer(("127.0.0.1", 0), WorkerHandler)
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), WorkerHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
