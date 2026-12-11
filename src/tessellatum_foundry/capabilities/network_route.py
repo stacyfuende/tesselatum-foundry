@@ -14,18 +14,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-
-class NetworkRouteProviderError(RuntimeError):
-    """A typed routing-provider failure that must not be mistaken for a route."""
-
-    def __init__(self, code: str, message: str, *, retryable: bool = False) -> None:
-        super().__init__(message)
-        self.code = code
-        self.retryable = retryable
+from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult
+from .network_route_errors import NetworkRouteProviderError
 
 
 @dataclass(frozen=True)
