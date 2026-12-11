@@ -17,7 +17,12 @@ def _id(value: Any, label: str) -> str:
     return value.strip()
 
 
-def _path(\n    graph: dict[str, list[tuple[str, float]]],\n    origin: str,\n    destination: str,\n    blocked: set[str] | None = None,\n):
+def _path(
+    graph: dict[str, list[tuple[str, float]]],
+    origin: str,
+    destination: str,
+    blocked: set[str] | None = None,
+)
     distances = {origin: 0.0}
     previous: dict[str, str] = {}
     queue = [(0.0, origin)]
@@ -120,7 +125,8 @@ def design_candidate_corridors(request: dict[str, Any]) -> dict[str, Any]:
         sequence, total = [], 0.0
         failed = None
         for start, end in zip(waypoints, waypoints[1:]):
-            blocked_waypoints = set(required) - {end}\n            segment = _path(graph, start, end, blocked_waypoints)
+            blocked_waypoints = set(required) - {end}
+            segment = _path(graph, start, end, blocked_waypoints)
             if segment is None:
                 failed = {"from_stop_id": start, "to_stop_id": end}
                 break
