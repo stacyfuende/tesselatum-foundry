@@ -13,7 +13,10 @@ dependencies = [
   "pyproj>=3.7,<4",
 ]
 
-[project.scripts]\nfoundry-network-route-api = "tessellatum_foundry.api.network_route:main"\n\n[project.optional-dependencies]
+[project.scripts]
+foundry-network-route-api = "tessellatum_foundry.api.network_route:main"
+
+[project.optional-dependencies]
 dev = [
   "pytest>=8.3,<9",
   "ruff>=0.9,<1",
