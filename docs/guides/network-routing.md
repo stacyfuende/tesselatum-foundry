@@ -2,7 +2,7 @@
 
 **Capability:** `network.route@1.0.0`  
 **Initial implementation:** OpenRouteService Directions API v2  
-**Status:** Implemented on `feat/network-route-capability-v1`; CI verification and live provider availability must be checked before use outside tests.
+**Status:** Implemented on `feat/network-route-capability-v1`; Full repository CI passes (232 tests); live provider availability and geographic coverage must still be verified before external use.
 
 ## Configure the provider
 
