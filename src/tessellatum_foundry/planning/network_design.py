@@ -128,24 +128,42 @@ def design_candidate_corridors(request: dict[str, Any]) -> dict[str, Any]:
             sequence.extend(segment_ids if not sequence else segment_ids[1:])
             total += cost
         if failed:
-            candidates.append({"candidate_id": f"corridor-{index + 1}", "status": "unroutable",
-                               "origin_stop_id": origin, "destination_stop_id": destination,
-                               "failed_segment": failed})
+            candidates.append({
+                "candidate_id": f"corridor-{index + 1}",
+                "status": "unroutable",
+                "origin_stop_id": origin,
+                "destination_stop_id": destination,
+                "failed_segment": failed,
+            })
         else:
-            candidates.append({"candidate_id": f"corridor-{index + 1}", "status": "candidate",
-                               "origin_stop_id": origin, "destination_stop_id": destination,
-                               "stop_ids": sequence, "stop_names": [names[sid] for sid in sequence],
-                               "stop_count": len(sequence), "cost_m": round(total, 3),
-                               "required_stop_ids": required,
-                               "planner": "weighted-shortest-path-v1"})
-                    key=lambda item: (item["cost_m"], item["candidate_id"]))
+            candidates.append({
+                "candidate_id": f"corridor-{index + 1}",
+                "status": "candidate",
+                "origin_stop_id": origin,
+                "destination_stop_id": destination,
+                "stop_ids": sequence,
+                "stop_names": [names[sid] for sid in sequence],
+                "stop_count": len(sequence),
+                "cost_m": round(total, 3),
+                "required_stop_ids": required,
+                "planner": "weighted-shortest-path-v1",
+            })
+    ranked = sorted(
+        (item for item in candidates if item["status"] == "candidate"),
+        key=lambda item: (item["cost_m"], item["candidate_id"]),
+    )
     for rank, item in enumerate(ranked, 1):
         item["rank"] = rank
-    return {"status": "completed" if ranked else "no_candidate", "planner_version": "1.0.0",
-            "objective": "minimum supplied link cost",
-            "cost_unit": "metres", "candidates": candidates,
-                "Uses supplied network links and costs; it does not infer connections from coordinates.",
-                "Returns candidate stop order only; pass each sequence to network.route for geometry",
-                "and leg metrics.",
-                "Does not evaluate demand, legal access, transfer quality, capacity, timetables, or coverage.",
-            ]}
+    return {
+        "status": "completed" if ranked else "no_candidate",
+        "planner_version": "1.0.0",
+        "objective": "minimum supplied link cost",
+        "cost_unit": "metres",
+        "candidates": candidates,
+        "limitations": [
+            "Uses supplied network links and costs; it does not infer connections from coordinates.",
+            "Returns candidate stop order only; pass each sequence to network.route for geometry and leg metrics.",
+            "Does not evaluate demand, legal access, transfer quality, capacity, timetables, or coverage.",
+            "Required stops are visited in the exact order supplied by the request.",
+        ],
+    }
