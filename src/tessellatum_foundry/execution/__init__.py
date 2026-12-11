@@ -13,6 +13,8 @@ from .protocol import (
     SpatialWorkerIdentity,
     VectorBufferWorker,
     VectorReprojectWorker,
+    NetworkRouteWorker,
+    NetworkRouteWorkerResult,
     WorkerResult,
 )
 from .remote_worker import RemoteVectorBufferWorker, RemoteVectorReprojectWorker
@@ -23,6 +25,7 @@ from .service import (
     VectorBufferRunService,
 )
 from .reproject_service import VectorReprojectRunService
+from .network_route_service import NetworkRouteRunService
 from .recipes import (
     RecipeExecutionPreconditionError,
     RecipeExecutionResult,
@@ -49,6 +52,9 @@ __all__ = [
     "VectorBufferRunService",
     "VectorBufferWorker",
     "VectorReprojectRunService",
+    "NetworkRouteRunService",
+    "NetworkRouteWorker",
+    "NetworkRouteWorkerResult",
     "VectorReprojectWorker",
     "WorkerExecutionError",
     "WorkerResult",

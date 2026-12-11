@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import json
+import threading
+import urllib.error
+import urllib.request
+
+from tessellatum_foundry.api.network_route import create_server
+from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult
+
+TOKEN = "test-service-token-that-is-at-least-32-chars"
+STOPS = {
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "type": "Feature",
+            "id": "origin",
+            "geometry": {"type": "Point", "coordinates": [36.8, -1.3]},
+            "properties": {},
+        },
+        {
+            "type": "Feature",
+            "id": "destination",
+            "geometry": {"type": "Point", "coordinates": [36.9, -1.2]},
+            "properties": {},
+        },
+    ],
+}
+
+
+class FakeRouteWorker:
+    capability_id = "network.route"
+    capability_version = "1.0.0"
+    implementation_id = "network-route-openrouteservice"
+    implementation_version = "1.0.0"
+    worker_id = "test-route-provider"
+    worker_type = "remote"
+    provider_id = "openrouteservice"
+
+    def execute(self, *, input_bytes, capability_version, parameters, request_id):
+        stops = json.loads(input_bytes)
+        coordinates = [feature["geometry"]["coordinates"] for feature in stops["features"]]
+        if parameters.get("round_trip"):
+            coordinates.append(coordinates[0])
+        legs = []
+        for index in range(len(coordinates) - 1):
+            legs.append({
+                "sequence": index,
+                "from_stop_id": stops["features"][index % len(stops["features"])]["id"],
+                "to_stop_id": stops["features"][(index + 1) % len(stops["features"])]["id"],
+                "distance_m": 1000.0,
+                "duration_s": 120.0,
+            })
+        return NetworkRouteWorkerResult(
+            route_feature_collection={
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "geometry": {"type": "LineString", "coordinates": coordinates},
+                    "properties": {},
+                }],
+            },
+            legs_collection={"type": "NetworkRouteLegCollection", "legs": legs},
+            provenance={
+                "provider_id": "openrouteservice",
+                "provider_profile": "driving-car",
+                "foundry_run_id": request_id,
+                "provider_response_request_id": "test-provider-response",
+            },
+            duration_ms=5,
+        )
+
+
+def start_server(tmp_path):
+    server = create_server(
+        data_dir=tmp_path / "data",
+        api_token=TOKEN,
+        provider_api_key="unused-in-test",
+        host="127.0.0.1",
+        port=0,
+        network_route_worker=FakeRouteWorker(),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def post(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/routes",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_route_api_returns_run_artifacts_and_provider_provenance(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post(base_url, {"stops": STOPS, "travel_profile": "car"})
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "succeeded"
+    assert result["run_id"].startswith("run:")
+    assert result["route"]["type"] == "FeatureCollection"
+    assert result["legs"]["legs"][0]["from_stop_id"] == "origin"
+    assert result["provenance"]["provider_id"] == "openrouteservice"
+    assert result["validation_report"]["overall_status"] == "passed"
+    assert set(result["artifacts"]) == {"route", "legs"}
+
+
+def test_route_api_rejects_missing_service_token(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post(base_url, {"stops": STOPS}, token="wrong-token")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+
+def test_route_api_rejects_unknown_request_parameters(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post(base_url, {"stops": STOPS, "provider": "choose-me"})
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 400
+    assert result["error"]["code"] == "invalid_request"
+
+
+def test_route_api_rejects_oversized_body_before_reading_it(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        request = urllib.request.Request(
+            f"{base_url}/v1/network/routes",
+            data=b"x",
+            headers={
+                "Authorization": f"Bearer {TOKEN}",
+                "Content-Type": "application/json",
+                "Content-Length": str(2 * 1024 * 1024 + 1),
+            },
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(request, timeout=5)
+            raise AssertionError("Expected oversized request to be rejected.")
+        except urllib.error.HTTPError as error:
+            assert error.code == 413
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_route_api_health_check_does_not_require_provider_request(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        with urllib.request.urlopen(f"{base_url}/healthz", timeout=5) as response:
+            payload = json.loads(response.read())
+            assert response.status == 200
+            assert payload["status"] == "ok"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def post_design(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/designs/preview",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_design_preview_assembles_candidate_corridor_without_provider_call(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "stops": [{"stop_id": "A"}, {"stop_id": "B"}, {"stop_id": "C"}],
+        "links": [
+            {"from_stop_id": "A", "to_stop_id": "B", "cost_m": 100},
+            {"from_stop_id": "B", "to_stop_id": "C", "cost_m": 200},
+        ],
+        "terminal_pairs": [{"origin_stop_id": "A", "destination_stop_id": "C"}],
+        "required_stop_ids": ["B"],
+    }
+    try:
+        status, result = post_design(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "completed"
+    assert result["candidates"][0]["stop_ids"] == ["A", "B", "C"]
+    assert result["candidates"][0]["cost_m"] == 300
+    assert "network.route" in " ".join(result["limitations"])
+
+
+def test_design_preview_requires_service_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_design(base_url, {}, token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"

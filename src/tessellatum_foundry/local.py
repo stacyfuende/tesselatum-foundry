@@ -12,6 +12,7 @@ from tessellatum_foundry.execution.docker_worker import (
 )
 from tessellatum_foundry.execution.implementations import ImplementationRegistry
 from tessellatum_foundry.execution.protocol import (
+    NetworkRouteWorker,
     VectorBufferWorker,
     VectorReprojectWorker,
 )
@@ -20,6 +21,7 @@ from tessellatum_foundry.execution.recipes import (
     RecipeExecutionService,
 )
 from tessellatum_foundry.execution.reproject_service import VectorReprojectRunService
+from tessellatum_foundry.execution.network_route_service import NetworkRouteRunService
 from tessellatum_foundry.execution.runs import RunRepository
 from tessellatum_foundry.execution.service import VectorBufferRunService
 from tessellatum_foundry.storage.artifacts import FileSystemArtifactStore
@@ -40,6 +42,7 @@ class LocalFoundry:
         *,
         worker: VectorBufferWorker | None = None,
         reproject_worker: VectorReprojectWorker | None = None,
+        network_route_worker: NetworkRouteWorker | None = None,
         contracts: ContractRegistry | None = None,
     ) -> None:
         self.root = Path(root).resolve()
@@ -79,10 +82,24 @@ class LocalFoundry:
             capabilities=self.capabilities,
             implementations=self.implementations,
         )
+        self.network_route_runner = (
+            NetworkRouteRunService(
+                artifact_store=self.artifacts,
+                run_repository=self.runs,
+                worker=network_route_worker,
+                contracts=self.contracts,
+                capabilities=self.capabilities,
+                implementations=self.implementations,
+            )
+            if network_route_worker is not None
+            else None
+        )
         self.cell_runners = {
             ("vector.buffer", "1.0.0"): self.cell_runner,
             ("vector.reproject", "1.0.0"): self.reproject_runner,
         }
+        if self.network_route_runner is not None:
+            self.cell_runners[("network.route", "1.0.0")] = self.network_route_runner
         self.recipes = RecipeExecutionService(
             cell_runners=self.cell_runners,
             artifact_store=self.artifacts,

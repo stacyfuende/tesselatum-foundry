@@ -11,12 +11,13 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] JSON Schema validator and Recipe graph semantic validator implemented with CI tests.
 - [x] Spatial metadata, CRS and measurement-unit validation implemented.
 - [x] Engine-independent vector.buffer contract and shared request validator implemented.
+- [~] Provider-neutral network.route@1.0.0, OpenRouteService adapter, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, Recipe integration, and a bounded authenticated application HTTP API are implemented on feature branches; the API branch passed full CI (241 tests, 1 warning), including its non-root Docker image. Live provider coverage and production deployment remain unverified.
 - [x] Independent Shapely and PostGIS vector.buffer implementations pass shared geometry conformance.
 - [x] Canonical Capability registry and conformance-gated implementation registry implemented.
 - [x] Immutable versioned Cell and Recipe definition storage implemented.
 - [x] Local Docker execution path for one vector.buffer Geo-Cell implemented and integration-tested.
 - [x] Sequential Recipe runner resolves upstream Runs to immutable Artifacts and preserves node lineage.
-- [x] Installed distribution packages schemas, Capability contracts, and implementation manifests.
+- [x] Installed distribution packages schemas, Capability contracts, and implementation manifests, including network.route and its OpenRouteService adapter.
 - [x] Minimal local Python SDK composes canonical registries, immutable stores, and sequential Recipe execution.
 - [~] Execution/output validation and operation-specific methodological evidence are implemented for vector.buffer and vector.reproject. Rights provenance evidence records declarations and lineage without inferring permission. Analytical suitability, area-of-use/accuracy review, and authoritative rights/security policy evaluation remain outstanding.
 - [~] Recipe orchestration dispatches through exact capability-version runner registrations. vector.buffer@1.0.0 and vector.reproject@1.0.0 now have separate Run services and isolated local Docker workers; a mixed-capability sequential Recipe is integration-tested. Parallel scheduling remains outstanding.
@@ -24,13 +25,13 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [~] Initial raster capability (band statistics) is under review; kernel/critic and packaging exist on a feature branch, but CI verification and Run/Artifact/Recipe integration remain outstanding.
 - [x] Dependency-free read-only Recipe DAG viewer implemented.
 - [x] Deterministic execution cache with immutable output reuse and parameter-based invalidation implemented; cache reuse requires current complete output-validation evidence.
-- [~] Local Python SDK is available; authenticated network API and generated client SDK remain outstanding.
+- [~] Local Python SDK and a single-service-token network.route HTTP API are implemented on feature branches; API CI passed with 241 tests and a container build. Multi-tenant identity, per-user quotas, generated client SDK, and production ingress/deployment remain outstanding.
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
 
 ## Python SDK
 
-The local SDK is the first convenience interface over the canonical contracts. It registers exact runners for both vector.buffer and vector.reproject; install the Shapely extra for host-side output validation, then use an explicit persistent directory. Each capability executes through its isolated Docker worker by default:
+The local SDK is the first convenience interface over the canonical contracts. It registers exact runners for vector.buffer and vector.reproject; an optional provider-backed network.route runner can be supplied explicitly. Install the Shapely extra for host-side output validation, then use an explicit persistent directory. The vector capabilities use isolated Docker workers by default:
 
 ```bash
 pip install 'tessellatum-foundry[shapely]'
@@ -52,7 +53,9 @@ result = foundry.execute_recipe(
 print(result.status, result.execution_id)
 ```
 
-Pass `reproject_worker` to `LocalFoundry` to override the default reprojection worker; the original `worker` argument remains the vector.buffer worker for compatibility. The facade also exposes `store_artifact`, `get_run`, `list_recipe_runs`, `get_artifact`, `get_validation_report`, and `read_artifact`. The latter verifies the Artifact checksum. This is a local SDK, not an authenticated network API or multi-tenant service. See [ADR-025](docs/decisions/025-local-python-sdk.md).
+Pass `reproject_worker` to override the default reprojection worker; the original `worker` argument remains the vector.buffer worker for compatibility. Pass `network_route_worker=OpenRouteServiceAdapter(api_key=os.environ['OPENROUTESERVICE_API_KEY'])` to enable provider-backed routing. Supply the key from a secret manager or environment variable; do not put credentials in a Geo-Cell, manifest, source file, or Artifact. Routing makes an outbound request to OpenRouteService from the configured Python process and is not an isolated Docker worker. The provider adapter is nondeterministic, is not cached, and fails closed on provider errors or invalid/incomplete outputs. Its test suite uses a mocked transport; live coverage and production readiness remain unverified. The facade also exposes `store_artifact`, `get_run`, `list_recipe_runs`, `get_artifact`, `get_validation_report`, and `read_artifact`. The latter verifies the Artifact checksum. This is a local SDK, not an authenticated network API or multi-tenant service. See [ADR-025](docs/decisions/025-local-python-sdk.md).
+
+See [Network routing guide](docs/guides/network-routing.md) for the provider-backed route adapter and two-output Run lifecycle. See [Network route HTTP API](docs/guides/network-route-http-api.md) for the trusted application-backend boundary. The first API uses one service token and is not a public multi-tenant service. See [Network route API deployment](docs/deployment/network-route-api.md) for the temporary Render smoke-test Blueprint, limitations, and production prerequisites.
 
 ## Read-only Recipe viewer
 
@@ -93,6 +96,10 @@ The Validation Report is a separate evidence object. Implementations are registe
 ## Vector capabilities
 
 `vector.reproject@1.0.0` is the second registered vector operation. Its Shapely/pyproj kernel accepts an explicit source CRS from Artifact metadata and an explicit target CRS parameter, uses x/y axis order, rejects ballpark coordinate operations, preserves feature IDs/properties and geometry types, and fails closed on invalid or non-finite geometries. It deliberately does not repair geometry, densify edges, clip, or split antimeridian crossings. Its contract and kernel pass the registered conformance suite in [CI run 502](https://github.com/stacyfuende/tesselatum-foundry/actions/runs/42509028218). It now has a dedicated Run service, local Docker worker, and independent output critic; mixed-capability sequential Recipe execution is tested. It uses the shared spatial output critic 0.2.0 and can reuse deterministic outputs only when the source Run's complete validation evidence, target-CRS invariant, Artifact metadata, rights, and checksum all pass cache checks. See [ADR-033](docs/decisions/033-vector-reproject-crs-semantics.md), [ADR-035](docs/decisions/035-vector-reproject-run-integration.md), and [ADR-037](docs/decisions/037-reprojection-cache-evidence.md).
+
+## Network routing capability
+
+`network.route@1.0.0` defines a provider-neutral contract for routing through ordered WGS84 stops. It produces network-derived route geometry and ordered leg metrics, declares neutral travel profiles and objectives, and fails closed on partial routes, unsupported constraints, missing stops, or synthetic straight-line fallbacks. Because provider network data and service conditions can change, v1 is explicitly nondeterministic and non-cacheable. The first provider-backed implementation is integrated on the active feature branch: an OpenRouteService adapter, conformance-gated implementation manifest, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, and Recipe runner. Full repository CI passed on commit `e89707fa44d41a5bb5113f3e352c31b21563f1af` (232 tests). Tests use mocked provider transport; live coverage, account access, licensing, and production readiness remain unverified. See [the routing guide](docs/guides/network-routing.md) and [ADR-045](docs/decisions/045-provider-neutral-network-routing.md). See [ADR-045](docs/decisions/045-provider-neutral-network-routing.md).
 
 ## First capability: vector.buffer
 
