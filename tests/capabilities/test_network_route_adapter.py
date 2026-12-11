@@ -107,7 +107,7 @@ def test_adapter_rejects_partial_provider_responses():
         payload["features"][0]["properties"]["segments"].pop()
         return payload
 
-    with pytest.raises(NetworkRouteProviderError, match="one metric segment"):
+    with pytest.raises(NetworkRouteProviderError, match="expected 2, received 1"):
         OpenRouteServiceAdapter(api_key="secret", transport=transport).route(
             input_stops=STOPS, parameters={}
         )
