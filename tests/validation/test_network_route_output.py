@@ -138,3 +138,37 @@ def test_route_critic_fails_closed_for_unresolvable_crs():
         finding.code == "network_route.crs_wgs84" and finding.status == "failed"
         for finding in result.findings
     )
+
+
+def test_route_critic_rejects_geometry_that_skips_an_intermediate_stop():
+    changed = deepcopy(ROUTE)
+    changed["features"][0]["geometry"]["coordinates"] = [
+        [36.8, -1.3],
+        [36.95, -1.15],
+        [37.0, -1.1],
+    ]
+    result = inspect(route=changed)
+    assert not result.passed
+    assert any(
+        finding.code == "network_route.stops_on_geometry"
+        and finding.status == "failed"
+        for finding in result.findings
+    )
+
+
+def test_route_critic_rejects_disconnected_multiline_parts():
+    changed = deepcopy(ROUTE)
+    changed["features"][0]["geometry"] = {
+        "type": "MultiLineString",
+        "coordinates": [
+            [[36.8, -1.3], [36.9, -1.2]],
+            [[37.0, -1.1], [37.1, -1.0]],
+        ],
+    }
+    result = inspect(route=changed)
+    assert not result.passed
+    assert any(
+        finding.code == "network_route.geometry_continuity"
+        and finding.status == "failed"
+        for finding in result.findings
+    )
