@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urlsplit
 
 from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult
 from .network_route_errors import NetworkRouteProviderError
@@ -49,12 +50,24 @@ def _finite_number(value: Any) -> bool:
         return False
 
 
+class _RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(self, request, file_pointer, code, message, headers, new_url):
+        raise HTTPError(
+            request.full_url,
+            code,
+            "Routing provider redirects are disabled.",
+            headers,
+            file_pointer,
+        )
+
+
 def _http_transport(
     url: str, headers: dict[str, str], body: bytes, timeout: float
 ) -> dict[str, Any]:
     request = Request(url, data=body, headers=headers, method="POST")
+    opener = build_opener(_RejectRedirects())
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             raw = response.read(16 * 1024 * 1024 + 1)
             if len(raw) > 16 * 1024 * 1024:
                 raise NetworkRouteProviderError(
@@ -115,8 +128,20 @@ class OpenRouteServiceAdapter:
             raise ValueError("An OpenRouteService API key is required.")
         if not _finite_number(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be a finite positive number.")
-        if not base_url.startswith("https://") or base_url.endswith("/"):
-            raise ValueError("base_url must be an HTTPS origin without a trailing slash.")
+        parsed_url = urlsplit(base_url)
+        if (
+            parsed_url.scheme != "https"
+            or not parsed_url.hostname
+            or parsed_url.username is not None
+            or parsed_url.password is not None
+            or parsed_url.query
+            or parsed_url.fragment
+            or base_url.endswith("/")
+        ):
+            raise ValueError(
+                "base_url must be an HTTPS URL without credentials, query, "
+                "fragment, or trailing slash."
+            )
         self._api_key = api_key
         self._transport = transport
         self._timeout_seconds = float(timeout_seconds)
