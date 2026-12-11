@@ -11,7 +11,7 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] JSON Schema validator and Recipe graph semantic validator implemented with CI tests.
 - [x] Spatial metadata, CRS and measurement-unit validation implemented.
 - [x] Engine-independent vector.buffer contract and shared request validator implemented.
-- [~] Provider-neutral network.route@1.0.0, OpenRouteService adapter, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, Recipe integration, and a bounded authenticated application HTTP API are implemented on feature branches; live provider coverage and production deployment remain unverified.
+- [~] Provider-neutral network.route@1.0.0, OpenRouteService adapter, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, Recipe integration, and a bounded authenticated application HTTP API are implemented on feature branches; the API branch passed full CI (241 tests, 1 warning), including its non-root Docker image. Live provider coverage and production deployment remain unverified.
 - [x] Independent Shapely and PostGIS vector.buffer implementations pass shared geometry conformance.
 - [x] Canonical Capability registry and conformance-gated implementation registry implemented.
 - [x] Immutable versioned Cell and Recipe definition storage implemented.
@@ -25,7 +25,7 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [~] Initial raster capability (band statistics) is under review; kernel/critic and packaging exist on a feature branch, but CI verification and Run/Artifact/Recipe integration remain outstanding.
 - [x] Dependency-free read-only Recipe DAG viewer implemented.
 - [x] Deterministic execution cache with immutable output reuse and parameter-based invalidation implemented; cache reuse requires current complete output-validation evidence.
-- [~] Local Python SDK and a single-service-token network.route HTTP API are implemented on feature branches; multi-tenant identity, per-user quotas, generated client SDK, and production ingress/deployment remain outstanding.
+- [~] Local Python SDK and a single-service-token network.route HTTP API are implemented on feature branches; API CI passed with 241 tests and a container build. Multi-tenant identity, per-user quotas, generated client SDK, and production ingress/deployment remain outstanding.
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
 
