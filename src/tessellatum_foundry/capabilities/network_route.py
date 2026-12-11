@@ -253,6 +253,10 @@ class OpenRouteServiceAdapter:
             json.dumps(payload, allow_nan=False, separators=(",", ":")).encode("utf-8"),
             self._timeout_seconds,
         )
+        if not isinstance(response, Mapping):
+            raise NetworkRouteProviderError(
+                "provider_invalid_response", "OpenRouteService response must be a JSON object."
+            )
         if response.get("error"):
             error = response["error"]
             message = error.get("message") if isinstance(error, Mapping) else None
