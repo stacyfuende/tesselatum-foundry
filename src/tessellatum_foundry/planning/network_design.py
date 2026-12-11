@@ -125,7 +125,7 @@ def design_candidate_corridors(request: dict[str, Any]) -> dict[str, Any]:
         sequence, total = [], 0.0
         failed = None
         for start, end in zip(waypoints, waypoints[1:]):
-            blocked_waypoints = set(required) - {end}
+            blocked_waypoints = set(required) - {end}\n            if end != destination:\n                blocked_waypoints.add(destination)
             segment = _path(graph, start, end, blocked_waypoints)
             if segment is None:
                 failed = {"from_stop_id": start, "to_stop_id": end}
