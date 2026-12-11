@@ -135,6 +135,14 @@ class NetworkRouteRunService(VectorBufferRunService):
         except ImplementationRegistryError as error:
             raise ExecutionPreconditionError(str(error)) from error
 
+        if set(cell.get("inputs", {})) != {"stops"}:
+            raise ExecutionPreconditionError(
+                "network.route Geo-Cells must bind exactly the declared stops input."
+            )
+        if set(cell.get("output_contracts", {})) != {"route", "legs"}:
+            raise ExecutionPreconditionError(
+                "network.route Geo-Cells must declare exactly route and legs outputs."
+            )
         parameters = self._normalize_parameters(cell, capability)
         input_port = self._required_port(capability["input_ports"], "stops")
         route_port = self._required_port(capability["output_ports"], "route")
@@ -147,9 +155,14 @@ class NetworkRouteRunService(VectorBufferRunService):
             )
         route_media_type = self._output_media_type(route_contract, route_port)
         legs_media_type = self._output_media_type(legs_contract, legs_port)
-        if route_media_type != _ROUTE_MEDIA_TYPE or legs_media_type != _LEGS_MEDIA_TYPE:
+        if (
+            route_media_type != _ROUTE_MEDIA_TYPE
+            or legs_media_type != _LEGS_MEDIA_TYPE
+            or route_contract.get("data_kind") != route_port.get("data_kind")
+            or legs_contract.get("data_kind") != legs_port.get("data_kind")
+        ):
             raise ExecutionPreconditionError(
-                "Route and leg output media types must match network.route@1.0.0."
+                "Route and leg output contracts must match network.route@1.0.0."
             )
         route_geometry_types = set(route_contract.get("geometry_types", [])).intersection(
             route_port.get("spatial", {}).get("geometry_types", [])
@@ -497,18 +510,18 @@ class NetworkRouteRunService(VectorBufferRunService):
             rights=input_artifact.get("rights"),
             metadata={**shared_metadata, "output_port": "legs"},
         )
-        rights_reports = [
-            build_rights_provenance_report(
-                run_id=run_id,
-                input_artifact=input_artifact,
-                output_artifact=route_artifact,
-            ),
-            build_rights_provenance_report(
-                run_id=run_id,
-                input_artifact=input_artifact,
-                output_artifact=legs_artifact,
-            ),
-        ]
+        route_rights_report = build_rights_provenance_report(
+            run_id=run_id,
+            input_artifact=input_artifact,
+            output_artifact=route_artifact,
+        )
+        legs_rights_report = build_rights_provenance_report(
+            run_id=run_id,
+            input_artifact=input_artifact,
+            output_artifact=legs_artifact,
+        )
+        legs_rights_report["report_id"] = f"report:{run_id}:legs:rights"
+        rights_reports = [route_rights_report, legs_rights_report]
         for report in rights_reports:
             self.run_repository.save_validation_report(report)
         finished = self.run_repository.transition(
@@ -631,6 +644,8 @@ class NetworkRouteRunService(VectorBufferRunService):
             ),
             "assessed_dimensions": [
                 "route_geometry",
+                "ordered_stop_occurrence",
+                "multiline_continuity",
                 "ordered_stop_legs",
                 "distance_duration_metrics",
                 "stop_endpoint_alignment",
