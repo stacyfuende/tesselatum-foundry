@@ -125,6 +125,10 @@ def test_adapter_requires_secret_and_https_endpoint():
     with pytest.raises(ValueError):
         OpenRouteServiceAdapter(api_key="secret", base_url="http://example.com")
     with pytest.raises(ValueError):
+        OpenRouteServiceAdapter(api_key="secret", base_url="https://example.com")
+    with pytest.raises(ValueError):
+        OpenRouteServiceAdapter(api_key="secret", base_url="https://api.openrouteservice.org:8443")
+    with pytest.raises(ValueError):
         OpenRouteServiceAdapter(
             api_key="secret", base_url="https://user:pass@example.com"
         )
