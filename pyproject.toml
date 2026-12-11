@@ -36,6 +36,7 @@ where = ["src"]
 "share/tessellatum-foundry/implementations/vector.buffer/shapely" = ["implementations/vector.buffer/shapely/1.0.0.json"]
 "share/tessellatum-foundry/implementations/vector.buffer/postgis" = ["implementations/vector.buffer/postgis/1.0.0.json"]
 "share/tessellatum-foundry/implementations/vector.reproject/pyproj-shapely" = ["implementations/vector.reproject/pyproj-shapely/1.0.0.json"]
+"share/tessellatum-foundry/implementations/network.route/openrouteservice" = ["implementations/network.route/openrouteservice/1.0.0.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
