@@ -19,7 +19,7 @@ export FOUNDRY_API_MAX_CONCURRENCY="4"
 foundry-network-route-api
 ```
 
-The data directory must be on persistent storage. The API token must contain at least 32 characters. The service refuses to start without both the API token and provider key.
+The data directory must be on persistent storage. The API token must contain at least 32 characters. The service refuses to start without both the API token and provider key. A non-root container image is provided at `workers/network_route_api/Dockerfile`; build it from the repository root with `docker build -f workers/network_route_api/Dockerfile -t tessellatum-foundry/network-route-api:local .`. Mount a persistent volume at `/var/lib/tessellatum-foundry` and supply both secrets at runtime.
 
 ## Request
 
