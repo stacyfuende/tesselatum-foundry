@@ -140,3 +140,16 @@ This first HTTP boundary is deliberately a **single trusted-service-token API**,
 Before external production use, deploy behind TLS and a private ingress; apply network-level rate limiting, request timeouts, CPU/memory/process limits, secret rotation, monitoring and backups for the persistent data directory. Restrict who can reach the service. Do not expose it directly to browsers or the public internet. The built-in concurrency semaphore and 2 MiB body limit are defense-in-depth, not a substitute for ingress controls.
 
 `GET /healthz` is a liveness check only; it does not make a provider request or prove provider availability. No live provider call is made by the automated tests.
+
+
+## Candidate corridor design preview
+
+Before asking the routing provider to calculate geometry, a trusted application may ask Foundry to assemble candidate stop sequences from an explicit, weighted stop-link graph:
+
+`POST /v1/network/designs/preview`
+
+The request uses `stops`, `links`, and `terminal_pairs`. Each link has `from_stop_id`, `to_stop_id`, and positive `cost_m`; links are bidirectional unless `one_way: true`. Optional `required_stop_ids` are visited in the exact supplied order. Optional `prohibited_links` remove a connection in both directions.
+
+The planner returns the minimum-cost candidate sequence for each terminal pair, or an explicit `unroutable` result when a required segment has no path. It is deterministic and bounded (200 stops, 2,000 links, 50 terminal pairs). It does not infer connections from coordinate proximity.
+
+This endpoint is a design preview, not a network.route Run: it does not create road geometry, travel-time estimates, or immutable route Artifacts. The application should review the candidate sequence and submit it to `POST /v1/network/routes` for provider-derived geometry, leg metrics, provenance, and independent validation. Link costs must come from an identified network dataset; the planner does not claim they are observed road distances unless the source data establishes that.
