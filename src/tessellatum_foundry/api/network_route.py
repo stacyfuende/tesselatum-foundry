@@ -106,14 +106,13 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8080,
     max_concurrency: int = 4,
+    network_route_worker: Any | None = None,
 ) -> ThreadingHTTPServer:
     """Create the application-facing route API with an injected provider adapter."""
     if not isinstance(api_token, str) or len(api_token) < 32:
         raise ValueError("FOUNDRY_API_TOKEN must contain at least 32 characters.")
-    foundry = LocalFoundry(
-        Path(data_dir),
-        network_route_worker=OpenRouteServiceAdapter(api_key=provider_api_key),
-    )
+    worker = network_route_worker or OpenRouteServiceAdapter(api_key=provider_api_key)
+    foundry = LocalFoundry(Path(data_dir), network_route_worker=worker)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "FoundryRouteAPI/1.0"
