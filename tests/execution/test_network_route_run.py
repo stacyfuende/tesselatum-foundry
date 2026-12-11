@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from tessellatum_foundry.execution.network_route_service import NetworkRouteRunService
+from tessellatum_foundry.execution.service import ExecutionPreconditionError
 from tessellatum_foundry.execution.recipes import RecipeExecutionService
 from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult
 from tessellatum_foundry.execution.runs import RunRepository
@@ -317,7 +318,9 @@ def test_network_route_run_rejects_arbitrarily_large_stop_coordinate_before_prov
         format_name="Foundry Spatial Feature Collection JSON",
         spatial={"kind": "vector", "crs": WGS84, "geometry_types": ["Point"]},
     )
-    with __import__("pytest").raises(ExecutionPreconditionError):
+    import pytest
+
+    with pytest.raises(ExecutionPreconditionError):
         service.execute(
             cell=make_cell(invalid),
             capability=service.capabilities.get("network.route", "1.0.0"),
