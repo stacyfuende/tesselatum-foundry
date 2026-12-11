@@ -1,0 +1,120 @@
+{
+  "capability_id": "network.route",
+  "version": "1.0.0",
+  "name": "Network route",
+  "description": "Calculate a network-constrained route through an explicitly ordered set of stops using a conformant routing implementation. The contract defines provider-neutral inputs, route geometry, leg metrics, failure semantics and provenance requirements.",
+  "category": "network",
+  "input_ports": [
+    {
+      "port_id": "stops",
+      "data_kind": "vector",
+      "required": true,
+      "description": "Ordered stop locations. Each feature MUST be a Point in longitude/latitude order with a stable, unique stop identifier.",
+      "accepted_media_types": [
+        "application/geo+json",
+        "application/vnd.tessellatum.spatial-feature-collection+json"
+      ],
+      "spatial": {
+        "crs_required": true,
+        "crs_type": "geographic",
+        "geometry_types": [
+          "Point"
+        ],
+        "measurement_crs_policy": "not_applicable"
+      }
+    }
+  ],
+  "parameter_schema": {
+    "type": "object",
+    "properties": {
+      "travel_profile": {
+        "type": "string",
+        "enum": [
+          "car",
+          "bicycle",
+          "pedestrian"
+        ],
+        "default": "car",
+        "description": "Provider-neutral travel mode. Implementations MUST declare and test their mapping to provider-specific profiles."
+      },
+      "objective": {
+        "type": "string",
+        "enum": [
+          "fastest",
+          "shortest"
+        ],
+        "default": "fastest",
+        "description": "Route optimization objective. An implementation that cannot honor the objective MUST reject the request rather than silently substitute another."
+      },
+      "round_trip": {
+        "type": "boolean",
+        "default": false,
+        "description": "When true, return to the first input stop after visiting the remaining stops in their supplied order."
+      },
+      "max_route_distance_m": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "Optional maximum permitted total route distance in metres. Exceeding it fails the computation."
+      },
+      "max_route_duration_s": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "Optional maximum permitted total route duration in seconds. Exceeding it fails the computation."
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_ports": [
+    {
+      "port_id": "route",
+      "data_kind": "vector",
+      "description": "The network-following route geometry. Geometry MUST represent the returned route, not a straight-line approximation.",
+      "media_types": [
+        "application/vnd.tessellatum.spatial-feature-collection+json"
+      ],
+      "spatial": {
+        "crs_required": true,
+        "crs_type": "geographic",
+        "geometry_types": [
+          "LineString",
+          "MultiLineString"
+        ]
+      }
+    },
+    {
+      "port_id": "legs",
+      "data_kind": "table",
+      "description": "One ordered record for each traversed leg, including stable from/to stop identifiers and measured distance and duration.",
+      "media_types": [
+        "application/vnd.tessellatum.network-route-legs+json"
+      ]
+    }
+  ],
+  "determinism": "nondeterministic",
+  "preconditions": [
+    "The stops input contains between 2 and 50 Point features.",
+    "Every stop has a stable, unique identifier and finite longitude/latitude coordinates in WGS84 longitude/latitude order.",
+    "Coordinates fall within the valid longitude and latitude domains.",
+    "Input feature order is the requested visit order; implementations MUST NOT reorder stops.",
+    "The selected implementation has documented coverage for the requested travel profile and area.",
+    "The implementation can honor the requested objective and every supplied hard constraint."
+  ],
+  "validation_requirements": [
+    "Every input stop is represented in the route sequence in the supplied order; round_trip adds a final leg to the first stop.",
+    "A successful result contains a non-empty network-derived route geometry in WGS84 longitude/latitude order.",
+    "The legs output contains exactly one record for every traversed leg and preserves the stable input stop identifiers.",
+    "Distance values are finite, non-negative metres; duration values are finite, non-negative seconds.",
+    "Route totals equal the sum of leg metrics within the declared implementation tolerance.",
+    "No unreachable stop, partial route, provider fallback, or omitted leg is reported as a successful complete route.",
+    "Provider identity, provider-specific profile mapping, request/response correlation identifier when supplied, and relevant data/version attribution are recorded in Run provenance.",
+    "Provider errors, coverage gaps, unsupported constraints, snapping failures, and incomplete results produce typed failures; no straight-line geometry is substituted.",
+    "The actual implementation and provider used are identifiable from immutable Run provenance."
+  ],
+  "cache_policy": "disabled",
+  "tags": [
+    "network-analysis",
+    "routing",
+    "external-service",
+    "ordered-stops"
+  ]
+}
