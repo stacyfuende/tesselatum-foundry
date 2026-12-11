@@ -172,3 +172,12 @@ def test_route_critic_rejects_disconnected_multiline_parts():
         and finding.status == "failed"
         for finding in result.findings
     )
+
+
+
+def test_route_critic_resolves_foundry_authority_code_crs_objects():
+    result = inspect(
+        expected_crs={"authority": "EPSG", "code": 4326},
+        actual_crs={"authority": "EPSG", "code": 4326},
+    )
+    assert result.passed
