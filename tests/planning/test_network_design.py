@@ -71,7 +71,7 @@ def test_unconnected_terminal_pair_is_reported_not_fabricated():
     result = design_candidate_corridors(payload)
     assert result["candidates"][0]["status"] == "unroutable"
     assert result["candidates"][0]["failed_segment"] == {
-        "from_stop_id": "B", "to_stop_id": "D"
+        "from_stop_id": "A", "to_stop_id": "D"
     }
 
 
