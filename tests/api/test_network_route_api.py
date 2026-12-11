@@ -182,3 +182,57 @@ def test_route_api_health_check_does_not_require_provider_request(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def post_design(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/designs/preview",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_design_preview_assembles_candidate_corridor_without_provider_call(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "stops": [{"stop_id": "A"}, {"stop_id": "B"}, {"stop_id": "C"}],
+        "links": [
+            {"from_stop_id": "A", "to_stop_id": "B", "cost_m": 100},
+            {"from_stop_id": "B", "to_stop_id": "C", "cost_m": 200},
+        ],
+        "terminal_pairs": [{"origin_stop_id": "A", "destination_stop_id": "C"}],
+        "required_stop_ids": ["B"],
+    }
+    try:
+        status, result = post_design(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "completed"
+    assert result["candidates"][0]["stop_ids"] == ["A", "B", "C"]
+    assert result["candidates"][0]["cost_m"] == 300
+    assert "network.route" in " ".join(result["limitations"])
+
+
+def test_design_preview_requires_service_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_design(base_url, {}, token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
