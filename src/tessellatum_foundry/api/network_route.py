@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from tessellatum_foundry import LocalFoundry
 from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
+from tessellatum_foundry.planning.network_design import NetworkDesignError, design_candidate_corridors
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
@@ -143,7 +144,8 @@ def create_server(
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
 
         def do_POST(self) -> None:
-            if urlsplit(self.path).path != "/v1/network/routes":
+            endpoint = urlsplit(self.path).path
+            if endpoint not in {"/v1/network/routes", "/v1/network/designs/preview"}:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
             supplied = self.headers.get("Authorization", "")
@@ -200,6 +202,12 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/network/designs/preview":
+                try:
+                    self._json(200, design_candidate_corridors(request))
+                except NetworkDesignError as error:
+                    self._json(400, {"error": {"code": "invalid_design", "message": str(error)}})
                 return
             if not isinstance(request, dict) or set(request) - ({"stops"} | _ALLOWED_PARAMETERS):
                 self._json(
