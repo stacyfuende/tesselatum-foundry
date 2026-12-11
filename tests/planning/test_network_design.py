@@ -39,11 +39,14 @@ def test_assembles_lowest_cost_candidate_in_stable_stop_order():
     assert candidate["rank"] == 1
 
 
-def test_required_stops_are_visited_in_supplied_order():
+def test_required_stops_cannot_be_skipped_or_visited_out_of_order():
     payload = request()
     payload["required_stop_ids"] = ["C", "B"]
     result = design_candidate_corridors(payload)
-    assert result["candidates"][0]["stop_ids"] == ["A", "B", "C", "B", "C", "D"]
+    assert result["candidates"][0]["status"] == "unroutable"
+    assert result["candidates"][0]["failed_segment"] == {
+        "from_stop_id": "A", "to_stop_id": "C"
+    }
 
 
 def test_prohibited_links_remove_connections_in_both_directions():
