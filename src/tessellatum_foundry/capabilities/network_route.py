@@ -239,7 +239,7 @@ class OpenRouteServiceAdapter:
             "coordinates": coordinates,
             "preference": objective,
             "units": "m",
-            "instructions": False,
+            "instructions": True,
             "geometry": True,
         }
         headers = {
