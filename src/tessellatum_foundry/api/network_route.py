@@ -19,7 +19,10 @@ from urllib.parse import urlsplit
 
 from tessellatum_foundry import LocalFoundry
 from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
-from tessellatum_foundry.planning.network_design import NetworkDesignError, design_candidate_corridors
+from tessellatum_foundry.planning.network_design import (
+    NetworkDesignError,
+    design_candidate_corridors,
+)
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
