@@ -1,0 +1,15 @@
+{
+  "implementation_id": "network-route-openrouteservice",
+  "capability_id": "network.route",
+  "capability_version": "1.0.0",
+  "version": "1.0.0",
+  "engine": "OpenRouteService Directions API v2",
+  "runtime": "Python HTTP adapter",
+  "entrypoint": "tessellatum_foundry.capabilities.network_route:OpenRouteServiceAdapter",
+  "network_access": "required",
+  "conformance": {
+    "status": "passed",
+    "suite_version": "network.route-openrouteservice-adapter/1.0.0"
+  },
+  "determinism": "nondeterministic"
+}
