@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from tessellatum_foundry.execution.network_route_service import NetworkRouteRunService
+from tessellatum_foundry.execution.recipes import RecipeExecutionService
 from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult
 from tessellatum_foundry.execution.runs import RunRepository
 from tessellatum_foundry.storage.artifacts import FileSystemArtifactStore
@@ -256,3 +257,43 @@ def test_network_route_run_rejects_projected_stop_artifact_before_provider_call(
             actor_id="route-test",
         )
     assert worker.calls == 0
+
+
+
+def test_network_route_runner_participates_in_recipe_and_exposes_both_ports(tmp_path):
+    worker = FakeNetworkRouteWorker()
+    store, _, service = make_service(tmp_path, worker)
+    source = make_source(store)
+    cell = make_cell(source)
+    capability = service.capabilities.get("network.route", "1.0.0")
+    recipe = {
+        "recipe_id": "route-and-leg-products",
+        "version": "1.0.0",
+        "title": "Calculate route and leg metrics",
+        "nodes": [{
+            "node_id": "route",
+            "cell": {"cell_id": cell["cell_id"], "version": cell["version"]},
+        }],
+        "edges": [],
+        "declared_outputs": [
+            {"name": "route_geometry", "node_id": "route", "output_port": "route"},
+            {"name": "leg_metrics", "node_id": "route", "output_port": "legs"},
+        ],
+    }
+    recipes = RecipeExecutionService(
+        cell_runners={("network.route", "1.0.0"): service},
+        artifact_store=store,
+    )
+
+    result = recipes.execute(
+        recipe=recipe,
+        cells={(cell["cell_id"], cell["version"]): cell},
+        capabilities={(capability["capability_id"], capability["version"]): capability},
+        actor_id="route-test",
+    )
+
+    assert result.status == "succeeded"
+    assert set(result.outputs) == {"route_geometry", "leg_metrics"}
+    run = result.node_results["route"].run
+    assert run["recipe_execution_id"] == result.execution_id
+    assert {item["output_port"] for item in run["outputs"]} == {"route", "legs"}
