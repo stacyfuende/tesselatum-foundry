@@ -19,7 +19,7 @@ STOPS = {
 }
 
 
-def response():
+def response(profile="driving-car", preference="fastest"):
     return {
         "type": "FeatureCollection",
         "features": [{
@@ -36,8 +36,8 @@ def response():
             },
         }],
         "metadata": {
-            "query": {"id": "provider-request-123"},
-            "engine": {"version": "9.0.0", "build_date": "2026-11-01T00:00:00Z"},
+            "query": {"id": "provider-request-123", "profile": profile, "preference": preference},
+            "engine": {"version": "9.0.0", "build_date": "2026-11-01T00:00:00Z", "graph_date": "2026-12-10T00:00:00Z"},
             "attribution": "openrouteservice.org",
             "timestamp": 1794000000000,
         },
@@ -49,7 +49,7 @@ def test_adapter_maps_profiles_objective_and_normalizes_legs():
 
     def transport(url, headers, body, timeout):
         captured.update(url=url, headers=headers, payload=json.loads(body), timeout=timeout)
-        return response()
+        return response(profile="cycling-regular", preference="shortest")
 
     result = OpenRouteServiceAdapter(api_key="secret", transport=transport).route(
         input_stops=STOPS,
@@ -61,8 +61,9 @@ def test_adapter_maps_profiles_objective_and_normalizes_legs():
     assert captured["payload"]["preference"] == "shortest"
     assert result.legs["legs"][1]["from_stop_id"] == "B"
     assert result.legs["legs"][1]["distance_m"] == 16000
-    assert result.provenance["provider_request_id"] == "foundry-run-1"
+    assert result.provenance["foundry_run_id"] == "foundry-run-1"
     assert result.provenance["provider_response_request_id"] == "provider-request-123"
+    assert result.provenance["provider_graph_date"] == "2026-12-10T00:00:00Z"
 
 
 def test_adapter_closes_round_trip_without_reordering_stops():
