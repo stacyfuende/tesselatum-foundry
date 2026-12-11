@@ -7,24 +7,51 @@ from tessellatum_foundry.validation.network_route import inspect_network_route_o
 STOPS = {
     "type": "FeatureCollection",
     "features": [
-        {"type": "Feature", "id": "A", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
-        {"type": "Feature", "id": "B", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]}, "properties": {}},
-        {"type": "Feature", "id": "C", "geometry": {"type": "Point", "coordinates": [37.0, -1.1]}, "properties": {}},
+        {
+            "type": "Feature",
+            "id": "A",
+            "geometry": {"type": "Point", "coordinates": [36.8, -1.3]},
+            "properties": {},
+        },
+        {
+            "type": "Feature",
+            "id": "B",
+            "geometry": {"type": "Point", "coordinates": [36.9, -1.2]},
+            "properties": {},
+        },
+        {
+            "type": "Feature",
+            "id": "C",
+            "geometry": {"type": "Point", "coordinates": [37.0, -1.1]},
+            "properties": {},
+        },
     ],
 }
 ROUTE = {
     "type": "FeatureCollection",
     "features": [{
         "type": "Feature",
-        "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.85, -1.25], [36.9, -1.2], [36.95, -1.15], [37.0, -1.1]]},
+        "geometry": {
+            "type": "LineString",
+            "coordinates": [
+                [36.8, -1.3], [36.85, -1.25], [36.9, -1.2],
+                [36.95, -1.15], [37.0, -1.1],
+            ],
+        },
         "properties": {},
     }],
 }
 LEGS = {
     "type": "NetworkRouteLegCollection",
     "legs": [
-        {"sequence": 0, "from_stop_id": "A", "to_stop_id": "B", "distance_m": 15000, "duration_s": 1800},
-        {"sequence": 1, "from_stop_id": "B", "to_stop_id": "C", "distance_m": 16000, "duration_s": 1900},
+        {
+            "sequence": 0, "from_stop_id": "A", "to_stop_id": "B",
+            "distance_m": 15000, "duration_s": 1800,
+        },
+        {
+            "sequence": 1, "from_stop_id": "B", "to_stop_id": "C",
+            "distance_m": 16000, "duration_s": 1900,
+        },
     ],
 }
 
@@ -66,7 +93,10 @@ def test_route_critic_rejects_wrong_geometry_endpoints():
     changed["features"][0]["geometry"]["coordinates"][0] = [36.7, -1.4]
     result = inspect(route=changed)
     assert not result.passed
-    assert any(f.code == "network_route.stop_endpoints" and f.status == "failed" for f in result.findings)
+    assert any(
+        f.code == "network_route.stop_endpoints" and f.status == "failed"
+        for f in result.findings
+    )
 
 
 def test_route_critic_rejects_invalid_metrics_and_enforces_constraints():
@@ -80,11 +110,22 @@ def test_route_critic_rejects_invalid_metrics_and_enforces_constraints():
 def test_route_critic_supports_round_trip_leg_closure():
     stops = {"type": "FeatureCollection", "features": STOPS["features"][:2]}
     legs = {"type": "NetworkRouteLegCollection", "legs": [
-        {"sequence": 0, "from_stop_id": "A", "to_stop_id": "B", "distance_m": 1000, "duration_s": 100},
-        {"sequence": 1, "from_stop_id": "B", "to_stop_id": "A", "distance_m": 1100, "duration_s": 110},
+        {
+            "sequence": 0, "from_stop_id": "A", "to_stop_id": "B",
+            "distance_m": 1000, "duration_s": 100,
+        },
+        {
+            "sequence": 1, "from_stop_id": "B", "to_stop_id": "A",
+            "distance_m": 1100, "duration_s": 110,
+        },
     ]}
     route = {"type": "FeatureCollection", "features": [{
-        "type": "Feature", "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.9, -1.2], [36.8, -1.3]]}, "properties": {}
+        "type": "Feature",
+        "geometry": {
+            "type": "LineString",
+            "coordinates": [[36.8, -1.3], [36.9, -1.2], [36.8, -1.3]],
+        },
+        "properties": {},
     }]}
     result = inspect(stops=stops, route=route, legs=legs, round_trip=True)
     assert result.passed
