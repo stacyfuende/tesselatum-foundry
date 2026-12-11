@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -32,6 +35,7 @@ class NetworkRouteResult:
     route: dict[str, Any]
     legs: dict[str, Any]
     provenance: dict[str, Any]
+    duration_ms: int
 
 
 Transport = Callable[[str, dict[str, str], bytes, float], dict[str, Any]]
@@ -96,6 +100,10 @@ class OpenRouteServiceAdapter:
     provider_id = "openrouteservice"
     capability_id = "network.route"
     capability_version = "1.0.0"
+    implementation_id = "network-route-openrouteservice"
+    implementation_version = "1.0.0"
+    worker_id = "openrouteservice-directions"
+    worker_type = "remote"
 
     def __init__(
         self,
@@ -124,6 +132,7 @@ class OpenRouteServiceAdapter:
         request_id: str | None = None,
     ) -> NetworkRouteResult:
         """Request a complete route and normalize provider geometry and leg metrics."""
+        started_at = time.monotonic()
         if not isinstance(input_stops, Mapping) or input_stops.get("type") != "FeatureCollection":
             raise NetworkRouteProviderError(
                 "invalid_stops", "Stops input must be a GeoJSON FeatureCollection."
@@ -304,4 +313,42 @@ class OpenRouteServiceAdapter:
                 "travel_profile": profile,
                 "objective": objective,
             },
+            duration_ms=max(0, int((time.monotonic() - started_at) * 1000)),
+        )
+
+
+    def execute(
+        self,
+        *,
+        input_bytes: bytes,
+        capability_version: str,
+        parameters: dict[str, Any],
+        request_id: str,
+    ) -> NetworkRouteWorkerResult:
+        """Adapt Foundry's immutable input bytes to the provider-neutral worker result."""
+        if capability_version != self.capability_version:
+            raise NetworkRouteProviderError(
+                "unsupported_capability_version",
+                f"Unsupported capability version: {capability_version!r}.",
+            )
+        try:
+            input_stops = json.loads(input_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise NetworkRouteProviderError(
+                "invalid_stops", "Stops Artifact must contain valid UTF-8 GeoJSON."
+            ) from error
+        if not isinstance(input_stops, dict):
+            raise NetworkRouteProviderError(
+                "invalid_stops", "Stops Artifact must contain a GeoJSON object."
+            )
+        result = self.route(
+            input_stops=input_stops,
+            parameters=parameters,
+            request_id=request_id,
+        )
+        return NetworkRouteWorkerResult(
+            route_feature_collection=result.route,
+            legs_collection=result.legs,
+            provenance=result.provenance,
+            duration_ms=result.duration_ms,
         )
