@@ -60,7 +60,7 @@ def test_adapter_maps_profiles_objective_and_normalizes_legs():
         parameters={"travel_profile": "bicycle", "objective": "shortest"},
         request_id="foundry-run-1",
     )
-    assert captured["url"].endswith("/v2/directions/cycling-regular/geojson")
+    assert captured["url"] == "https://api.heigit.org/openrouteservice/v2/directions/cycling-regular/geojson"
     assert captured["headers"]["Authorization"] == "secret"
     assert captured["payload"]["preference"] == "shortest"
     assert result.legs["legs"][1]["from_stop_id"] == "B"
@@ -135,14 +135,14 @@ def test_adapter_requires_secret_and_https_endpoint():
     with pytest.raises(ValueError):
         OpenRouteServiceAdapter(api_key="secret", base_url="http://example.com")
     with pytest.raises(ValueError):
-        OpenRouteServiceAdapter(api_key="secret", base_url="https://example.com")
+        OpenRouteServiceAdapter(api_key="secret", base_url="https://api.openrouteservice.org")
     with pytest.raises(ValueError):
-        OpenRouteServiceAdapter(api_key="secret", base_url="https://api.openrouteservice.org:8443")
+        OpenRouteServiceAdapter(api_key="secret", base_url="https://api.heigit.org:8443/openrouteservice")
     with pytest.raises(ValueError):
         OpenRouteServiceAdapter(
             api_key="secret", base_url="https://user:pass@example.com"
         )
     with pytest.raises(ValueError):
         OpenRouteServiceAdapter(
-            api_key="secret", base_url="https://example.com?redirect=https://other.example"
+            api_key="secret", base_url="https://api.heigit.org/openrouteservice?redirect=https://other.example"
         )
