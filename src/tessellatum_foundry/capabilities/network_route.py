@@ -292,12 +292,12 @@ class OpenRouteServiceAdapter:
         metadata = metadata if isinstance(metadata, Mapping) else {}
         query = metadata.get("query")
         query = query if isinstance(query, Mapping) else {}
-        if query.get("profile") not in {None, provider_profile}:
+        if query.get("profile") is not None and query.get("profile") != provider_profile:
             raise NetworkRouteProviderError(
                 "provider_profile_mismatch",
                 "Provider response metadata does not match the requested travel profile.",
             )
-        if query.get("preference") not in {None, objective}:
+        if query.get("preference") is not None and query.get("preference") != objective:
             raise NetworkRouteProviderError(
                 "provider_objective_mismatch",
                 "Provider response metadata does not match the requested objective.",
