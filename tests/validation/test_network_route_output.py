@@ -129,3 +129,12 @@ def test_route_critic_supports_round_trip_leg_closure():
     }]}
     result = inspect(stops=stops, route=route, legs=legs, round_trip=True)
     assert result.passed
+
+
+def test_route_critic_fails_closed_for_unresolvable_crs():
+    result = inspect(actual_crs="not-a-real-coordinate-reference-system")
+    assert not result.passed
+    assert any(
+        finding.code == "network_route.crs_wgs84" and finding.status == "failed"
+        for finding in result.findings
+    )
