@@ -181,3 +181,22 @@ def test_route_critic_resolves_foundry_authority_code_crs_objects():
         actual_crs={"authority": "EPSG", "code": 4326},
     )
     assert result.passed
+
+
+
+def test_route_critic_rejects_arbitrarily_large_integer_coordinates_without_crashing():
+    changed = deepcopy(STOPS)
+    changed["features"][1]["geometry"]["coordinates"][0] = 10**10000
+    result = inspect(stops=changed)
+    assert not result.passed
+    assert any(
+        finding.code == "network_route.input_stops" and finding.status == "failed"
+        for finding in result.findings
+    )
+
+
+def test_route_critic_rejects_arbitrarily_large_integer_leg_metrics_without_crashing():
+    changed = deepcopy(LEGS)
+    changed["legs"][0]["distance_m"] = 10**10000
+    result = inspect(legs=changed)
+    assert not result.passed
