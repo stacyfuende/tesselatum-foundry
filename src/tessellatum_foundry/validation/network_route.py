@@ -141,7 +141,11 @@ def inspect_network_route_output(
     if valid_input:
         try:
             for index, feature in enumerate(features):
-                if not isinstance(feature, Mapping) or not isinstance(feature.get("id"), str) or not feature["id"].strip():
+                if (
+                    not isinstance(feature, Mapping)
+                    or not isinstance(feature.get("id"), str)
+                    or not feature["id"].strip()
+                ):
                     raise ValueError(f"Input stop at index {index} requires a non-empty string id.")
                 stop_ids.append(feature["id"])
                 stop_coordinates.append(_point_coordinates(feature, index))
@@ -192,7 +196,9 @@ def inspect_network_route_output(
                 or not -90 <= coordinate[1] <= 90
                 for coordinate in coordinates
             ):
-                raise ValueError("Route geometry coordinates must be finite WGS84 longitude/latitude.")
+                raise ValueError(
+                    "Route geometry coordinates must be finite WGS84 longitude/latitude."
+                )
             route_message = "Route is one valid, non-empty, 2D WGS84 network geometry."
         except (TypeError, ValueError, KeyError) as error:
             valid_route = False
@@ -226,7 +232,11 @@ def inspect_network_route_output(
                 break
             pair = (leg.get("from_stop_id"), leg.get("to_stop_id"))
             actual_pairs.append(pair)
-            if isinstance(leg.get("sequence"), bool) or not isinstance(leg.get("sequence"), int) or leg.get("sequence") != index:
+            if (
+                isinstance(leg.get("sequence"), bool)
+                or not isinstance(leg.get("sequence"), int)
+                or leg.get("sequence") != index
+            ):
                 valid_legs = False
                 leg_message = f"Leg at index {index} has an invalid sequence number."
                 break
@@ -261,12 +271,20 @@ def inspect_network_route_output(
                 "Route geometry endpoints correspond to the first and final requested stops "
                 "within the declared critic tolerance."
                 if endpoint_match
-                else "Route geometry endpoints do not correspond to the requested first/final stops."
+                else (
+                    "Route geometry endpoints do not correspond to the requested "
+                    "first/final stops."
+                )
             )
         except (ValueError, IndexError) as error:
             endpoint_match = False
             endpoint_message = str(error)
-        add("network_route.stop_endpoints", endpoint_match, endpoint_message, "/features/0/geometry")
+        add(
+            "network_route.stop_endpoints",
+            endpoint_match,
+            endpoint_message,
+            "/features/0/geometry",
+        )
 
     constraints_valid = True
     constraint_messages: list[str] = []
