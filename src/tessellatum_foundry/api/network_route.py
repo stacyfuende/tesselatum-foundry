@@ -40,7 +40,7 @@ class _BoundedHTTPServer(ThreadingHTTPServer):
     request_queue_size = 16
 
     def __init__(self, address, handler, *, max_concurrency: int = 4):
-        if not isinstance(max_concurrency, int) or isinstance(max_concurrency, bool) or not 1 <= max_concurrency <= 64:
+        if (\n            not isinstance(max_concurrency, int)\n            or isinstance(max_concurrency, bool)\n            or not 1 <= max_concurrency <= 64\n        ):
             raise ValueError("max_concurrency must be an integer between 1 and 64.")
         self._slots = threading.BoundedSemaphore(max_concurrency)
         super().__init__(address, handler)
@@ -145,10 +145,10 @@ def create_server(
             supplied = self.headers.get("Authorization", "")
             expected = f"Bearer {api_token}"
             if not hmac.compare_digest(supplied, expected):
-                self._json(401, {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}})
+                self._json(\n                    401,\n                    {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}},\n                )
                 return
             if self.headers.get_content_type() != "application/json":
-                self._json(415, {"error": {"code": "unsupported_media_type", "message": "Send application/json."}})
+                self._json(\n                    415,\n                    {"error": {"code": "unsupported_media_type", "message": "Send application/json."}},\n                )
                 return
             raw_length = self.headers.get("Content-Length")
             try:
@@ -156,28 +156,28 @@ def create_server(
             except ValueError:
                 length = -1
             if length < 0 or length > _MAX_BODY_BYTES:
-                self._json(413 if length > _MAX_BODY_BYTES else 400, {"error": {"code": "invalid_content_length", "message": "Request body must be between 0 and 2 MiB."}})
+                status = 413 if length > _MAX_BODY_BYTES else 400\n                self._json(\n                    status,\n                    {"error": {"code": "invalid_content_length", "message": "Request body must be between 0 and 2 MiB."}},\n                )
                 return
             try:
                 body = self.rfile.read(length)
                 request = json.loads(body.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
-                self._json(400, {"error": {"code": "invalid_json", "message": "Request body must be valid UTF-8 JSON."}})
+                self._json(\n                    400,\n                    {"error": {"code": "invalid_json", "message": "Request body must be valid UTF-8 JSON."}},\n                )
                 return
             if not isinstance(request, dict) or set(request) - ({"stops"} | _ALLOWED_PARAMETERS):
-                self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain stops and only supported network.route parameters."}})
+                self._json(\n                    400,\n                    {"error": {"code": "invalid_request", "message": "Request must contain stops and only supported network.route parameters."}},\n                )
                 return
             stops = request.get("stops")
             if not isinstance(stops, dict):
-                self._json(400, {"error": {"code": "invalid_stops", "message": "stops must be a GeoJSON FeatureCollection."}})
+                self._json(\n                    400,\n                    {"error": {"code": "invalid_stops", "message": "stops must be a GeoJSON FeatureCollection."}},\n                )
                 return
-            parameters = {key: value for key, value in request.items() if key in _ALLOWED_PARAMETERS}
+            parameters = {\n                key: value for key, value in request.items()\n                if key in _ALLOWED_PARAMETERS\n            }
             artifact_id = f"api.route-stops:{uuid.uuid4().hex}"
             try:
                 source = foundry.store_artifact(
                     artifact_id=artifact_id,
                     version="1.0.0",
-                    content=json.dumps(stops, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"),
+                    content=json.dumps(\n                        stops, ensure_ascii=False, allow_nan=False, separators=(",", ":")\n                    ).encode("utf-8"),
                     created_by="trusted-application",
                     media_type=_ROUTE_MEDIA,
                     format_name="Foundry Spatial Feature Collection JSON",
@@ -206,8 +206,8 @@ def create_server(
                     })
                     return
                 outputs = {item["output_port"]: item["artifact"] for item in run["outputs"]}
-                route_artifact = foundry.get_artifact(outputs["route"]["artifact_id"], outputs["route"]["version"])
-                legs_artifact = foundry.get_artifact(outputs["legs"]["artifact_id"], outputs["legs"]["version"])
+                route_ref = outputs["route"]\n                route_artifact = foundry.get_artifact(\n                    route_ref["artifact_id"], route_ref["version"]\n                )
+                legs_ref = outputs["legs"]\n                legs_artifact = foundry.get_artifact(\n                    legs_ref["artifact_id"], legs_ref["version"]\n                )
                 route = json.loads(foundry.read_artifact(route_artifact).decode("utf-8"))
                 legs = json.loads(foundry.read_artifact(legs_artifact).decode("utf-8"))
                 self._json(200, {
@@ -223,7 +223,7 @@ def create_server(
                 self._json(400, {"error": {"code": "invalid_request", "message": str(error)}})
             except Exception:
                 # Do not expose provider credentials, internal paths, or stack traces.
-                self._json(500, {"error": {"code": "internal_error", "message": "Foundry could not complete the route request."}})
+                self._json(\n                    500,\n                    {"error": {"code": "internal_error", "message": "Foundry could not complete the route request."}},\n                )
 
     return _BoundedHTTPServer((host, port), Handler, max_concurrency=max_concurrency)
 
