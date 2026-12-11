@@ -22,6 +22,7 @@ Engineering principles:
 | Area | Implemented / evidenced | Remaining / qualification |
 |---|---|---|
 | Contracts and registries | JSON Schema validation, semantic Recipe graph validation, canonical Capability registry, conformance-gated implementation registry | Continue contract evolution and installed-package checks for every new capability |
+| Network routing | Provider-neutral `network.route@1.0.0` contract, ADR-045, packaging entry, and schema-level tests added on `feat/network-route-capability-v1` | No registered implementation; provider adapters, independent critic, Run/Artifact/Recipe integration, conformance suite, and runtime evidence remain outstanding |
 | Vector buffer | Shapely and PostGIS realizations; shared conformance; dedicated Run path and isolated local Docker worker | Broader CRS/geometry edge-case coverage; suitability and authoritative rights/security policy remain outside current evidence |
 | Vector reprojection | Shapely/pyproj kernel; dedicated Run path and worker; independent output critic; mixed Recipe use; target-CRS-aware evidence-gated cache | Area-of-use review is proposed in PR #20; not a positional-accuracy guarantee |
 | Recipe execution | Deterministic sequential topological execution; upstream Artifact and Run lineage; mixed buffer/reproject Recipe coverage | Parallel scheduling, retries/resume policy, and broader capability families |
@@ -84,6 +85,7 @@ Do not equate an empty status list with success. Do not claim a CI pass without 
 ## Decision and evidence index
 
 - [ADR-043](decisions/043-reprojection-area-of-use-coverage.md): reprojection area-of-use coverage (PR #20).
+- [ADR-045](decisions/045-provider-neutral-network-routing.md): provider-neutral network routing contract; implementation and runtime integration remain follow-on work.
 - [ADR-044](decisions/044-raster-band-statistics.md): raster band statistics scope and semantics (PR #21).
 - [ADR-039](decisions/039-methodological-evidence.md), [ADR-040](decisions/040-buffer-arc-approximation.md), [ADR-041](decisions/041-buffer-arc-tolerance.md), [ADR-042](decisions/042-reprojection-operation-evidence.md): methodology and operation evidence.
 - [ADR-032](decisions/032-authenticated-remote-worker-transport.md) and [ADR-036](decisions/036-remote-vector-capability-dispatch.md): remote transport and capability dispatch.
