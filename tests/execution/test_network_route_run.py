@@ -308,7 +308,7 @@ def test_network_route_run_rejects_arbitrarily_large_stop_coordinate_before_prov
     store, _, service = make_service(tmp_path, worker)
     source = make_source(store)
     stops = json.loads(store.read_bytes(source))
-    stops["features"][0]["geometry"]["coordinates"][0] = 10**10000
+    stops["features"][0]["geometry"]["coordinates"][0] = 10**4000
     invalid = store.put_bytes(
         artifact_id="source.oversized-coordinate",
         version="1.0.0",
