@@ -11,7 +11,7 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] JSON Schema validator and Recipe graph semantic validator implemented with CI tests.
 - [x] Spatial metadata, CRS and measurement-unit validation implemented.
 - [x] Engine-independent vector.buffer contract and shared request validator implemented.
-- [~] Provider-neutral network.route@1.0.0 contract plus an OpenRouteService implementation, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, and Recipe integration are implemented on the active feature branch; full repository CI passes on `d97cab4dc544490ab90bc647b7880cbf3bd6bca2` (236 tests); live provider coverage and production readiness remain unverified.
+- [~] Provider-neutral network.route@1.0.0, OpenRouteService adapter, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, Recipe integration, and a bounded authenticated application HTTP API are implemented on feature branches; live provider coverage and production deployment remain unverified.
 - [x] Independent Shapely and PostGIS vector.buffer implementations pass shared geometry conformance.
 - [x] Canonical Capability registry and conformance-gated implementation registry implemented.
 - [x] Immutable versioned Cell and Recipe definition storage implemented.
@@ -25,7 +25,7 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [~] Initial raster capability (band statistics) is under review; kernel/critic and packaging exist on a feature branch, but CI verification and Run/Artifact/Recipe integration remain outstanding.
 - [x] Dependency-free read-only Recipe DAG viewer implemented.
 - [x] Deterministic execution cache with immutable output reuse and parameter-based invalidation implemented; cache reuse requires current complete output-validation evidence.
-- [~] Local Python SDK is available; authenticated network API and generated client SDK remain outstanding.
+- [~] Local Python SDK and a single-service-token network.route HTTP API are implemented on feature branches; multi-tenant identity, per-user quotas, generated client SDK, and production ingress/deployment remain outstanding.
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
 
@@ -55,7 +55,7 @@ print(result.status, result.execution_id)
 
 Pass `reproject_worker` to override the default reprojection worker; the original `worker` argument remains the vector.buffer worker for compatibility. Pass `network_route_worker=OpenRouteServiceAdapter(api_key=os.environ['OPENROUTESERVICE_API_KEY'])` to enable provider-backed routing. Supply the key from a secret manager or environment variable; do not put credentials in a Geo-Cell, manifest, source file, or Artifact. Routing makes an outbound request to OpenRouteService from the configured Python process and is not an isolated Docker worker. The provider adapter is nondeterministic, is not cached, and fails closed on provider errors or invalid/incomplete outputs. Its test suite uses a mocked transport; live coverage and production readiness remain unverified. The facade also exposes `store_artifact`, `get_run`, `list_recipe_runs`, `get_artifact`, `get_validation_report`, and `read_artifact`. The latter verifies the Artifact checksum. This is a local SDK, not an authenticated network API or multi-tenant service. See [ADR-025](docs/decisions/025-local-python-sdk.md).
 
-See [Network routing guide](docs/guides/network-routing.md) for the provider-backed route adapter and two-output Run lifecycle.
+See [Network routing guide](docs/guides/network-routing.md) for the provider-backed route adapter and two-output Run lifecycle. See [Network route HTTP API](docs/guides/network-route-http-api.md) for the trusted application-backend boundary. The first API uses one service token and is not a public multi-tenant service.
 
 ## Read-only Recipe viewer
 
