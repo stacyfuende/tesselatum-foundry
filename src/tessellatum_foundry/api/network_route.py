@@ -1,0 +1,255 @@
+"""Authenticated, bounded HTTP boundary for Foundry network.route.
+
+This is a single-service-token API intended for a trusted application backend.
+It is not a public multi-tenant API: deploy behind TLS, ingress rate limiting,
+and network access controls. Provider credentials remain server-side.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from tessellatum_foundry import LocalFoundry
+from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
+
+_ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
+_LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
+_WGS84 = {"authority": "EPSG", "code": 4326}
+_MAX_BODY_BYTES = 2 * 1024 * 1024
+_ALLOWED_PARAMETERS = {
+    "travel_profile",
+    "objective",
+    "round_trip",
+    "max_route_distance_m",
+    "max_route_duration_s",
+}
+
+
+class _BoundedHTTPServer(ThreadingHTTPServer):
+    """Bound concurrent API requests; excess connections receive a 503."""
+
+    daemon_threads = True
+    request_queue_size = 16
+
+    def __init__(self, address, handler, *, max_concurrency: int = 4):
+        if not isinstance(max_concurrency, int) or isinstance(max_concurrency, bool) or not 1 <= max_concurrency <= 64:
+            raise ValueError("max_concurrency must be an integer between 1 and 64.")
+        self._slots = threading.BoundedSemaphore(max_concurrency)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Connection: close\r\n"
+                    b"Retry-After: 2\r\n"
+                    b"Content-Length: 0\r\n\r\n"
+                )
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
+def _route_cell(stops_artifact: dict[str, Any], parameters: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "cell_id": f"api-network-route-{uuid.uuid4().hex}",
+        "version": "1.0.0",
+        "capability": {"capability_id": "network.route", "version": "1.0.0"},
+        "inputs": {
+            "stops": {
+                "source": "artifact",
+                "artifact": {
+                    "artifact_id": stops_artifact["artifact_id"],
+                    "version": stops_artifact["version"],
+                },
+            }
+        },
+        "parameters": parameters,
+        "output_contracts": {
+            "route": {
+                "data_kind": "vector",
+                "media_types": [_ROUTE_MEDIA],
+                "crs": _WGS84,
+                "geometry_types": ["LineString", "MultiLineString"],
+            },
+            "legs": {"data_kind": "table", "media_types": [_LEGS_MEDIA]},
+        },
+    }
+
+
+def create_server(
+    *,
+    data_dir: Path,
+    api_token: str,
+    provider_api_key: str,
+    host: str = "127.0.0.1",
+    port: int = 8080,
+    max_concurrency: int = 4,
+) -> ThreadingHTTPServer:
+    """Create the application-facing route API with an injected provider adapter."""
+    if not isinstance(api_token, str) or len(api_token) < 32:
+        raise ValueError("FOUNDRY_API_TOKEN must contain at least 32 characters.")
+    foundry = LocalFoundry(
+        Path(data_dir),
+        network_route_worker=OpenRouteServiceAdapter(api_key=provider_api_key),
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "FoundryRouteAPI/1.0"
+        sys_version = ""
+
+        def log_message(self, format: str, *args: Any) -> None:
+            # Avoid logging request headers, tokens, query data, or provider details.
+            return
+
+        def _json(self, status: int, payload: dict[str, Any]) -> None:
+            encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def do_GET(self) -> None:
+            if urlsplit(self.path).path == "/healthz":
+                self._json(200, {"status": "ok", "service": "foundry-network-route"})
+            else:
+                self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
+
+        def do_POST(self) -> None:
+            if urlsplit(self.path).path != "/v1/network/routes":
+                self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
+                return
+            supplied = self.headers.get("Authorization", "")
+            expected = f"Bearer {api_token}"
+            if not hmac.compare_digest(supplied, expected):
+                self._json(401, {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}})
+                return
+            if self.headers.get_content_type() != "application/json":
+                self._json(415, {"error": {"code": "unsupported_media_type", "message": "Send application/json."}})
+                return
+            raw_length = self.headers.get("Content-Length")
+            try:
+                length = int(raw_length) if raw_length is not None else -1
+            except ValueError:
+                length = -1
+            if length < 0 or length > _MAX_BODY_BYTES:
+                self._json(413 if length > _MAX_BODY_BYTES else 400, {"error": {"code": "invalid_content_length", "message": "Request body must be between 0 and 2 MiB."}})
+                return
+            try:
+                body = self.rfile.read(length)
+                request = json.loads(body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._json(400, {"error": {"code": "invalid_json", "message": "Request body must be valid UTF-8 JSON."}})
+                return
+            if not isinstance(request, dict) or set(request) - ({"stops"} | _ALLOWED_PARAMETERS):
+                self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain stops and only supported network.route parameters."}})
+                return
+            stops = request.get("stops")
+            if not isinstance(stops, dict):
+                self._json(400, {"error": {"code": "invalid_stops", "message": "stops must be a GeoJSON FeatureCollection."}})
+                return
+            parameters = {key: value for key, value in request.items() if key in _ALLOWED_PARAMETERS}
+            artifact_id = f"api.route-stops:{uuid.uuid4().hex}"
+            try:
+                source = foundry.store_artifact(
+                    artifact_id=artifact_id,
+                    version="1.0.0",
+                    content=json.dumps(stops, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"),
+                    created_by="trusted-application",
+                    media_type=_ROUTE_MEDIA,
+                    format_name="Foundry Spatial Feature Collection JSON",
+                    spatial={"kind": "vector", "crs": _WGS84, "geometry_types": ["Point"]},
+                )
+                cell = _route_cell(source, parameters)
+                capability = foundry.capabilities.get("network.route", "1.0.0")
+                result = foundry.network_route_runner.execute(
+                    cell=cell,
+                    capability=capability,
+                    actor_id="trusted-application",
+                )
+                run = result.run
+                if run.get("status") != "succeeded":
+                    error = run.get("error") or {}
+                    status = 422 if error.get("code") == "output.validation_failed" else 502
+                    self._json(status, {
+                        "run_id": run.get("run_id"),
+                        "status": run.get("status"),
+                        "error": {
+                            "code": error.get("code", "route_failed"),
+                            "message": error.get("message", "Route calculation failed."),
+                            "retryable": bool(error.get("retryable", False)),
+                        },
+                        "validation_report": result.validation_report,
+                    })
+                    return
+                outputs = {item["output_port"]: item["artifact"] for item in run["outputs"]}
+                route_artifact = foundry.get_artifact(outputs["route"]["artifact_id"], outputs["route"]["version"])
+                legs_artifact = foundry.get_artifact(outputs["legs"]["artifact_id"], outputs["legs"]["version"])
+                route = json.loads(foundry.read_artifact(route_artifact).decode("utf-8"))
+                legs = json.loads(foundry.read_artifact(legs_artifact).decode("utf-8"))
+                self._json(200, {
+                    "run_id": run["run_id"],
+                    "status": run["status"],
+                    "route": route,
+                    "legs": legs,
+                    "provenance": route_artifact.get("metadata", {}).get("provider_provenance", {}),
+                    "validation_report": result.validation_report,
+                    "artifacts": outputs,
+                })
+            except (ValueError, TypeError) as error:
+                self._json(400, {"error": {"code": "invalid_request", "message": str(error)}})
+            except Exception:
+                # Do not expose provider credentials, internal paths, or stack traces.
+                self._json(500, {"error": {"code": "internal_error", "message": "Foundry could not complete the route request."}})
+
+    return _BoundedHTTPServer((host, port), Handler, max_concurrency=max_concurrency)
+
+
+def main() -> None:
+    """Run the single-service-token API using environment-based secrets."""
+    token = os.environ.get("FOUNDRY_API_TOKEN", "")
+    provider_key = os.environ.get("OPENROUTESERVICE_API_KEY", "")
+    if not token or not provider_key:
+        raise SystemExit("FOUNDRY_API_TOKEN and OPENROUTESERVICE_API_KEY are required.")
+    server = create_server(
+        data_dir=Path(os.environ.get("FOUNDRY_DATA_DIR", "./foundry-data")),
+        api_token=token,
+        provider_api_key=provider_key,
+        host=os.environ.get("FOUNDRY_API_HOST", "127.0.0.1"),
+        port=int(os.environ.get("FOUNDRY_API_PORT", "8080")),
+        max_concurrency=int(os.environ.get("FOUNDRY_API_MAX_CONCURRENCY", "4")),
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
