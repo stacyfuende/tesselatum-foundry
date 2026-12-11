@@ -63,6 +63,7 @@ def test_adapter_maps_profiles_objective_and_normalizes_legs():
     assert captured["url"] == "https://api.heigit.org/openrouteservice/v2/directions/cycling-regular/geojson"
     assert captured["headers"]["Authorization"] == "secret"
     assert captured["payload"]["preference"] == "shortest"
+    assert captured["payload"]["instructions"] is True
     assert result.legs["legs"][1]["from_stop_id"] == "B"
     assert result.legs["legs"][1]["distance_m"] == 16000
     assert result.provenance["foundry_run_id"] == "foundry-run-1"
