@@ -97,7 +97,7 @@ The Validation Report is a separate evidence object. Implementations are registe
 
 ## Network routing capability
 
-`network.route@1.0.0` defines a provider-neutral contract for routing through ordered WGS84 stops. It produces network-derived route geometry and ordered leg metrics, declares neutral travel profiles and objectives, and fails closed on partial routes, unsupported constraints, missing stops, or synthetic straight-line fallbacks. Because provider network data and service conditions can change, v1 is explicitly nondeterministic and non-cacheable. The contract and schema-level tests are present; provider adapters, independent output critics, Run/Artifact/Recipe integration, and provider conformance evidence are not yet implemented. See [ADR-045](docs/decisions/045-provider-neutral-network-routing.md).
+`network.route@1.0.0` defines a provider-neutral contract for routing through ordered WGS84 stops. It produces network-derived route geometry and ordered leg metrics, declares neutral travel profiles and objectives, and fails closed on partial routes, unsupported constraints, missing stops, or synthetic straight-line fallbacks. Because provider network data and service conditions can change, v1 is explicitly nondeterministic and non-cacheable. The contract and schema-level tests are present; an independent output critic and tests now exist for WGS84 geometry, stop endpoints, ordered legs, metric validity, and hard limits; provider adapters, Run/Artifact/Recipe integration, provenance enforcement, and provider conformance evidence remain outstanding. See [ADR-045](docs/decisions/045-provider-neutral-network-routing.md).
 
 ## First capability: vector.buffer
 
