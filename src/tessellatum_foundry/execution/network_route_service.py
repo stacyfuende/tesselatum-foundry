@@ -159,7 +159,7 @@ class NetworkRouteRunService(VectorBufferRunService):
                 "Geo-Cell and network.route do not declare compatible route geometry types."
             )
         try:
-            output_crs = CRS.from_user_input(route_contract["crs"])
+            output_crs = self._resolve_crs(route_contract["crs"])
         except (CRSError, KeyError, TypeError, ValueError) as error:
             raise ExecutionPreconditionError(
                 "Route output contract must declare a resolvable WGS84 CRS."
@@ -257,7 +257,7 @@ class NetworkRouteRunService(VectorBufferRunService):
         if not input_crs_declaration:
             raise ExecutionPreconditionError("Stops Artifact must declare its CRS.")
         try:
-            input_crs = CRS.from_user_input(input_crs_declaration)
+            input_crs = self._resolve_crs(input_crs_declaration)
         except (CRSError, TypeError, ValueError) as error:
             raise ExecutionPreconditionError("Stops Artifact CRS is invalid.") from error
         if not input_crs.equals(_WGS84, ignore_axis_order=True):
@@ -543,6 +543,16 @@ class NetworkRouteRunService(VectorBufferRunService):
             event_detail={"provider_provenance": provider_provenance},
         )
         return ExecutionResult(finished, route_artifact, output_report)
+
+    @staticmethod
+    def _resolve_crs(value: Any) -> CRS:
+        if not isinstance(value, dict):
+            raise ValueError("CRS declaration must be an object.")
+        if "authority" in value and "code" in value:
+            return CRS.from_authority(str(value["authority"]), str(value["code"]))
+        if "wkt2" in value:
+            return CRS.from_wkt(value["wkt2"])
+        raise ValueError("CRS declaration must contain authority/code or WKT2.")
 
     @staticmethod
     def _validate_stops(input_stops: Any) -> None:
