@@ -92,7 +92,12 @@ def design_candidate_corridors(request: dict[str, Any]) -> dict[str, Any]:
         cost = link.get("cost_m")
         if a not in names or b not in names or a == b:
             raise NetworkDesignError(f"links[{index}] references invalid stop IDs.")
-        if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost <= 0:
+        if (
+            isinstance(cost, bool)
+            or not isinstance(cost, (int, float))
+            or not math.isfinite(cost)
+            or cost <= 0
+        ):
             raise NetworkDesignError(f"links[{index}].cost_m must be finite and positive.")
         one_way = link.get("one_way", False)
         if not isinstance(one_way, bool):
