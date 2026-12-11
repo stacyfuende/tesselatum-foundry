@@ -11,7 +11,7 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] JSON Schema validator and Recipe graph semantic validator implemented with CI tests.
 - [x] Spatial metadata, CRS and measurement-unit validation implemented.
 - [x] Engine-independent vector.buffer contract and shared request validator implemented.
-- [~] Provider-neutral network.route@1.0.0 contract plus an OpenRouteService implementation, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, and Recipe integration are implemented on the active feature branch; full repository CI passes (232 tests); live provider coverage and production readiness remain unverified.
+- [~] Provider-neutral network.route@1.0.0 contract plus an OpenRouteService implementation, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, and Recipe integration are implemented on the active feature branch; full repository CI passes on `d97cab4dc544490ab90bc647b7880cbf3bd6bca2` (236 tests); live provider coverage and production readiness remain unverified.
 - [x] Independent Shapely and PostGIS vector.buffer implementations pass shared geometry conformance.
 - [x] Canonical Capability registry and conformance-gated implementation registry implemented.
 - [x] Immutable versioned Cell and Recipe definition storage implemented.
