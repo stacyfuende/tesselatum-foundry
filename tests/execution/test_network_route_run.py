@@ -179,6 +179,8 @@ def test_network_route_run_persists_both_outputs_and_provider_provenance(tmp_pat
         "legs",
     }
     assert result.validation_report["overall_status"] == "passed"
+    assert len(result.run["validation_report_ids"]) == 3
+    assert len(set(result.run["validation_report_ids"])) == 3
     assert result.output_artifact["media_type"] == ROUTE_MEDIA
     assert result.output_artifact["metadata"]["provider_provenance"]["provider_id"] == (
         "openrouteservice"
