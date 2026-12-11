@@ -17,7 +17,7 @@ The first version accepts an ordered WGS84 point collection with stable stop ide
 
 It exposes two outputs:
 - `route`: network-derived WGS84 route geometry.
-- `legs`: ordered leg records with stable stop references, distance in metres, and duration in seconds.
+- `legs`: a `NetworkRouteLegCollection` JSON object containing ordered records with zero-based sequence, stable from/to stop identifiers, distance in metres, and duration in seconds.
 
 The contract is explicitly `nondeterministic` and sets `cache_policy` to `disabled` for v1. Implementations must record provider identity, profile mapping, and relevant request/data attribution in immutable Run provenance. Unsupported objectives or constraints must fail closed. Partial routes, omitted stops, fabricated straight-line geometry, and silent profile substitution are not successful outputs.
 
@@ -34,7 +34,7 @@ The shared suite must test:
 - unreachable stops, partial responses, snapping failures, provider errors, and timeouts;
 - provenance completeness and absence of silent provider substitution.
 
-Provider-specific tolerances and limitations must be declared by each implementation and reviewed before it can be treated as conformant. A passing contract-schema test alone is not implementation conformance.
+Provider-specific tolerances and limitations must be declared by each implementation and reviewed before it can be treated as conformant. The independent output critic checks WGS84 CRS, valid route geometry, stop endpoint correspondence within an explicit tolerance, exact ordered leg cardinality and stop references, finite non-negative metric values, and supplied hard limits. Network provenance itself must be established by the implementation and immutable Run evidence; geometry alone cannot prove that a line follows a routable network. A passing contract-schema test alone is not implementation conformance.
 
 ## Consequences
 
