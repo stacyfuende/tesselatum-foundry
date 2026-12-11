@@ -28,9 +28,12 @@ class SpatialWorkerIdentity(Protocol):
     worker_type: str
 
 
-
 class VectorBufferWorker(SpatialWorkerIdentity, Protocol):
     """Execution contract required by the vector.buffer Run service."""
+
+    def image_digest(self) -> str:
+        """Return the immutable container image digest used for execution."""
+        ...
 
     def execute(
         self,
@@ -48,6 +51,10 @@ class VectorBufferWorker(SpatialWorkerIdentity, Protocol):
 
 class VectorReprojectWorker(SpatialWorkerIdentity, Protocol):
     """Execution contract required by the vector.reproject Run service."""
+
+    def image_digest(self) -> str:
+        """Return the immutable container image digest used for execution."""
+        ...
 
     def execute(
         self,
