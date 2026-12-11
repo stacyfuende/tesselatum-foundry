@@ -122,7 +122,7 @@ class OpenRouteServiceAdapter:
         api_key: str,
         transport: Transport = _http_transport,
         timeout_seconds: float = 30.0,
-        base_url: str = "https://api.openrouteservice.org",
+        base_url: str = "https://api.heigit.org/openrouteservice",
     ) -> None:
         if not isinstance(api_key, str) or not api_key.strip():
             raise ValueError("An OpenRouteService API key is required.")
@@ -131,7 +131,8 @@ class OpenRouteServiceAdapter:
         parsed_url = urlsplit(base_url)
         if (
             parsed_url.scheme != "https"
-            or parsed_url.hostname != "api.openrouteservice.org"
+            or parsed_url.hostname != "api.heigit.org"
+            or parsed_url.path != "/openrouteservice"
             or parsed_url.port not in {None, 443}
             or parsed_url.username is not None
             or parsed_url.password is not None
@@ -140,7 +141,7 @@ class OpenRouteServiceAdapter:
             or base_url.endswith("/")
         ):
             raise ValueError(
-                "base_url must use the official OpenRouteService HTTPS host "
+                 "base_url must use the official HeiGIT OpenRouteService HTTPS endpoint "
                 "without credentials, a custom port, query, fragment, or trailing slash."
             )
         self._api_key = api_key
