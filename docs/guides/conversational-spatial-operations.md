@@ -59,3 +59,12 @@ The authenticated service also exposes POST /v1/spatial/operations/execute. It a
 On success, the response includes the map-ready FeatureCollection, output Artifact metadata, Recipe execution ID, per-node Runs and validation reports. A failed node returns a failed execution response with its Run evidence; it does not present a failed computation as a successful result.
 
 The endpoint is still a trusted-backend service boundary, not a public multi-tenant interface. It uses the existing bearer token and request-size/concurrency limits. The request body currently carries the input GeoJSON directly (maximum 2 MiB); a later Artifact-reference input mode will avoid resending larger datasets. The API actor is a service identity until host-application user identity and project authorization are integrated. Production use therefore requires deployment behind TLS, ingress rate limits and application-level authorization.
+
+
+## Implemented capability discovery and execution retrieval
+
+The authenticated service exposes `GET /v1/spatial/operations` as a catalog derived from the canonical registered vector Capability contracts. Each entry includes its exact version, description, input and output ports, parameter schema, preconditions and validation requirements. The catalog distinguishes a directly callable operation from a capability currently available only as a Recipe step; registration alone is not presented as proof of an executable API.
+
+The service also exposes authenticated `GET /v1/spatial/operations/executions/{execution_id}`. It resolves the persisted cell Runs for an exact Recipe execution ID and returns their statuses, output Artifact metadata, validation reports and the stored GeoJSON result when available. This supports later retrieval without resubmitting the original features.
+
+These are still bounded first integrations, not a universal spatial-operation executor. `vector.buffer` is the only operation currently exposed through the conversational plan/execute endpoints. `vector.reproject` is currently composable as a registered Recipe step, not a standalone conversational operation. Other registered vector capabilities are catalogued as registered-only until their planning, execution and validation paths are implemented. The current service-token API is not a live ChatGPT connector; a trusted host backend must mediate calls and enforce user/project permissions.
