@@ -2226,6 +2226,22 @@ def test_gazette_place_review_upload_queue_and_immutable_decision(tmp_path):
             },
         )
         assert decision_status == 201, decision
+        selected_ref = {
+            "artifact_id": decision["artifact"]["artifact_id"],
+            "version": decision["artifact"]["version"],
+        }
+        approval_status, approval = post_endpoint(
+            base_url, "/v1/network/gazette/places/reviews/decisions",
+            {
+                "queue_artifact": selected_ref, "entry_id": "terminal-origin",
+                "source_id": "place-origin-1", "decision": "approve_anchor",
+                "reviewer": "trusted-test-reviewer",
+                "reviewed_at": "2026-12-13T10:05:00Z",
+                "rationale": "Terminal location is suitable as an explicit route anchor.",
+                "max_snap_distance_m": 40,
+            },
+        )
+        assert approval_status == 201, approval
     finally:
         server.shutdown()
         server.server_close()
@@ -2235,6 +2251,9 @@ def test_gazette_place_review_upload_queue_and_immutable_decision(tmp_path):
     assert decision["artifact"]["metadata"]["parent_queue_artifact"]["artifact_id"] == original["artifact_id"]
     assert decision["readiness"]["ready_for_geometry_constraints"] is False
     assert decision["readiness"]["route_approval_status"] == "not_approved"
+    assert approval["readiness"]["approved_anchor_entry_ids"] == ["terminal-origin"]
+    assert approval["queue"]["entries"][0]["candidates"][0]["max_snap_distance_m"] == 40.0
+    assert approval["artifact"]["metadata"]["parent_queue_artifact"]["artifact_id"] == decision["artifact"]["artifact_id"]
 
 
 def test_place_gazetteer_upload_enforces_rights_wgs84_and_point_identity(tmp_path):
