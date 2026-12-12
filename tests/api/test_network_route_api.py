@@ -909,3 +909,20 @@ def test_spatial_buffer_execute_reprojects_geographic_input_and_returns_to_sourc
     assert len(result["runs"]) == 3
     assert all(run["status"] == "succeeded" for run in result["runs"].values())
     assert all(report["overall_status"] == "passed" for report in result["validation_reports"].values())
+
+
+def test_spatial_operation_discovery_describes_available_and_composed_capabilities(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        with urllib.request.urlopen(f"{base_url}/v1/spatial/operations", timeout=5) as response:
+            result = json.loads(response.read())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    operations = {item["operation"]: item for item in result["operations"]}
+    assert operations["vector.buffer"]["status"] == "available"
+    assert operations["vector.buffer"]["execution"] == "/v1/spatial/operations/execute"
+    assert operations["vector.reproject"]["status"] == "available_as_recipe_step"
+    assert result["discovery_version"] == "1.0.0"
