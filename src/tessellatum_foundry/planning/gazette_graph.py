@@ -402,7 +402,46 @@ def _turn_restriction_violations(path_edges, restrictions, vehicle_profile="bus"
     return violations
 
 
-def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, terminal_nodes=None, terminal_diagnostics=None, turn_restrictions=None) -> dict[str, Any]:
+def _paths_from_node(adjacency, start_node, allowed_feature_ids=None, allow_unnamed_connectors=False, turn_restrictions=None, vehicle_profile="bus"):
+    """Find directed paths from a source node while preserving incoming-road identity."""
+    start_key = (start_node, None)
+    distances = {start_key: 0.0}
+    paths = {start_key: ()}
+    queue = [(0.0, 0, start_key)]
+    serial = 1
+    while queue:
+        cost, _, state_key = heapq.heappop(queue)
+        if cost > distances.get(state_key, math.inf):
+            continue
+        node = state_key[0]
+        path = paths[state_key]
+        previous_edge = path[-1] if path else None
+        for edge in adjacency.get(node, ()):
+            if (previous_edge is not None
+                    and edge["source_feature_id"] == previous_edge["source_feature_id"]
+                    and edge["end"] == previous_edge["start"]):
+                continue
+            if edge.get("bus_access_status") == "restricted":
+                continue
+            if allowed_feature_ids is not None and (
+                edge["source_feature_id"] not in allowed_feature_ids
+                and not (allow_unnamed_connectors and not edge.get("is_named_feature", False))
+            ):
+                continue
+            candidate_path = path + (edge,)
+            if turn_restrictions and _turn_restriction_violations(candidate_path, turn_restrictions, vehicle_profile):
+                continue
+            candidate = cost + edge["length_m"]
+            target_key = (edge["end"], edge["source_feature_id"])
+            if candidate < distances.get(target_key, math.inf):
+                distances[target_key] = candidate
+                paths[target_key] = candidate_path
+                heapq.heappush(queue, (candidate, serial, target_key))
+                serial += 1
+    return distances, paths
+
+
+def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, terminal_nodes=None, terminal_diagnostics=None, turn_restrictions=None, instruction_nodes=None, instruction_diagnostics=None) -> dict[str, Any]:
     if not isinstance(direction, dict):
         raise GazetteGraphError("Each parsed direction must be an object.")
     instructions = direction.get("instructions")
@@ -480,21 +519,32 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
         if layer_index == 0:
             origin_node = (terminal_nodes or {}).get("origin")
             if origin_node is not None:
-                origin_distances, origin_paths = _shortest_paths(adjacency, origin_node, set(feature_ids), allow_unnamed_connectors=True)
-                states = [{
-                    "edge": edge,
-                    "cost": origin_distances[edge["start"]] + edge["length_m"],
-                    "path": origin_paths[edge["start"]] + (edge,),
-                    "anchors": ({
-                        "instruction_sequence": instruction.get("sequence"),
-                        "source_text": instruction.get("source_text"),
-                        "candidate_feature_ids": feature_ids,
-                        "selected_feature_id": edge["source_feature_id"],
-                        "selected_edge_id": edge["edge_id"],
-                        "candidate_feature_count": len(feature_ids),
-                        "ambiguous_match": len(feature_ids) > 1,
-                    },),
-                } for edge in candidates if edge["start"] in origin_distances]
+                origin_distances, origin_paths = _paths_from_node(
+                    adjacency, origin_node, set(feature_ids), allow_unnamed_connectors=True,
+                    turn_restrictions=turn_restrictions or []
+                )
+                states = []
+                for edge in candidates:
+                    for state_key, distance in origin_distances.items():
+                        if state_key[0] != edge["start"]:
+                            continue
+                        candidate_path = origin_paths[state_key] + (edge,)
+                        if turn_restrictions and _turn_restriction_violations(candidate_path, turn_restrictions):
+                            continue
+                        states.append({
+                            "edge": edge,
+                            "cost": distance + edge["length_m"],
+                            "path": candidate_path,
+                            "anchors": ({
+                                "instruction_sequence": instruction.get("sequence"),
+                                "source_text": instruction.get("source_text"),
+                                "candidate_feature_ids": feature_ids,
+                                "selected_feature_id": edge["source_feature_id"],
+                                "selected_edge_id": edge["edge_id"],
+                                "candidate_feature_count": len(feature_ids),
+                                "ambiguous_match": len(feature_ids) > 1,
+                            },),
+                        })
                 if not states:
                     return {
                         "direction": direction.get("direction"),
@@ -577,6 +627,62 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                     "unresolved_instructions": [],
                 }
             states = next_states
+        next_sequence = (
+            road_instructions[layer_index + 1].get("sequence")
+            if layer_index + 1 < len(road_instructions) else None
+        )
+        for anchor in sorted(
+            (instruction_nodes or {}).values(), key=lambda item: item["sequence"]
+        ):
+            anchor_sequence = anchor["sequence"]
+            current_sequence = instruction.get("sequence")
+            if not isinstance(current_sequence, int) or anchor_sequence <= current_sequence:
+                continue
+            if next_sequence is not None and anchor_sequence >= next_sequence:
+                continue
+            anchor_key = anchor["node_key"]
+            anchor_diag = (instruction_diagnostics or {}).get(anchor_sequence, {})
+            if anchor_diag.get("status") != "snapped":
+                return {
+                    "direction": direction.get("direction"),
+                    "status": "intermediate_anchor_requires_review",
+                    "geometry": None,
+                    "gaps": [{"instruction_sequence": anchor_sequence, **anchor_diag}],
+                    "unresolved_instructions": [],
+                }
+            distances, paths, anchor_paths = _multi_source_paths(
+                adjacency, states, set(feature_ids), allow_unnamed_connectors=True,
+                turn_restrictions=turn_restrictions or []
+            )
+            target_states = [key for key in distances if key[0] == anchor_key]
+            if not target_states:
+                return {
+                    "direction": direction.get("direction"),
+                    "status": "intermediate_anchor_disconnected",
+                    "geometry": None,
+                    "gaps": [{
+                        "instruction_sequence": anchor_sequence,
+                        "source_id": anchor.get("source_id"),
+                        "after_road_instruction_sequence": current_sequence,
+                        "before_road_instruction_sequence": next_sequence,
+                    }],
+                    "unresolved_instructions": [],
+                    "turn_restriction_violations": [],
+                }
+            states = [{
+                "edge": paths[key][-1],
+                "cost": distances[key],
+                "path": paths[key],
+                "anchors": anchor_paths[key],
+            } for key in target_states if paths[key]]
+            if not states:
+                return {
+                    "direction": direction.get("direction"),
+                    "status": "intermediate_anchor_disconnected",
+                    "geometry": None,
+                    "gaps": [{"instruction_sequence": anchor_sequence, "source_id": anchor.get("source_id")}],
+                    "unresolved_instructions": [],
+                }
     best = min(states, key=lambda state: state["cost"])
     path_edges = best["path"]
     destination_node = (terminal_nodes or {}).get("destination")
@@ -646,6 +752,14 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "origin": (terminal_diagnostics or {}).get("origin"),
             "destination": (terminal_diagnostics or {}).get("destination"),
         },
+        "intermediate_place_anchors": [
+            {
+                "instruction_sequence": item["sequence"],
+                "source_id": item.get("source_id"),
+                "snap_diagnostic": (instruction_diagnostics or {}).get(item["sequence"]),
+            }
+            for item in sorted((instruction_nodes or {}).values(), key=lambda value: value["sequence"])
+        ],
         "unverified_direction_feature_ids": unknown_direction_edges,
         "unverified_bus_access_feature_ids": list(dict.fromkeys(
             edge["source_feature_id"] for edge in path_edges
@@ -659,7 +773,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
         "unresolved_instructions": [],
         "limitations": [
             "Terminal coordinates are used only when explicitly supplied as route.origin_anchor and route.destination_anchor; otherwise the candidate starts and ends at selected road-edge anchors.",
-            "Landmark and junction instructions are retained in the parsed record but are not geocoded or used as anchors.",
+            "Approved intermediate landmark and junction anchors are visited in Gazette instruction order and constrained to the preceding road stage plus unnamed connectors.",
             "Graph nodes use explicit layer, bridge, and tunnel tags to separate different vertical levels; missing or inconsistent source tags can still create false connections and require review.",
             "Sourced turn restrictions are enforced during path expansion; the incoming source-road identity is retained at junctions.",
             "Unknown one-way metadata is treated as bidirectional for candidate generation and is flagged as unverified.",
@@ -697,11 +811,32 @@ def reconstruct_gazette_route(
     ):
         raise GazetteGraphError("Supply both route.origin_anchor and route.destination_anchor, or neither.")
     anchor_input = supplied_anchors if all(isinstance(value, dict) for value in supplied_anchors.values()) else {}
+    for direction in parsed_route["directions"]:
+        for anchor in direction.get("instruction_anchors", []):
+            if not isinstance(anchor, dict) or isinstance(anchor.get("sequence"), bool) or not isinstance(anchor.get("sequence"), int):
+                raise GazetteGraphError("Each approved instruction anchor needs an integer sequence.")
+            key = f"instruction:{direction.get('direction')}:{anchor['sequence']}"
+            if key in anchor_input:
+                raise GazetteGraphError(f"Duplicate instruction anchor sequence: {anchor['sequence']}.")
+            anchor_input[key] = {
+                "coordinates": anchor.get("coordinates"),
+                "source_id": anchor.get("source_id"),
+                "max_snap_distance_m": anchor.get("max_snap_distance_m", 50.0),
+            }
     adjacency, by_feature, feature_count, edge_count, anchor_nodes, anchor_diagnostics = _make_graph(
         network, anchor_input
     )
     results = []
     for direction in parsed_route["directions"]:
+        instruction_nodes = {}
+        instruction_diagnostics = {}
+        for anchor in direction.get("instruction_anchors", []):
+            key = f"instruction:{direction.get('direction')}:{anchor['sequence']}"
+            instruction_nodes[anchor["sequence"]] = {
+                **anchor,
+                "node_key": anchor_nodes.get(key),
+            }
+            instruction_diagnostics[anchor["sequence"]] = anchor_diagnostics[key]
         direction_nodes = {}
         direction_diagnostics = {}
         if anchor_input:
@@ -730,7 +865,7 @@ def reconstruct_gazette_route(
             }
         results.append(_direction_candidate(
             direction, adjacency, by_feature, direction_nodes, direction_diagnostics,
-            network.get("turn_restrictions", [])
+            network.get("turn_restrictions", []), instruction_nodes, instruction_diagnostics
         ))
     features = []
     for result in results:
