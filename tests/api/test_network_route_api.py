@@ -2060,6 +2060,16 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
         route={"route_id": "GN16879-TEST", "origin": "Origin", "destination": "Destination"},
         outbound_text="Main Road, GPO",
     )
+    parsed["route"]["origin_anchor"] = {
+        "coordinates": [36.9, -1.2], "source_id": "forged-origin", "max_snap_distance_m": 100,
+    }
+    parsed["route"]["destination_anchor"] = {
+        "coordinates": [36.91, -1.2], "source_id": "forged-destination", "max_snap_distance_m": 100,
+    }
+    parsed["directions"][0]["instruction_anchors"] = [{
+        "sequence": 1, "source_id": "forged-place",
+        "coordinates": [36.9, -1.2], "max_snap_distance_m": 100,
+    }]
     server, thread, base_url = start_server(tmp_path)
     try:
         status, created = post_endpoint(
@@ -2183,6 +2193,8 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
     assert result["network_source_lineage"]["restrictions"]["checksum"]
     assert result["place_anchor_constraints"]["constraint_scope"] == "origin_destination_and_ordered_intermediate_instructions"
     assert result["directions"][0]["terminal_anchors"]["used"] is True
+    assert result["directions"][0]["terminal_anchors"]["origin"]["source_id"] == "origin-point"
+    assert result["directions"][0]["terminal_anchors"]["destination"]["source_id"] == "destination-point"
     assert result["directions"][0]["intermediate_place_anchors"][0]["source_id"] == "gpo-point"
     assert result["directions"][0]["intermediate_place_anchors"][0]["snap_diagnostic"]["status"] == "snapped"
     assert result["completeness_status"] == "all_instruction_types_resolved_before_network_validation"
