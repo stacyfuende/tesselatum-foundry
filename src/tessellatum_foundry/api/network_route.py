@@ -1197,16 +1197,26 @@ def create_server(
                         if place_artifact.get("media_type") != "application/json" or place_metadata.get("artifact_role") != "gazette_place_review_queue":
                             raise ValueError("place_review_artifact is not a Gazette place review queue Artifact.")
                         place_queue = json.loads(foundry.read_artifact(place_artifact).decode("utf-8"))
-                        if place_queue.get("route_id") != queue.get("route_id"):
-                            raise ValueError("Place review queue belongs to a different Gazette route.")
+                        if (
+                            place_queue.get("workflow") != "gazette-place-identity-review"
+                            or place_queue.get("route_id") != queue.get("route_id")
+                        ):
+                            raise ValueError("Place review queue belongs to a different Gazette route or workflow.")
                         gazetteer_ref = place_metadata.get("source_gazetteer_artifact", {})
+                        if place_queue.get("gazetteer_artifact", {}).get("artifact_id") != gazetteer_ref.get("artifact_id") or place_queue.get("gazetteer_artifact", {}).get("version") != gazetteer_ref.get("version") or place_queue.get("gazetteer_artifact", {}).get("checksum") != gazetteer_ref.get("checksum"):
+                            raise ValueError("Place review queue content and Artifact metadata disagree on gazetteer lineage.")
                         gazetteer_artifact = foundry.get_artifact(gazetteer_ref.get("artifact_id", ""), gazetteer_ref.get("version", ""))
                         if (
                             gazetteer_artifact.get("checksum", {}).get("value") != gazetteer_ref.get("checksum")
                             or gazetteer_artifact.get("metadata", {}).get("artifact_role") != "place_gazetteer"
                             or gazetteer_artifact.get("spatial", {}).get("crs") != _WGS84
+                            or not all(
+                                isinstance(gazetteer_artifact.get("rights", {}).get(key), str)
+                                and gazetteer_artifact["rights"][key].strip()
+                                for key in ("source_uri", "license_id", "attribution")
+                            )
                         ):
-                            raise ValueError("Place review queue gazetteer lineage is missing or no longer checksum-valid.")
+                            raise ValueError("Place review queue gazetteer lineage or rights are missing or no longer checksum-valid.")
                         for role in ("origin", "destination"):
                             entry = next((item for item in place_queue.get("entries", []) if item.get("entry_id") == f"terminal-{role}"), None)
                             if not isinstance(entry, dict) or not entry.get("selected_source_id"):
@@ -1231,6 +1241,7 @@ def create_server(
                         intermediate_anchors = [
                             item["entry_id"] for item in place_queue.get("entries", [])
                             if item.get("role") not in {"origin", "destination"}
+                            and str(item.get("entry_id", "")).startswith(f'{queue["direction"]}-')
                             and any(candidate.get("anchor_approved") is True for candidate in item.get("candidates", []))
                         ]
                         if intermediate_anchors:
