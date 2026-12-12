@@ -996,7 +996,18 @@ def create_server(
                             or not isinstance(restrictions_document.get("features"), list)
                         ):
                             raise ValueError("Referenced OSM Artifacts do not contain valid FeatureCollections.")
-                        network["turn_restrictions"] = restrictions_document["features"]
+                        source_restrictions = restrictions_document["features"]
+                        executable_restrictions, unresolved_restrictions = (
+                            _normalize_osm_turn_restrictions(source_restrictions)
+                        )
+                        network["turn_restrictions"] = executable_restrictions
+                        network["metadata"] = {
+                            "source": "OpenStreetMap",
+                            "acquisition_id": acquisition_id,
+                            "source_restriction_relation_count": len(source_restrictions),
+                            "executable_turn_restriction_count": len(executable_restrictions),
+                            "unresolved_turn_restriction_count": len(unresolved_restrictions),
+                        }
                         artifact_lineage = {
                             "acquisition_id": acquisition_id,
                             "roads": {
@@ -1044,16 +1055,32 @@ def create_server(
                     result = reconstruct_gazette_route(
                         request["parsed_route"], network
                     )
+                    source_restriction_count = (
+                        network.get("metadata", {}).get("source_restriction_relation_count")
+                        if isinstance(network.get("metadata"), dict) else None
+                    )
+                    unresolved_restriction_count = (
+                        network.get("metadata", {}).get("unresolved_turn_restriction_count", 0)
+                        if isinstance(network.get("metadata"), dict) else 0
+                    )
                     result["turn_restriction_diagnostics"] = {
-                        "restriction_records_supplied": (
-                            "turn_restrictions" in network
-                        ),
+                        "restriction_records_supplied": "turn_restrictions" in network,
                         "restriction_record_count": len(turn_restrictions),
+                        "source_relation_count": (
+                            source_restriction_count
+                            if source_restriction_count is not None
+                            else len(turn_restrictions)
+                        ),
+                        "unresolved_source_relation_count": unresolved_restriction_count,
                         "status": (
                             "no_records_supplied"
                             if "turn_restrictions" not in network
-                            else ("evaluated_supplied_records" if turn_restrictions
-                                  else "empty_input_requires_source_completeness_review")
+                            else (
+                                "evaluated_supplied_records" if turn_restrictions
+                                else "source_relations_require_manual_review"
+                                if source_restriction_count
+                                else "empty_input_requires_source_completeness_review"
+                            )
                         ),
                     }
                     if artifact_lineage is not None:
@@ -1063,6 +1090,7 @@ def create_server(
                         )
                         result["review_requirements"] = list(result.get("review_requirements", [])) + [
                             "OSM restriction relation coverage is limited to the acquired bounding box; absence is not proof that no restriction exists.",
+                            "Some source restriction relations could not be normalized into executable via-node rules and require manual review.",
                             "OSM road geometry and tags are source evidence, not proof of legal bus access or operational status.",
                             "Verify Gazette transcription, route topology, access restrictions and ODbL obligations before approval.",
                         ]
