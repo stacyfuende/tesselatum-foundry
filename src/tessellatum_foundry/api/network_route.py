@@ -14,6 +14,8 @@ import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from pyproj import CRS
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -193,7 +195,22 @@ def create_server(
                     if not isinstance(spatial, dict) or spatial.get("kind") != "vector" or not spatial.get("crs"):
                         raise SpatialOperationPlanningError("Referenced artifact has no declared vector CRS metadata.")
                     artifact_crs = spatial["crs"]
-                    input_crs = request.get("input_crs", artifact_crs)
+                    try:
+                        declared_crs = CRS.from_user_input(artifact_crs)
+                        supplied_crs = (
+                            CRS.from_user_input(request["input_crs"])
+                            if "input_crs" in request else declared_crs
+                        )
+                    except Exception as error:
+                        raise SpatialOperationPlanningError(
+                            "Referenced artifact CRS metadata is invalid or unresolvable."
+                        ) from error
+                    if not supplied_crs.equals(declared_crs):
+                        raise SpatialOperationPlanningError(
+                            "input_crs conflicts with the referenced artifact's immutable CRS metadata."
+                        )
+                    authority = declared_crs.to_authority(min_confidence=100)
+                    input_crs = f"{authority[0]}:{authority[1]}" if authority else declared_crs
                     features = json.loads(foundry.read_artifact(source_artifact).decode("utf-8"))
                 else:
                     if "input_crs" not in request:
@@ -214,8 +231,6 @@ def create_server(
 
                 plan = plan_vector_buffer(features, input_crs=input_crs, distance=request["distance"], unit=request.get("unit", "metres"))
                 if has_artifact:
-                    if plan["input_crs"] != artifact_crs:
-                        raise SpatialOperationPlanningError("input_crs conflicts with the referenced artifact's immutable CRS metadata.")
                     geometry_types = sorted({
                         feature["geometry"]["type"]
                         for feature in features["features"]
