@@ -676,6 +676,7 @@ def create_server(
             endpoint = urlsplit(self.path).path
             if endpoint not in {
                 "/v1/network/routes",
+                "/v1/network/routes/source-backed",
                 "/v1/network/designs/preview",
                 "/v1/network/designs/prepare",
                 "/v1/network/gazette/parse",
@@ -1733,12 +1734,93 @@ def create_server(
                 )
                 route = json.loads(foundry.read_artifact(route_artifact).decode("utf-8"))
                 legs = json.loads(foundry.read_artifact(legs_artifact).decode("utf-8"))
+                provenance = route_artifact.get("metadata", {}).get("provider_provenance", {})
+                if endpoint == "/v1/network/routes/source-backed":
+                    way_ids = provenance.get("osm_way_ids", [])
+                    if not isinstance(way_ids, list) or not way_ids:
+                        self._json(200, {
+                            "run_id": run["run_id"],
+                            "status": "route_succeeded_source_ids_unavailable",
+                            "route": route,
+                            "legs": legs,
+                            "provenance": provenance,
+                            "validation_report": result.validation_report,
+                            "artifacts": outputs,
+                            "source_acquisition": {
+                                "status": "not_attempted",
+                                "reason": "The routing provider returned no usable OSM way IDs.",
+                            },
+                        })
+                        return
+                    try:
+                        extract = acquire_current_ways(
+                            way_ids,
+                            endpoint=overpass_endpoint,
+                            timeout=30.0,
+                            transport=osm_transport,
+                        )
+                        archived = osm_archive.persist(
+                            extract, created_by="foundry-api-service"
+                        )
+                    except OpenStreetMapAcquisitionError:
+                        self._json(502, {
+                            "run_id": run["run_id"],
+                            "status": "route_succeeded_source_acquisition_failed",
+                            "route": route,
+                            "legs": legs,
+                            "provenance": provenance,
+                            "validation_report": result.validation_report,
+                            "artifacts": outputs,
+                            "source_acquisition": {
+                                "status": "failed",
+                                "message": "Route calculation succeeded, but the bounded OSM acquisition failed; no source artifacts were archived.",
+                            },
+                        })
+                        return
+                    self._json(201, {
+                        "run_id": run["run_id"],
+                        "status": "route_and_source_acquired",
+                        "route": route,
+                        "legs": legs,
+                        "provenance": provenance,
+                        "validation_report": result.validation_report,
+                        "artifacts": outputs,
+                        "source_acquisition": {
+                            "status": "acquired_not_network_approved",
+                            "acquisition": extract.acquisition,
+                            "artifacts": {
+                                key: {
+                                    "artifact_id": archived[key]["artifact_id"],
+                                    "version": archived[key]["version"],
+                                    "checksum": archived[key]["checksum"],
+                                }
+                                for key in ("raw", "roads", "restrictions", "manifest")
+                            },
+                            "evidence": {
+                                "source": {
+                                    "record_id": archived["source_record"]["record_id"],
+                                    "version": archived["source_record"]["version"],
+                                },
+                                "acquisition": {
+                                    "record_id": archived["acquisition_record"]["record_id"],
+                                    "version": archived["acquisition_record"]["version"],
+                                },
+                            },
+                            "limitations": [
+                                "The route geometry is an ORS candidate, not a Gazette-conforming or approved route.",
+                                "Only selected route way IDs and relations referencing them were acquired; alternative roads and external restriction-member ways may be absent.",
+                                "OSM does not establish legal bus access or operational status.",
+                                "Missing requested ways and unresolved restriction relations remain unknown and require review.",
+                            ],
+                        },
+                    })
+                    return
                 self._json(200, {
                     "run_id": run["run_id"],
                     "status": run["status"],
                     "route": route,
                     "legs": legs,
-                    "provenance": route_artifact.get("metadata", {}).get("provider_provenance", {}),
+                    "provenance": provenance,
                     "validation_report": result.validation_report,
                     "artifacts": outputs,
                 })
