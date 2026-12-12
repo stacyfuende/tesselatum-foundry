@@ -519,9 +519,15 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                 turn_restrictions=turn_restrictions or []
             )
             next_states = []
+            rejected_turns = []
             for edge in candidates:
                 for state_key, distance in distances.items():
                     if state_key[0] == edge["start"]:
+                        candidate_path = paths[state_key] + (edge,)
+                        violations = _turn_restriction_violations(candidate_path, turn_restrictions or [])
+                        if violations:
+                            rejected_turns.extend(violations)
+                            continue
                         next_states.append({
                         "edge": edge,
                         "cost": distance + edge["length_m"],
@@ -537,6 +543,19 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                         },),
                     })
             if not next_states:
+                if rejected_turns:
+                    return {
+                        "direction": direction.get("direction"),
+                        "status": "blocked_by_turn_restriction",
+                        "geometry": None,
+                        "gaps": [],
+                        "unresolved_instructions": [],
+                        "turn_restriction_violations": rejected_turns,
+                        "limitations": [
+                            "All reachable transitions into the next Gazette road stage violate supplied turn restrictions.",
+                            "No geometry is emitted for a route that cannot satisfy the sourced restrictions.",
+                        ],
+                    }
                 return {
                     "direction": direction.get("direction"),
                     "status": "disconnected_road_sequence",
