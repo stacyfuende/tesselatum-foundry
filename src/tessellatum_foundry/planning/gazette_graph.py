@@ -10,9 +10,12 @@ import math
 from collections import defaultdict
 from typing import Any
 
-from pyproj import CRS, Transformer
+from pyproj import CRS, Geod, Transformer
 from shapely.geometry import LineString, MultiPoint, Point
 from shapely.ops import split, transform, unary_union
+
+_GEOD = Geod(ellps="WGS84")
+
 
 class GazetteGraphError(ValueError):
     """Invalid network or unsupported gazette graph reconstruction input."""
@@ -130,7 +133,7 @@ def _make_graph(network: dict[str, Any]):
                 if start == end:
                     continue
                 lonlat = [inverse(*start), inverse(*end)]
-                length = math.dist(start, end)
+                length = abs(_GEOD.inv(*lonlat[0], *lonlat[1])[2])
                 base_id = f"{feature_id}:{piece_index}:{segment_index}"
                 forward_edge = {
                     "edge_id": base_id, "source_feature_id": feature_id,
