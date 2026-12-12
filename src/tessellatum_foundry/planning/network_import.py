@@ -11,7 +11,7 @@ from collections import defaultdict
 from typing import Any
 
 from pyproj import CRS, Geod, Transformer
-from shapely.geometry import LineString, MultiPoint, Point, shape
+from shapely.geometry import LineString, MultiPoint, Point
 from shapely.ops import split, transform, unary_union
 
 
@@ -256,7 +256,7 @@ def prepare_stop_graph(
 
     return {
         "status": "prepared",
-        "stops": [{"stop_id": stop["stop_id"], "name": stop["name"]} for stop in public_stops],
+        "stops": public_stops,
         "links": links,
         "diagnostics": {
             "source_feature_count": len(line_features),
