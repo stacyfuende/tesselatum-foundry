@@ -269,6 +269,8 @@ def create_server(
                     )
                     if "network" in request:
                         parsed = resolve_road_names(parsed, request["network"])
+                    if "gazetteer" in request:
+                        parsed = resolve_place_references(parsed, request["gazetteer"])
                     self._json(200, parsed)
                 except GazetteRouteError as error:
                     self._json(400, {
