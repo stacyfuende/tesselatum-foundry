@@ -5,7 +5,6 @@ snap, infer connectivity, or approve a route instruction.
 """
 from __future__ import annotations
 
-import re
 import unicodedata
 from typing import Any
 
