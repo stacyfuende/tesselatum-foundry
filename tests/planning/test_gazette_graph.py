@@ -640,3 +640,37 @@ def test_reverse_order_intermediate_anchors_do_not_get_silently_reordered():
 
     assert result["directions"][0]["status"] == "intermediate_anchor_disconnected"
     assert result["directions"][0]["geometry"] is None
+
+
+def test_return_direction_reverses_terminals_and_uses_its_own_ordered_place_anchor():
+    network = _network()
+    parsed = parse_gazette_route(
+        source=SOURCE,
+        route={"route_id": "test-return", "origin": "Origin", "destination": "Destination"},
+        outbound_text="Alpha Road, GPO, Beta Road",
+        return_text="Beta Road, Market Square, Alpha Road",
+    )
+    parsed = resolve_road_names(parsed, network)
+    parsed["route"]["origin_anchor"] = {
+        "coordinates": [36.8, -1.3], "source_id": "terminal-origin",
+        "max_snap_distance_m": 20,
+    }
+    parsed["route"]["destination_anchor"] = {
+        "coordinates": [36.83, -1.3], "source_id": "terminal-destination",
+        "max_snap_distance_m": 20,
+    }
+    parsed["directions"][1]["instruction_anchors"] = [{
+        "sequence": 1, "source_id": "place-market",
+        "coordinates": [36.815, -1.3], "max_snap_distance_m": 20,
+        "role": "landmark",
+    }]
+
+    result = reconstruct_gazette_route(parsed, network)
+    returning = next(item for item in result["directions"] if item["direction"] == "return")
+    coordinates = returning["geometry"]["coordinates"]
+
+    assert returning["status"] == "connected_road_sequence_candidate_needs_review"
+    assert abs(coordinates[0][0] - 36.83) < 0.00001
+    assert abs(coordinates[-1][0] - 36.8) < 0.00001
+    assert returning["intermediate_place_anchors"][0]["source_id"] == "place-market"
+    assert returning["intermediate_place_anchors"][0]["instruction_sequence"] == 1
