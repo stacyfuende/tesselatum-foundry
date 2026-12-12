@@ -37,6 +37,9 @@ from tessellatum_foundry.planning.gazette_graph import (
     GazetteGraphError,
     reconstruct_gazette_route,
 )
+from tessellatum_foundry.planning.gazette_waypoint_graph import (
+    reconstruct_waypoint_segments,
+)
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
@@ -168,6 +171,7 @@ def create_server(
                 "/v1/network/designs/prepare",
                 "/v1/network/gazette/parse",
                 "/v1/network/gazette/reconstruct",
+                "/v1/network/gazette/waypoints/reconstruct",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -225,6 +229,25 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/network/gazette/waypoints/reconstruct":
+                if not isinstance(request, dict) or set(request) != {"parsed_route", "network"}:
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request must contain parsed_route and network.",
+                        }
+                    })
+                    return
+                try:
+                    result = reconstruct_waypoint_segments(
+                        request["parsed_route"], request["network"]
+                    )
+                    self._json(200, result)
+                except (ValueError, TypeError) as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_gazette_waypoints", "message": str(error)}
+                    })
                 return
             if endpoint == "/v1/network/gazette/reconstruct":
                 if not isinstance(request, dict) or set(request) != {"parsed_route", "network"}:
