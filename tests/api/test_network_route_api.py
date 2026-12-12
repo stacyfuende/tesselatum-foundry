@@ -1319,6 +1319,23 @@ def post_osm_acquisition(base_url, payload, token=TOKEN):
         return error.code, json.loads(error.read())
 
 
+def post_osm_way_acquisition(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/sources/openstreetmap/route-ways",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
 def _osm_overpass_response():
     return json.dumps({
         "version": 0.6,
@@ -1985,3 +2002,32 @@ def test_review_queue_keeps_landmarks_out_of_road_edge_selection_gate():
     assert readiness["ready_for_network_reconstruction"] is False
     assert readiness["ready_for_complete_route"] is False
     assert readiness["unresolved_non_road_instruction_ids"] == ["outbound-0001"]
+
+
+def test_route_scoped_osm_way_acquisition_archives_only_requested_ids(tmp_path):
+    calls = []
+
+    def transport(endpoint, payload, timeout, user_agent):
+        from urllib.parse import parse_qs
+        calls.append(parse_qs(payload.decode())["data"][0])
+        return _osm_overpass_response()
+
+    server, thread, base_url = start_server(tmp_path, osm_transport=transport)
+    try:
+        status, result = post_osm_way_acquisition(base_url, {"osm_way_ids": [100, 200]})
+        invalid_status, invalid = post_osm_way_acquisition(
+            base_url, {"osm_way_ids": [0]}
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 201, result
+    assert "way(id:100,200)" in calls[0]
+    assert "rel(bw.routeways)" in calls[0]
+    assert result["acquisition"]["requested_osm_way_ids"] == [100, 200]
+    assert result["acquisition"]["missing_osm_way_ids"] == [200]
+    assert result["review"]["status"] == "route_scoped_source_acquired_not_network_approved"
+    assert invalid_status == 422
+    assert invalid["error"]["code"] == "invalid_osm_way_ids"
