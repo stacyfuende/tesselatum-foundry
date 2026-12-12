@@ -8,6 +8,7 @@ import urllib.request
 from tessellatum_foundry.api.network_route import create_server
 from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult, WorkerResult
 from tessellatum_foundry.capabilities.vector_buffer import buffer_feature_collection
+from tessellatum_foundry.capabilities.vector_reproject import reproject_feature_collection
 
 TOKEN = "test-service-token-that-is-at-least-32-chars"
 STOPS = {
@@ -101,6 +102,31 @@ class FakeBufferWorker:
         )
 
 
+
+class FakeReprojectWorker:
+    capability_id = "vector.reproject"
+    capability_version = "1.0.0"
+    implementation_id = "vector-reproject-pyproj-shapely"
+    implementation_version = "1.0.0"
+    worker_id = "test-reproject-worker"
+    worker_type = "local_docker"
+
+    def image_digest(self):
+        return "sha256:" + "b" * 64
+
+    def execute(self, *, input_bytes, capability_version, input_crs, target_crs, parameters, runtime_image_digest=None):
+        output = reproject_feature_collection(
+            json.loads(input_bytes), input_crs=input_crs, target_crs=target_crs
+        )
+        return WorkerResult(
+            feature_collection=output.feature_collection,
+            crs=target_crs,
+            duration_ms=1,
+            runtime_image_digest=runtime_image_digest or self.image_digest(),
+            coordinate_operation=output.coordinate_operation,
+        )
+
+
 def start_server(tmp_path):
     server = create_server(
         data_dir=tmp_path / "data",
@@ -110,6 +136,7 @@ def start_server(tmp_path):
         port=0,
         network_route_worker=FakeRouteWorker(),
         vector_buffer_worker=FakeBufferWorker(),
+        vector_reproject_worker=FakeReprojectWorker(),
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -849,3 +876,36 @@ def test_spatial_buffer_execute_requires_authentication(tmp_path):
         thread.join(timeout=2)
     assert status == 401
     assert result["error"]["code"] == "unauthorized"
+
+
+def test_spatial_buffer_execute_reprojects_geographic_input_and_returns_to_source_crs(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "id": "nairobi-site",
+            "geometry": {"type": "Point", "coordinates": [36.8219, -1.2921]},
+            "properties": {"name": "Nairobi"},
+        }],
+    }
+    try:
+        status, result = post_spatial_execute(base_url, {
+            "features": features,
+            "input_crs": "EPSG:4326",
+            "distance": 500,
+            "unit": "metres",
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200, result
+    assert result["status"] == "succeeded"
+    assert result["plan"]["measurement_crs"] == {"authority": "EPSG", "code": 32737}
+    assert result["artifact"]["spatial"]["crs"] == {"authority": "EPSG", "code": 4326}
+    assert result["result"]["features"][0]["geometry"]["type"] in {"Polygon", "MultiPolygon"}
+    assert len(result["runs"]) == 3
+    assert all(run["status"] == "succeeded" for run in result["runs"].values())
+    assert all(report["overall_status"] == "passed" for report in result["validation_reports"].values())
