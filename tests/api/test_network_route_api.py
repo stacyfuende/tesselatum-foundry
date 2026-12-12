@@ -1704,3 +1704,166 @@ def test_gazette_reconstruction_rejects_mismatched_osm_artifact_acquisitions(tmp
     assert bad_status == 422
     assert result["error"]["code"] == "network_artifact_rejected"
     assert "same OSM acquisition" in result["error"]["message"]
+
+
+def post_endpoint(base_url, path, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}{path}",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def _store_review_test_roads(tmp_path):
+    from tessellatum_foundry import LocalFoundry
+
+    foundry = LocalFoundry(tmp_path / "data", network_route_worker=FakeRouteWorker())
+    roads = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "id": "way/101",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {"name": "Main Road"},
+            }
+        ],
+    }
+    artifact = foundry.store_artifact(
+        artifact_id="test.osm.roads",
+        version="1.0.0",
+        content=json.dumps(roads, separators=(",", ":")).encode(),
+        created_by="test",
+        media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+        format_name="GeoJSON FeatureCollection",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326}, "geometry_types": ["LineString"]},
+        rights={"license_id": "ODbL-1.0", "attribution": "© OpenStreetMap contributors"},
+        metadata={"artifact_role": "derived_road_network", "acquisition_id": "test-acquisition-1"},
+    )
+    return {"artifact_id": artifact["artifact_id"], "version": artifact["version"]}
+
+
+def test_gazette_review_creation_persists_separate_direction_queues(tmp_path):
+    from tessellatum_foundry.planning.gazette_route import parse_gazette_route
+
+    roads_ref = _store_review_test_roads(tmp_path)
+    parsed = parse_gazette_route(
+        source={"publication": "Kenya Gazette", "notice_number": "16879", "publication_date": "2024-12-20"},
+        route={"route_id": "GN16879-TEST", "origin": "Origin", "destination": "Destination"},
+        outbound_text="Main Road",
+        return_text="Unmatched Return Road",
+    )
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/create",
+            {"parsed_route": parsed, "roads_artifact": roads_ref},
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 201
+    assert result["status"] == "review_queues_created"
+    assert [item["queue"]["direction"] for item in result["directions"]] == ["outbound", "return"]
+    outbound, returning = result["directions"]
+    assert outbound["queue"]["instructions"][0]["candidates"][0]["source_id"] == "way/101"
+    assert outbound["queue"]["instructions"][0]["selected_source_id"] is None
+    assert returning["queue"]["instructions"][0]["status"] == "unresolved"
+    assert returning["readiness"]["ready_for_network_reconstruction"] is False
+    assert all(item["artifact"]["metadata"]["artifact_role"] == "gazette_route_review_queue" for item in result["directions"])
+
+
+def test_gazette_review_decision_creates_immutable_snapshot_and_readiness(tmp_path):
+    from tessellatum_foundry.planning.gazette_route import parse_gazette_route
+
+    roads_ref = _store_review_test_roads(tmp_path)
+    parsed = parse_gazette_route(
+        source={"publication": "Kenya Gazette", "notice_number": "16879", "publication_date": "2024-12-20"},
+        route={"route_id": "GN16879-TEST", "origin": "Origin", "destination": "Destination"},
+        outbound_text="Main Road",
+    )
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, created = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/create",
+            {"parsed_route": parsed, "roads_artifact": roads_ref},
+        )
+        assert status == 201
+        original = created["directions"][0]["artifact"]
+        status, decided = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/decisions",
+            {
+                "queue_artifact": {"artifact_id": original["artifact_id"], "version": original["version"]},
+                "instruction_id": "outbound-0000",
+                "source_id": "way/101",
+                "decision": "select",
+                "reviewer": "trusted-user-42",
+                "reviewed_at": "2026-12-12T12:00:00Z",
+                "rationale": "Checked the Gazette road instruction against the source map.",
+            },
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 201
+    assert decided["status"] == "decision_recorded"
+    assert decided["artifact"]["artifact_id"] != original["artifact_id"]
+    assert decided["artifact"]["metadata"]["parent_queue_artifact"]["artifact_id"] == original["artifact_id"]
+    assert decided["readiness"]["ready_for_network_reconstruction"] is True
+    assert decided["readiness"]["route_approval_status"] == "not_approved"
+    assert decided["queue"]["instructions"][0]["selected_source_id"] == "way/101"
+
+
+def test_gazette_review_decision_rejects_forged_candidate_reference(tmp_path):
+    from tessellatum_foundry.planning.gazette_route import parse_gazette_route
+
+    roads_ref = _store_review_test_roads(tmp_path)
+    parsed = parse_gazette_route(
+        source={"publication": "Kenya Gazette", "notice_number": "16879", "publication_date": "2024-12-20"},
+        route={"route_id": "GN16879-TEST", "origin": "Origin", "destination": "Destination"},
+        outbound_text="Main Road",
+    )
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        _, created = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/create",
+            {"parsed_route": parsed, "roads_artifact": roads_ref},
+        )
+        original = created["directions"][0]["artifact"]
+        status, result = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/decisions",
+            {
+                "queue_artifact": {"artifact_id": original["artifact_id"], "version": original["version"]},
+                "instruction_id": "outbound-0000",
+                "source_id": "way/999",
+                "decision": "select",
+                "reviewer": "trusted-user-42",
+                "reviewed_at": "2026-12-12T12:00:00Z",
+                "rationale": "This source feature was not in the candidate set.",
+            },
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 422
+    assert result["error"]["code"] == "gazette_review_decision_rejected"
