@@ -1449,7 +1449,39 @@ def create_server(
                     ):
                         raise ValueError("Referenced roads Artifact is not a WGS84 Foundry derived road network.")
                     roads = json.loads(foundry.read_artifact(roads_artifact).decode("utf-8"))
-                    report = validate_gazette_candidate(candidate, roads)
+                    required_place_anchors = None
+                    place_constraints = candidate_metadata.get("place_anchor_constraints")
+                    if place_constraints is not None:
+                        if not isinstance(place_constraints, dict):
+                            raise ValueError("Candidate place-anchor constraints must be an object.")
+                        terminals = place_constraints.get("approved_terminal_anchors")
+                        intermediates = place_constraints.get("approved_intermediate_anchors", [])
+                        direction = candidate_metadata.get("direction")
+                        if (
+                            not isinstance(terminals, dict)
+                            or not all(isinstance(terminals.get(role), dict) for role in ("origin", "destination"))
+                            or not isinstance(intermediates, list)
+                            or direction not in {"outbound", "return"}
+                        ):
+                            raise ValueError("Candidate place-anchor lineage is incomplete or has an invalid direction.")
+                        start_role, end_role = (
+                            ("destination", "origin") if direction == "return"
+                            else ("origin", "destination")
+                        )
+                        required_place_anchors = [
+                            {**terminals[start_role], "position": "route_start"},
+                            *[
+                                {**anchor, "position": "intermediate"}
+                                for anchor in sorted(intermediates, key=lambda item: item.get("sequence", -1))
+                                if isinstance(anchor, dict)
+                            ],
+                            {**terminals[end_role], "position": "route_end"},
+                        ]
+                        if len(required_place_anchors) != len(intermediates) + 2:
+                            raise ValueError("Candidate intermediate place-anchor lineage contains an invalid record.")
+                    report = validate_gazette_candidate(
+                        candidate, roads, required_place_anchors=required_place_anchors
+                    )
                     report_payload = json.dumps(
                         report, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
                     ).encode("utf-8")
@@ -1482,8 +1514,8 @@ def create_server(
                             "checksum": candidate_artifact["checksum"]["value"],
                         },
                         "limitations": [
-                            "This endpoint performs independent geometry and cited-source coverage checks only.",
-                            "A passing result is not a route approval or proof of legal bus access, turn compliance or operational suitability.",
+                            "This endpoint performs independent geometry, cited-source coverage and any persisted approved place-anchor passage/order checks.",
+                            "A passing result is not a route approval or proof of legal bus access, full turn compliance or operational suitability.",
                             "The trusted application must keep this report linked to the current review revision.",
                         ],
                     })
