@@ -183,15 +183,25 @@ def _multi_source_paths(adjacency, previous_states):
 
 
 def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> dict[str, Any]:
+    if not isinstance(direction, dict):
+        raise GazetteGraphError("Each parsed direction must be an object.")
     instructions = direction.get("instructions")
     if not isinstance(instructions, list):
         raise GazetteGraphError("Each parsed direction must contain an instructions list.")
+    if len(instructions) > 100 or any(not isinstance(item, dict) for item in instructions):
+        raise GazetteGraphError("Each direction must contain at most 100 instruction objects.")
     road_instructions = [i for i in instructions if i.get("instruction_type") == "road"]
+    if len(road_instructions) > 50:
+        raise GazetteGraphError("Each direction may contain at most 50 road instructions.")
     unresolved = [
         {"sequence": i.get("sequence"), "source_text": i.get("source_text"),
          "resolution_status": i.get("resolution_status", "unresolved")}
         for i in road_instructions
-        if i.get("resolution_status") not in {"matched", "ambiguous"} or not i.get("matches")
+        if i.get("resolution_status") not in {"matched", "ambiguous"}
+        or not isinstance(i.get("matches"), list)
+        or not i.get("matches")
+        or any(not isinstance(match, dict) or not isinstance(match.get("feature_id"), (str, int))
+               for match in i.get("matches", []))
     ]
     if unresolved:
         return {
@@ -297,7 +307,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
         "geometry": {"type": "LineString", "coordinates": coordinates},
         "distance_m": round(best["cost"], 2),
         "ordered_source_feature_ids": source_ids,
-        "ordered_source_edge_ids": [edge["edge_id"] for edge in path_edges],
+        "ordered_derived_edge_ids": [edge["edge_id"] for edge in path_edges],
         "selected_road_anchors": list(best["anchors"]),
         "unverified_direction_feature_ids": unknown_direction_edges,
         "gaps": [],
@@ -341,7 +351,7 @@ def reconstruct_gazette_route(
                     "direction": result.get("direction"),
                     "status": result["status"],
                     "source_feature_ids": result.get("ordered_source_feature_ids", []),
-                    "source_edge_ids": result.get("ordered_source_edge_ids", []),
+                    "derived_edge_ids": result.get("ordered_derived_edge_ids", []),
                     "distance_m": result.get("distance_m"),
                 },
             })
@@ -355,7 +365,7 @@ def reconstruct_gazette_route(
         },
         "network_diagnostics": {
             "source_feature_count": feature_count,
-            "source_segment_count": edge_count,
+            "noded_source_segment_count": edge_count,
         },
         "geometry_is_operationally_verified": False,
     }
