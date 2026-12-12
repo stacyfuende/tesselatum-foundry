@@ -46,7 +46,7 @@ class OpenStreetMapArtifactArchive:
             ],
         }
         raw = self.artifact_store.put_bytes(
-            artifact_id=f"osm/{acquisition_id}/raw",
+            artifact_id=f"osm.{acquisition_id}.raw",
             version=version,
             content=extract.raw_response,
             created_by=created_by,
@@ -57,7 +57,7 @@ class OpenStreetMapArtifactArchive:
         )
         roads_bytes = self._json_bytes(extract.feature_collection)
         roads = self.artifact_store.put_bytes(
-            artifact_id=f"osm/{acquisition_id}/roads",
+            artifact_id=f"osm.{acquisition_id}.roads",
             version=version,
             content=roads_bytes,
             created_by=created_by,
@@ -73,7 +73,7 @@ class OpenStreetMapArtifactArchive:
             {"type": "FeatureCollection", "features": extract.restriction_relations}
         )
         restrictions = self.artifact_store.put_bytes(
-            artifact_id=f"osm/{acquisition_id}/restrictions",
+            artifact_id=f"osm.{acquisition_id}.restrictions",
             version=version,
             content=restrictions_bytes,
             created_by=created_by,
@@ -93,7 +93,7 @@ class OpenStreetMapArtifactArchive:
         }
         manifest_bytes = self._json_bytes(manifest)
         manifest_artifact = self.artifact_store.put_bytes(
-            artifact_id=f"osm/{acquisition_id}/manifest",
+            artifact_id=f"osm.{acquisition_id}.manifest",
             version=version,
             content=manifest_bytes,
             created_by=created_by,
