@@ -439,3 +439,66 @@ def test_turn_restriction_searches_an_unnamed_compliant_detour():
     assert "detour-3" in direction["ordered_source_feature_ids"]
     assert "road-b" in direction["ordered_source_feature_ids"]
     assert direction.get("turn_restriction_violations", []) == []
+
+
+def _restricted_direct_network(*, exception=None, via=(36.81, -1.3)):
+    rule = {
+        "id": "no-alpha-to-beta",
+        "source_id": "synthetic-authority",
+        "from_feature_id": "road-a",
+        "to_feature_id": "road-b",
+        "via_coordinates": list(via),
+        "restriction": "no_straight_on",
+    }
+    if exception is not None:
+        rule["except"] = exception
+    return {
+        "type": "FeatureCollection",
+        "turn_restrictions": [rule],
+        "features": [
+            {
+                "type": "Feature", "id": "road-a",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {"name": "Alpha Road"},
+            },
+            {
+                "type": "Feature", "id": "road-b",
+                "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [36.82, -1.3]]},
+                "properties": {"name": "Beta Road"},
+            },
+        ],
+    }
+
+
+def test_turn_restriction_blocks_when_no_compliant_detour_exists():
+    network = _restricted_direct_network()
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "blocked_by_turn_restriction"
+    assert direction["geometry"] is None
+    assert direction["turn_restriction_violations"][0]["restriction"] == "no_straight_on"
+
+
+def test_turn_restriction_via_tolerance_prevents_unrelated_junction_match():
+    network = _restricted_direct_network(via=(36.81, -1.301))
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "connected_road_sequence_candidate_needs_review"
+    assert direction["geometry"] is not None
+
+
+def test_bus_exception_exempts_bus_profile_from_turn_restriction():
+    network = _restricted_direct_network(exception=["bus"])
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "connected_road_sequence_candidate_needs_review"
+    assert direction["geometry"] is not None
