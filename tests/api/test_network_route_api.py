@@ -128,7 +128,7 @@ class FakeReprojectWorker:
         )
 
 
-def start_server(tmp_path):
+def start_server(tmp_path, *, osm_transport=None):
     server = create_server(
         data_dir=tmp_path / "data",
         api_token=TOKEN,
@@ -138,6 +138,7 @@ def start_server(tmp_path):
         network_route_worker=FakeRouteWorker(),
         vector_buffer_worker=FakeBufferWorker(),
         vector_reproject_worker=FakeReprojectWorker(),
+        osm_transport=osm_transport,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -1299,3 +1300,120 @@ def test_spatial_artifact_upload_rejects_empty_geometries_and_invalid_crs(tmp_pa
     assert empty_result["error"]["code"] == "spatial_artifact_upload_rejected"
     assert crs_status == 422
     assert crs_result["error"]["code"] == "spatial_artifact_upload_rejected"
+
+
+def post_osm_acquisition(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/sources/openstreetmap/acquisitions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def _osm_overpass_response():
+    return json.dumps({
+        "version": 0.6,
+        "generator": "Overpass API",
+        "osm3s": {"timestamp_osm_base": "2026-12-12T10:00:00Z"},
+        "elements": [
+            {
+                "type": "way", "id": 100, "version": 4,
+                "timestamp": "2026-12-12T09:00:00Z",
+                "tags": {"highway": "primary", "name": "Example Road"},
+                "geometry": [
+                    {"lat": -1.30, "lon": 36.80},
+                    {"lat": -1.31, "lon": 36.81},
+                ],
+            },
+            {
+                "type": "relation", "id": 200,
+                "tags": {"type": "restriction", "restriction": "no_left_turn"},
+                "members": [{"type": "way", "ref": 100, "role": "from"}],
+            },
+        ],
+    }).encode()
+
+
+def test_authenticated_osm_acquisition_archives_raw_derived_and_evidence(tmp_path):
+    calls = []
+
+    def transport(endpoint, payload, timeout, user_agent):
+        calls.append((endpoint, payload, timeout, user_agent))
+        return _osm_overpass_response()
+
+    server, thread, base_url = start_server(tmp_path, osm_transport=transport)
+    try:
+        status, result = post_osm_acquisition(base_url, {
+            "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 201, result
+    assert result["status"] == "acquired"
+    assert len(calls) == 1
+    assert calls[0][0] == "https://overpass-api.de/api/interpreter"
+    assert "TessellatumFoundry" in calls[0][3]
+    assert set(result["artifacts"]) == {"raw", "roads", "restrictions", "manifest"}
+    assert result["evidence"]["source"]["record_id"] == "openstreetmap"
+    assert result["evidence"]["acquisition"]["record_id"] == result["acquisition"]["acquisition_id"]
+    assert result["review"]["status"] == "source_acquired_not_network_approved"
+    assert "features" not in result
+    assert result["acquisition"]["road_feature_count"] == 1
+    assert result["acquisition"]["restriction_relation_count"] == 1
+
+
+def test_osm_acquisition_requires_authentication_and_exact_bbox_shape(tmp_path):
+    server, thread, base_url = start_server(
+        tmp_path, osm_transport=lambda *_: _osm_overpass_response()
+    )
+    try:
+        auth_status, auth_result = post_osm_acquisition(
+            base_url, {"bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}},
+            token="invalid",
+        )
+        shape_status, shape_result = post_osm_acquisition(
+            base_url, {"bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}, "endpoint": "https://attacker.example"},
+        )
+        bbox_status, bbox_result = post_osm_acquisition(
+            base_url, {"bbox": {"west": 36.7, "south": -1.4, "east": 37.3, "north": -1.2}},
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert auth_status == 401
+    assert auth_result["error"]["code"] == "unauthorized"
+    assert shape_status == 400
+    assert shape_result["error"]["code"] == "invalid_request"
+    assert bbox_status == 422
+    assert bbox_result["error"]["code"] == "invalid_acquisition_area"
+
+
+def test_osm_acquisition_provider_failure_is_not_archived(tmp_path):
+    server, thread, base_url = start_server(
+        tmp_path, osm_transport=lambda *_: b'{"remark":"query timeout","elements":[]}'
+    )
+    try:
+        status, result = post_osm_acquisition(base_url, {
+            "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 502
+    assert result["error"]["code"] == "osm_provider_unavailable_or_incomplete"
