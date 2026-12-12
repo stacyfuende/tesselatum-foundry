@@ -266,7 +266,9 @@ def reconstruct_instruction_waypoint_segments(
                          "instruction_sequence": instruction.get("sequence"),
                          "selected_feature_id": edge["source_feature_id"],
                      },)}
-                    for edge in candidates if edge["start"] in distances
+                    for edge in candidates
+                    for state_key in distances
+                    if state_key[0] == edge["start"]
                 ]
             states = next_states
             if not states:
