@@ -196,7 +196,18 @@ def create_server(
                         raise SpatialOperationPlanningError("Referenced artifact has no declared vector CRS metadata.")
                     artifact_crs = spatial["crs"]
                     try:
-                        declared_crs = CRS.from_user_input(artifact_crs)
+                        if (
+                            isinstance(artifact_crs, dict)
+                            and set(artifact_crs) == {"authority", "code"}
+                            and isinstance(artifact_crs["authority"], str)
+                            and isinstance(artifact_crs["code"], (str, int))
+                            and not isinstance(artifact_crs["code"], bool)
+                        ):
+                            declared_crs = CRS.from_authority(
+                                artifact_crs["authority"], str(artifact_crs["code"])
+                            )
+                        else:
+                            declared_crs = CRS.from_user_input(artifact_crs)
                         supplied_crs = (
                             CRS.from_user_input(request["input_crs"])
                             if "input_crs" in request else declared_crs
