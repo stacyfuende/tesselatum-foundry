@@ -1,0 +1,415 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tessellatum-foundry:schema:evidence-record:1.0.0",
+  "title": "Foundry OSINT evidence record",
+  "description": "Source-neutral, immutable OSINT lineage record. It separates publishers, acquisitions, observations, claims, assessments and detected changes.",
+  "type": "object",
+  "required": [
+    "record_type",
+    "record_id",
+    "version",
+    "created_at",
+    "created_by",
+    "payload",
+    "checksum"
+  ],
+  "properties": {
+    "record_type": {
+      "enum": [
+        "source",
+        "acquisition",
+        "observation",
+        "claim",
+        "assessment",
+        "change_event"
+      ]
+    },
+    "record_id": {
+      "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/identifier"
+    },
+    "version": {
+      "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/version"
+    },
+    "created_at": {
+      "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/timestamp"
+    },
+    "created_by": {
+      "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/identifier"
+    },
+    "source_ref": {
+      "$ref": "#/$defs/recordRef"
+    },
+    "acquisition_ref": {
+      "$ref": "#/$defs/recordRef"
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/recordRef"
+      },
+      "uniqueItems": true
+    },
+    "checksum": {
+      "type": "object",
+      "required": [
+        "algorithm",
+        "value"
+      ],
+      "properties": {
+        "algorithm": {
+          "const": "sha256"
+        },
+        "value": {
+          "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/sha256"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "source"
+          }
+        },
+        "required": [
+          "record_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "source_type",
+              "publisher",
+              "uri",
+              "licence"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "publisher": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uri": {
+                "type": "string",
+                "format": "uri"
+              },
+              "licence": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "acquisition"
+          }
+        },
+        "required": [
+          "record_type"
+        ]
+      },
+      "then": {
+        "required": [
+          "source_ref"
+        ],
+        "properties": {
+          "payload": {
+            "required": [
+              "retrieved_at",
+              "artifact_refs",
+              "collector",
+              "parameters"
+            ],
+            "properties": {
+              "retrieved_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source_timestamp": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "artifact_refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "artifact_id",
+                    "version"
+                  ],
+                  "properties": {
+                    "artifact_id": {
+                      "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/identifier"
+                    },
+                    "version": {
+                      "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/version"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "collector": {
+                "type": "string",
+                "minLength": 1
+              },
+              "parameters": {
+                "type": "object"
+              },
+              "coverage_notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "observation"
+          }
+        },
+        "required": [
+          "record_type"
+        ]
+      },
+      "then": {
+        "required": [
+          "source_ref",
+          "acquisition_ref",
+          "observed_at"
+        ],
+        "properties": {
+          "payload": {
+            "required": [
+              "locator",
+              "observed_value",
+              "extraction_method"
+            ],
+            "properties": {
+              "locator": {
+                "type": "string",
+                "minLength": 1
+              },
+              "observed_value": {},
+              "extraction_method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "original_text": {
+                "type": "string"
+              },
+              "spatial_interpretation": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "claim"
+          }
+        },
+        "required": [
+          "record_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "proposition",
+              "supporting_observation_refs",
+              "contradicting_observation_refs"
+            ],
+            "properties": {
+              "proposition": {
+                "type": "string",
+                "minLength": 1
+              },
+              "supporting_observation_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/recordRef"
+                }
+              },
+              "contradicting_observation_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/recordRef"
+                }
+              },
+              "scope": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "assessment"
+          }
+        },
+        "required": [
+          "record_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "outcome",
+              "rationale",
+              "review_status"
+            ],
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string",
+                "minLength": 1
+              },
+              "review_status": {
+                "enum": [
+                  "unreviewed",
+                  "in_review",
+                  "reviewed",
+                  "rejected"
+                ]
+              },
+              "alternatives": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "confidence_qualifier": {
+                "enum": [
+                  "low",
+                  "moderate",
+                  "high",
+                  "not_assessed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "change_event"
+          }
+        },
+        "required": [
+          "record_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "change_type",
+              "before_ref",
+              "after_ref",
+              "comparison_method",
+              "interpretation_status"
+            ],
+            "properties": {
+              "change_type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "before_ref": {
+                "$ref": "#/$defs/recordRef"
+              },
+              "after_ref": {
+                "$ref": "#/$defs/recordRef"
+              },
+              "comparison_method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "interpretation_status": {
+                "enum": [
+                  "observed_database_change",
+                  "observed_source_change",
+                  "inferred_real_world_change",
+                  "suspected_change",
+                  "unresolved"
+                ]
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "recordRef": {
+      "type": "object",
+      "required": [
+        "record_id",
+        "version"
+      ],
+      "properties": {
+        "record_id": {
+          "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/identifier"
+        },
+        "version": {
+          "$ref": "urn:tessellatum-foundry:schema:common:1.0.0#/$defs/version"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
