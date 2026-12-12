@@ -75,3 +75,23 @@ These are still bounded first integrations, not a universal spatial-operation ex
 `POST /v1/spatial/operations/execute` now accepts either inline `features` plus `input_crs`, or `input_artifact` with exactly `artifact_id` and `version`. The two input modes are mutually exclusive. Artifact mode requires the stored Artifact to be a Foundry spatial FeatureCollection with vector CRS metadata; it reads the exact immutable version and binds that Artifact directly into the Recipe. If a caller also supplies `input_crs`, it must agree with the Artifact's CRS. The response includes the input Artifact reference for lineage.
 
 This enables a client to chain operations without repeatedly uploading or serializing large FeatureCollections. It does not yet provide a general upload/ingestion endpoint, per-user Artifact authorization or a multi-tenant security boundary: the current API remains a single trusted service-token boundary. Artifact references are not secrets or access grants; production callers must still enforce project/user authorization before allowing a reference to be used.
+
+## Implemented read-only spatial Artifact inspection
+
+The authenticated service exposes `GET /v1/spatial/artifacts/{artifact_id}/{version}/inspect`. It resolves one exact immutable Artifact version and currently accepts only Foundry spatial FeatureCollection media. The endpoint verifies the stored content checksum before parsing and returns a compact inspection summary:
+
+- Artifact identity, version, media type, byte size, checksum and creation timestamp.
+- Declared CRS, feature count, geometry types and coordinate bounds.
+- Counts for null, empty, valid and invalid geometries.
+- The union of property field names.
+
+The endpoint deliberately does not return the FeatureCollection geometry payload and never modifies the Artifact. It does not infer a missing CRS, assess positional accuracy, certify data completeness or determine legal/operational suitability. A checksum failure stops inspection and returns an integrity error rather than exposing potentially corrupted content. Unknown versions return 404; unsupported Artifact media types return 415; malformed spatial content and integrity failures return 422.
+
+Example:
+
+```http
+GET /v1/spatial/artifacts/{artifact_id}/{version}/inspect
+Authorization: Bearer <service-token>
+```
+
+This is an authenticated service API for a trusted backend, not a direct browser or live ChatGPT connector. The service still uses a single service identity; production integration must add host-side user/project authorization, TLS, ingress rate limits and an appropriate storage boundary. Large Artifact ingestion remains separate work.
