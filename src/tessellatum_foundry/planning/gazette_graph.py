@@ -378,16 +378,31 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
         # A road match can resolve to a valid line feature that did not create
         # any traversable directed edge (e.g. malformed/degenerate topology).
         unique = {edge["edge_id"]: edge for edge in candidates}
-        candidates = list(unique.values())
+        all_candidates = list(unique.values())
+        restricted_candidates = [
+            edge for edge in all_candidates
+            if edge.get("bus_access_status") == "restricted"
+        ]
+        candidates = [
+            edge for edge in all_candidates
+            if edge.get("bus_access_status") != "restricted"
+        ]
         if not candidates:
             return {
                 "direction": direction.get("direction"),
-                "status": "matched_roads_have_no_traversable_edges",
+                "status": (
+                    "matched_roads_restricted_for_bus_access"
+                    if restricted_candidates
+                    else "matched_roads_have_no_traversable_edges"
+                ),
                 "geometry": None,
                 "gaps": [{"after_instruction_sequence": road_instructions[layer_index - 1].get("sequence") if layer_index else None,
                           "instruction_sequence": instruction.get("sequence"),
                           "source_text": instruction.get("source_text"),
-                          "candidate_feature_ids": feature_ids}],
+                          "candidate_feature_ids": feature_ids,
+                          "bus_access_restricted_feature_ids": list(dict.fromkeys(
+                              edge["source_feature_id"] for edge in restricted_candidates
+                          ))}],
                 "unresolved_instructions": [],
             }
 
