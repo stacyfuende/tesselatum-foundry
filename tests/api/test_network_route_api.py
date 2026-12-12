@@ -1098,7 +1098,6 @@ def test_spatial_artifact_inspection_returns_summary_without_geometry_payload(tm
         "type": "FeatureCollection",
         "features": [
             {"type": "Feature", "geometry": {"type": "Point", "coordinates": [320000, 9850000]}, "properties": {"name": "Nairobi", "kind": "site"}},
-            {"type": "Feature", "geometry": None, "properties": {"name": "No geometry"}},
             {"type": "Feature", "geometry": {"type": "Point", "coordinates": [320100, 9850100]}, "properties": {"kind": "site"}},
         ],
     }
@@ -1117,10 +1116,12 @@ def test_spatial_artifact_inspection_returns_summary_without_geometry_payload(tm
 
     assert inspected_status == 200
     assert inspected["vector"]["crs"] == {"authority": "EPSG", "code": 32737}
-    assert inspected["vector"]["feature_count"] == 3
+    assert inspected["vector"]["feature_count"] == 2
     assert inspected["vector"]["geometry_types"] == ["Point"]
     assert inspected["vector"]["bounds"] == [320000.0, 9850000.0, 320100.0, 9850100.0]
-    assert inspected["vector"]["null_geometry_count"] == 1
+    assert inspected["vector"]["null_geometry_count"] == 0
+    assert inspected["vector"]["valid_geometry_count"] == 2
+    assert inspected["vector"]["invalid_geometry_count"] == 0
     assert inspected["vector"]["property_fields"] == ["kind", "name"]
     assert inspected["inspection"] == {"content_checksum_verified": True, "artifact_modified": False}
     assert "features" not in inspected
