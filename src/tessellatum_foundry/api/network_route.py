@@ -21,6 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from tessellatum_foundry import LocalFoundry
+from tessellatum_foundry.storage.artifacts import ArtifactIntegrityError
 from tessellatum_foundry.execution.recipes import RecipeExecutionPreconditionError
 from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
 from tessellatum_foundry.planning.network_design import (
@@ -445,6 +446,8 @@ def create_server(
                     })
                 except FileNotFoundError:
                     self._json(404, {"error": {"code": "artifact_not_found", "message": "The requested Artifact version does not exist."}})
+                except ArtifactIntegrityError:
+                    self._json(422, {"error": {"code": "artifact_integrity_check_failed", "message": "Stored Artifact bytes failed integrity verification; inspection was stopped."}})
                 except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                     self._json(422, {"error": {"code": "artifact_inspection_failed", "message": "Artifact content could not be inspected as a valid spatial FeatureCollection."}})
                 return
@@ -500,6 +503,7 @@ def create_server(
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
                         "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
                         "spatial_operation_execute": {"method": "POST", "path": "/v1/spatial/operations/execute", "authentication": "Bearer token required"},
+                        "spatial_artifact_inspect": {"method": "GET", "path": "/v1/spatial/artifacts/{artifact_id}/{version}/inspect", "authentication": "Bearer token required"},
                     },
                     "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
                 })
