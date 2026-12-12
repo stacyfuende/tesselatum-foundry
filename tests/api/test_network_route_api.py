@@ -4118,6 +4118,7 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
     parsed = parse_gazette_route(
         source={"publication": "Kenya Gazette", "notice_number": "16879", "publication_date": "2024-12-20"},
         route={"route_id": "GN16879-TEST", "origin": "Origin", "destination": "Destination"},
+    server, thread, base_url = start_server(tmp_path)
     try:
         status, created = post_endpoint(
             base_url,
@@ -8252,6 +8253,7 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
     parsed = parse_gazette_route(
         source={"publication": "Kenya Gazette", "notice_number": "16879", "publication_date": "2024-12-20"},
         route={"route_id": "GN16879-TEST", "origin": "Origin", "destination": "Destination"},
+    server, thread, base_url = start_server(tmp_path)
     try:
         status, created = post_endpoint(
             base_url,
