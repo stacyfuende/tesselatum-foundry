@@ -185,6 +185,7 @@ def test_place_anchor_requires_a_separate_explicit_approval():
     candidate = approved["entries"][0]["candidates"][0]
     assert candidate["anchor_approved"] is True
     assert candidate["max_snap_distance_m"] == 35.0
+    assert approved["geometry_constraint_status"] == "requires_explicit_anchor_approval"
     rejected = record_place_candidate_decision(
         approved, entry_id="terminal-origin", source_id="place-kikuyu",
         decision="reject", reviewer="analyst-1",
