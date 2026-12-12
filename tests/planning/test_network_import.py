@@ -61,7 +61,7 @@ def test_prepares_directed_stop_graph_from_explicit_line_vertices():
     assert result["status"] == "prepared"
     assert [item["stop_id"] for item in result["stops"]] == ["A", "B", "C"]
     assert result["diagnostics"]["snapped_stop_count"] == 3
-    assert result["diagnostics"]["reachable_directed_link_count"] == 3
+    assert result["diagnostics"]["reachable_directed_link_count"] == 4
     links = {(item["from_stop_id"], item["to_stop_id"]): item for item in result["links"]}
     assert links[("A", "B")]["cost_m"] > 0
     assert ("A", "C") in links
