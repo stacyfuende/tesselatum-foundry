@@ -103,20 +103,23 @@ class OpenStreetMapArtifactArchive:
             metadata={**common_metadata, "artifact_role": "acquisition_manifest"},
         )
         created_at = acquisition["retrieved_at"]
-        source_record = self.evidence_store.put_record({
-            "record_type": "source",
-            "record_id": "openstreetmap",
-            "version": version,
-            "created_at": created_at,
-            "created_by": created_by,
-            "payload": {
-                "source_type": "geospatial_database",
-                "publisher": "OpenStreetMap contributors",
-                "uri": "https://www.openstreetmap.org/",
-                "licence": "ODbL-1.0",
-                "description": "Collaboratively maintained global geographic database.",
-            },
-        })
+        try:
+            source_record = self.evidence_store.get_record("source", "openstreetmap", version)
+        except FileNotFoundError:
+            source_record = self.evidence_store.put_record({
+                "record_type": "source",
+                "record_id": "openstreetmap",
+                "version": version,
+                "created_at": created_at,
+                "created_by": created_by,
+                "payload": {
+                    "source_type": "geospatial_database",
+                    "publisher": "OpenStreetMap contributors",
+                    "uri": "https://www.openstreetmap.org/",
+                    "licence": "ODbL-1.0",
+                    "description": "Collaboratively maintained global geographic database.",
+                },
+            })
         artifact_records = [raw, roads, restrictions, manifest_artifact]
         acquisition_record = self.evidence_store.put_record({
             "record_type": "acquisition",
