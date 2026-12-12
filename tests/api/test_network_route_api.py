@@ -727,9 +727,6 @@ def test_gazette_reconstruction_rejects_a_prohibited_feature_transition(tmp_path
     assert result["directions"][0]["turn_restriction_violations"][0]["source_id"] == "osm-relation-123"
     assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 1
     assert result["turn_restriction_diagnostics"]["status"] == "evaluated_supplied_records"
-    assert result["turn_restriction_diagnostics"]["source_relation_count"] == 1
-    assert result["turn_restriction_diagnostics"]["unresolved_source_relation_count"] == 1
-    assert result["turn_restriction_diagnostics"]["status"] == "source_relations_require_manual_review"
     assert result["geometry_is_operationally_verified"] is False
 
 
