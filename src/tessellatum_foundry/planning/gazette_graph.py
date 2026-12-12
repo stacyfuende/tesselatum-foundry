@@ -102,7 +102,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             vertex_count += len(coords)
             if vertex_count > 5000:
                 raise GazetteGraphError("Network exceeds 5000 explicit vertices.")
-            source_lines.append((feature_id, line, direction, direction_known))
+            source_lines.append((feature_id, line, direction, direction_known, is_named_feature))
             all_coords.extend(coords)
 
     if not source_lines:
@@ -114,7 +114,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
     local = CRS.from_proj4(f"+proj=aeqd +lat_0={lat0} +lon_0={lon0} +datum=WGS84 +units=m +no_defs")
     forward = Transformer.from_crs("EPSG:4326", local, always_xy=True).transform
     inverse = Transformer.from_crs(local, "EPSG:4326", always_xy=True).transform
-    projected = [(fid, transform(forward, line), direction, known) for fid, line, direction, known in source_lines]
+    projected = [(fid, transform(forward, line), direction, known, named) for fid, line, direction, known, named in source_lines]
     noded = unary_union([item[1] for item in projected])
     geometries = list(noded.geoms) if hasattr(noded, "geoms") else [noded]
     noded_vertices = {
@@ -140,7 +140,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
         point = Point(*forward(lon, lat))
         snap_distance, _, snapped = min(
             ((line.distance(point), line, line.interpolate(line.project(point)))
-             for _, line, _, _ in projected),
+             for _, line, _, _, _ in projected),
             key=lambda item: item[0],
         )
         anchor_diagnostics[anchor_id] = {
@@ -156,7 +156,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
     adjacency = defaultdict(list)
     by_feature = defaultdict(list)
     edge_count = 0
-    for feature_id, line, direction, direction_known in projected:
+    for feature_id, line, direction, direction_known, is_named_feature in projected:
         cut_measures = [0.0, float(line.length)]
         for x, y in noded_vertices:
             point = Point(x, y)
@@ -177,16 +177,17 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             coords = list(piece.coords)
             coords.sort(key=lambda xy: line.project(Point(xy)))
             for segment_index, (a, b) in enumerate(zip(coords, coords[1:])):
-                raw_start, raw_end = tuple(map(float, a)), tuple(map(float, b))                start, end = _node_key(*raw_start), _node_key(*raw_end)
+                raw_start, raw_end = tuple(map(float, a)), tuple(map(float, b))
+                start, end = _node_key(*raw_start), _node_key(*raw_end)
                 if start == end:
                     continue
-                lonlat = [inverse(*raw_start), inverse(*raw_end)]                length = abs(_GEOD.inv(*lonlat[0], *lonlat[1])[2])
+                lonlat = [inverse(*raw_start), inverse(*raw_end)]
+                length = abs(_GEOD.inv(*lonlat[0], *lonlat[1])[2])
                 base_id = f"{feature_id}:{piece_index}:{segment_index}"
                 forward_edge = {
                     "edge_id": base_id, "source_feature_id": feature_id,
                     "start": start, "end": end, "coordinates": lonlat,
                     "length_m": length, "direction_verified": direction_known,
-                    "is_named_feature": is_named_feature,
                 }
                 reverse_edge = {
                     **forward_edge, "edge_id": base_id + ":reverse",
@@ -204,9 +205,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
     return adjacency, by_feature, len(source_lines), edge_count, anchor_nodes, anchor_diagnostics
 
 
-def _shortest_paths(
-    adjacency, start_node, allowed_feature_ids=None, allow_unnamed_connectors=False
-):
+def _shortest_paths(adjacency, start_node, allowed_feature_ids=None, allow_unnamed_connectors=False):
     """Return shortest directed paths restricted to a named stage and unnamed links."""
     distances = {start_node: 0.0}
     paths = {start_node: ()}
@@ -230,9 +229,7 @@ def _shortest_paths(
     return distances, paths
 
 
-def _multi_source_paths(
-    adjacency, previous_states, allowed_feature_ids=None, allow_unnamed_connectors=False
-):
+def _multi_source_paths(adjacency, previous_states, allowed_feature_ids=None, allow_unnamed_connectors=False):
     """Find paths restricted to the next named stage and explicit unnamed links."""
     distances = {}
     paths = {}
@@ -329,9 +326,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
         if layer_index == 0:
             origin_node = (terminal_nodes or {}).get("origin")
             if origin_node is not None:
-                origin_distances, origin_paths = _shortest_paths(
-                    adjacency, origin_node, set(feature_ids), allow_unnamed_connectors=True
-                )
+                origin_distances, origin_paths = _shortest_paths(adjacency, origin_node, set(feature_ids), allow_unnamed_connectors=True)
                 states = [{
                     "edge": edge,
                     "cost": origin_distances[edge["start"]] + edge["length_m"],
@@ -361,7 +356,8 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                     }
             else:
                 states = [{
-                    "edge": edge, "cost": edge["length_m"], "path": (edge,),                    "anchors": ({
+                    "edge": edge, "cost": edge["length_m"], "path": (edge,),
+                    "anchors": ({
                         "instruction_sequence": instruction.get("sequence"),
                         "source_text": instruction.get("source_text"),
                         "candidate_feature_ids": feature_ids,
@@ -372,12 +368,11 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                     },),
                 } for edge in candidates]
         else:
-            distances, paths, anchor_paths = _multi_source_paths(
-                adjacency, states, set(feature_ids), allow_unnamed_connectors=True
-            )
+            distances, paths, anchor_paths = _multi_source_paths(adjacency, states, set(feature_ids), allow_unnamed_connectors=True)
             next_states = []
             for edge in candidates:
-                if edge["start"] in distances:                    next_states.append({
+                if edge["start"] in distances:
+                    next_states.append({
                         "edge": edge,
                         "cost": distances[edge["start"]] + edge["length_m"],
                         "path": paths[edge["start"]] + (edge,),
@@ -409,9 +404,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
     path_edges = best["path"]
     destination_node = (terminal_nodes or {}).get("destination")
     if destination_node is not None:
-        final_feature_ids = {
-            str(match["feature_id"]) for match in road_instructions[-1]["matches"]
-        }
+        final_feature_ids = {str(match["feature_id"]) for match in road_instructions[-1]["matches"]}
         terminal_distances, terminal_paths, terminal_anchor_paths = _multi_source_paths(
             adjacency, states, final_feature_ids, allow_unnamed_connectors=True
         )
@@ -561,3 +554,11 @@ def reconstruct_gazette_route(
         "directions": results,
         "candidate_geometry": {
             "type": "FeatureCollection",
+            "features": features,
+        },
+        "network_diagnostics": {
+            "source_feature_count": feature_count,
+            "noded_source_segment_count": edge_count,
+        },
+        "geometry_is_operationally_verified": False,
+    }
