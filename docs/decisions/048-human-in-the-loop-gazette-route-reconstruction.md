@@ -53,7 +53,7 @@ A generated package contains route metadata, separate outbound/return route geom
 
 This architecture makes the human valuable at the points where judgement is required while automating repetitive technical GIS work. It also creates a reusable product pattern for other route specifications and infrastructure documents.
 
-The routable graph, source-aware road matcher, immutable road/place review snapshots, route-scoped OSM acquisition, constrained candidate reconstruction and independent source-coverage checks are implemented on the feature branch. Asynchronous job orchestration, independent validation of approved anchor passage/order, complete technical report generation, production multi-tenant authorization, RouteTool integration and final human approval remain outstanding. OSM alone cannot establish legal bus access or official route status. The pilot must distinguish generated technical geometry from legally authoritative publication.
+The routable graph, source-aware road matcher, immutable road/place review snapshots, route-scoped OSM acquisition, constrained candidate reconstruction and independent source-coverage checks are implemented on the feature branch. Asynchronous job orchestration, complete technical report generation, independent one-way/turn/access validation, production multi-tenant authorization, RouteTool integration and final human approval remain outstanding. OSM alone cannot establish legal bus access or official route status. The pilot must distinguish generated technical geometry from legally authoritative publication.
 
 ## References
 
