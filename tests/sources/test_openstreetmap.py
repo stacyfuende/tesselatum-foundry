@@ -166,4 +166,9 @@ def test_route_scoped_acquisition_records_requested_missing_and_returned_ids():
     assert result.acquisition["missing_osm_way_ids"] == [999]
     assert result.acquisition["area_of_interest_wgs84"] is None
     assert result.feature_collection["features"][0]["id"] == "way/100"
+    assert result.feature_collection["features"][0]["properties"]["route_way_requested"] is True
+    assert result.feature_collection["features"][0]["properties"]["restriction_member_support"] is False
+    assert result.feature_collection["features"][1]["id"] == "way/101"
+    assert result.feature_collection["features"][1]["properties"]["route_way_requested"] is False
+    assert result.feature_collection["features"][1]["properties"]["restriction_member_support"] is True
     assert result.restriction_relations[0]["id"] == 200
