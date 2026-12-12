@@ -101,3 +101,68 @@ def test_reverse_oneway_value_is_respected():
     assert direction["status"] == "connected_road_sequence_candidate_needs_review"
     assert direction["selected_road_anchors"][0]["selected_feature_id"] == "road-b"
     assert direction["selected_road_anchors"][1]["selected_feature_id"] == "road-a"
+
+
+
+def test_explicit_terminal_anchors_constrain_candidate_start_and_end():
+    network = _network()
+    parsed = _parsed("Alpha Road, Beta Road", network)
+    parsed["route"]["origin_anchor"] = {
+        "coordinates": [36.805, -1.3],
+        "source_id": "terminal-origin",
+        "max_snap_distance_m": 30,
+    }
+    parsed["route"]["destination_anchor"] = {
+        "coordinates": [36.825, -1.3],
+        "source_id": "terminal-destination",
+        "max_snap_distance_m": 30,
+    }
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+    coordinates = direction["geometry"]["coordinates"]
+
+    assert direction["status"] == "connected_road_sequence_candidate_needs_review"
+    assert abs(coordinates[0][0] - 36.805) < 0.00001
+    assert abs(coordinates[-1][0] - 36.825) < 0.00001
+    assert direction["terminal_anchors"]["used"] is True
+    assert direction["terminal_anchors"]["origin"]["source_id"] == "terminal-origin"
+    assert direction["terminal_anchors"]["destination"]["source_id"] == "terminal-destination"
+
+
+def test_terminal_anchor_outside_snap_tolerance_returns_no_geometry():
+    network = _network()
+    parsed = _parsed("Alpha Road, Beta Road", network)
+    parsed["route"]["origin_anchor"] = {
+        "coordinates": [36.805, -1.29],
+        "source_id": "distant-origin",
+        "max_snap_distance_m": 20,
+    }
+    parsed["route"]["destination_anchor"] = {
+        "coordinates": [36.825, -1.3],
+        "source_id": "terminal-destination",
+        "max_snap_distance_m": 20,
+    }
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "terminal_anchor_outside_snap_tolerance"
+    assert direction["geometry"] is None
+    assert direction["gaps"][0]["terminal"] == "origin"
+
+
+def test_terminal_anchors_must_be_supplied_as_a_pair():
+    network = _network()
+    parsed = _parsed("Alpha Road, Beta Road", network)
+    parsed["route"]["origin_anchor"] = {
+        "coordinates": [36.805, -1.3],
+        "source_id": "terminal-origin",
+    }
+
+    try:
+        reconstruct_gazette_route(parsed, network)
+    except ValueError as error:
+        assert "both route.origin_anchor and route.destination_anchor" in str(error)
+    else:
+        raise AssertionError("A single terminal anchor must not silently fall back to arbitrary road anchors.")
