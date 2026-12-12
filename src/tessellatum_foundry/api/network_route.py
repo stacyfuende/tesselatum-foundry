@@ -295,19 +295,20 @@ def create_server(
                         return
                     reports = {}
                     outputs = {}
+                    execution_succeeded = all(run["status"] == "succeeded" for run in runs)
                     result = None
-                    for run in runs:
+                    for run_index, run in enumerate(runs):
                         for report_id in run.get("validation_report_ids", []):
                             reports[report_id] = foundry.get_validation_report(report_id)
                         for output in run.get("outputs", []):
                             artifact_ref = output["artifact"]
                             artifact = foundry.get_artifact(artifact_ref["artifact_id"], artifact_ref["version"])
                             outputs[f"{run['run_id']}:{output['output_port']}"] = artifact
-                            if run is runs[-1] and artifact.get("media_type") == _ROUTE_MEDIA:
+                            if execution_succeeded and run_index == len(runs) - 1 and artifact.get("media_type") == _ROUTE_MEDIA:
                                 result = json.loads(foundry.read_artifact(artifact).decode("utf-8"))
                     self._json(200, {
                         "execution_id": execution_id,
-                        "status": "failed" if any(run["status"] != "succeeded" for run in runs) else "succeeded",
+                        "status": "succeeded" if execution_succeeded else "failed",
                         "recipe": runs[0].get("recipe"),
                         "runs": runs,
                         "validation_reports": reports,
