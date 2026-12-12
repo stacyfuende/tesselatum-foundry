@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tests.api.test_network_route_api import TOKEN, post_gazette, start_server
+from tests.api.test_network_route_api import post_gazette, start_server
 
 
 FIXTURE = (
