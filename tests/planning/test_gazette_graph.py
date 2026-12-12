@@ -280,3 +280,37 @@ def test_unnamed_explicit_network_connector_is_reported_separately():
 
     assert direction["connector_source_feature_ids"] == ["connector"]
     assert direction["ordered_source_feature_ids"] == ["road-a", "connector", "road-b"]
+
+
+
+def test_grade_separated_bridge_crossing_does_not_create_a_connection():
+    network = _network()
+    network["features"][1]["properties"] = {"bridge": "yes"}
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "disconnected_road_sequence"
+    assert direction["geometry"] is None
+
+
+def test_different_explicit_layer_values_do_not_connect_at_a_crossing():
+    network = _network()
+    network["features"][1]["properties"] = {"layer": "1"}
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "disconnected_road_sequence"
+    assert direction["geometry"] is None
+
+
+def test_same_grade_intersection_remains_connected():
+    network = _network()
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+
+    assert result["directions"][0]["status"] == "connected_road_sequence_candidate_needs_review"
