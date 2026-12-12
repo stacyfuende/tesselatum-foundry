@@ -1238,17 +1238,43 @@ def create_server(
                                 "max_snap_distance_m": tolerance,
                                 "review": review,
                             }
-                        intermediate_anchors = [
-                            item["entry_id"] for item in place_queue.get("entries", [])
-                            if item.get("role") not in {"origin", "destination"}
-                            and str(item.get("entry_id", "")).startswith(f'{queue["direction"]}-')
-                            and any(candidate.get("anchor_approved") is True for candidate in item.get("candidates", []))
-                        ]
-                        if intermediate_anchors:
-                            raise ValueError(
-                                "Intermediate place anchors are not yet supported by this route-sequence reconstruction method; "
-                                "remove those approvals or use terminal-only anchors. Entries: " + ", ".join(intermediate_anchors)
-                            )
+                        approved_intermediate_anchors = []
+                        for item in place_queue.get("entries", []):
+                            if (
+                                item.get("role") in {"origin", "destination"}
+                                or not str(item.get("entry_id", "")).startswith(f'{queue["direction"]}-')
+                            ):
+                                continue
+                            approved_candidates = [
+                                candidate for candidate in item.get("candidates", [])
+                                if candidate.get("anchor_approved") is True
+                            ]
+                            if not approved_candidates:
+                                continue
+                            selected_id = item.get("selected_source_id")
+                            if len(approved_candidates) != 1 or approved_candidates[0].get("source_id") != selected_id:
+                                raise ValueError(f"Intermediate anchor {item.get('entry_id')} is approved but is not the uniquely selected identity.")
+                            candidate = approved_candidates[0]
+                            sequence = item.get("sequence")
+                            coordinates = candidate.get("coordinates")
+                            tolerance = candidate.get("max_snap_distance_m")
+                            if (
+                                isinstance(sequence, bool) or not isinstance(sequence, int)
+                                or not isinstance(coordinates, list) or len(coordinates) != 2
+                                or any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in coordinates)
+                                or not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool) or not 0 < tolerance <= 1000
+                            ):
+                                raise ValueError(f"Approved intermediate anchor {item.get('entry_id')} has invalid sequence, coordinates or snap tolerance.")
+                            approved_intermediate_anchors.append({
+                                "entry_id": item["entry_id"],
+                                "sequence": sequence,
+                                "role": item.get("role"),
+                                "gazette_text": item.get("gazette_text"),
+                                "source_id": candidate["source_id"],
+                                "coordinates": coordinates,
+                                "max_snap_distance_m": tolerance,
+                                "review": candidate.get("review") or {},
+                            })
                         place_anchor_lineage = {
                             "artifact_id": place_artifact["artifact_id"],
                             "version": place_artifact["version"],
@@ -1263,9 +1289,15 @@ def create_server(
                                 }
                                 for role, item in approved_terminal_anchors.items()
                             },
-                            "constraint_scope": "origin_and_destination_only",
+                            "approved_intermediate_anchors": approved_intermediate_anchors,
+                            "constraint_scope": (
+                                "origin_destination_and_ordered_intermediate_instructions"
+                                if approved_intermediate_anchors else "origin_and_destination_only"
+                            ),
                         }
                     direction = json.loads(json.dumps(route_spec["direction"]))
+                    if approved_intermediate_anchors:
+                        direction["instruction_anchors"] = approved_intermediate_anchors
                     selected_by_id = {
                         item["instruction_id"]: item["selected_source_id"]
                         for item in queue["instructions"]
