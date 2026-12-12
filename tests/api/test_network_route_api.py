@@ -1867,3 +1867,114 @@ def test_gazette_review_decision_rejects_forged_candidate_reference(tmp_path):
 
     assert status == 422
     assert result["error"]["code"] == "gazette_review_decision_rejected"
+
+
+def _store_review_test_restrictions(tmp_path):
+    from tessellatum_foundry import LocalFoundry
+
+    foundry = LocalFoundry(tmp_path / "data", network_route_worker=FakeRouteWorker())
+    document = {"type": "FeatureCollection", "features": []}
+    artifact = foundry.store_artifact(
+        artifact_id="test.osm.restrictions",
+        version="1.0.0",
+        content=json.dumps(document, separators=(",", ":")).encode(),
+        created_by="test",
+        media_type="application/json",
+        format_name="OSM turn restriction relations",
+        rights={"license_id": "ODbL-1.0", "attribution": "© OpenStreetMap contributors"},
+        metadata={
+            "artifact_role": "turn_restriction_relations",
+            "acquisition_id": "test-acquisition-1",
+        },
+    )
+    return {"artifact_id": artifact["artifact_id"], "version": artifact["version"]}
+
+
+def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_candidate(tmp_path):
+    from tessellatum_foundry.planning.gazette_route import parse_gazette_route
+
+    roads_ref = _store_review_test_roads(tmp_path)
+    restrictions_ref = _store_review_test_restrictions(tmp_path)
+    parsed = parse_gazette_route(
+        source={"publication": "Kenya Gazette", "notice_number": "16879", "publication_date": "2024-12-20"},
+        route={"route_id": "GN16879-TEST", "origin": "Origin", "destination": "Destination"},
+        outbound_text="Main Road",
+    )
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, created = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/create",
+            {"parsed_route": parsed, "roads_artifact": roads_ref},
+        )
+        assert status == 201
+        queue_artifact = created["directions"][0]["artifact"]
+        request = {
+            "queue_artifact": {"artifact_id": queue_artifact["artifact_id"], "version": queue_artifact["version"]},
+            "network_artifacts": {"roads": roads_ref, "restrictions": restrictions_ref},
+        }
+        status, blocked = post_endpoint(base_url, "/v1/network/gazette/reviews/reconstruct", request)
+        assert status == 409
+        assert blocked["error"]["code"] == "review_incomplete"
+
+        status, decided = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/decisions",
+            {
+                "queue_artifact": request["queue_artifact"],
+                "instruction_id": "outbound-0000",
+                "source_id": "way/101",
+                "decision": "select",
+                "reviewer": "trusted-user-42",
+                "reviewed_at": "2026-12-12T12:00:00Z",
+                "rationale": "Exact Gazette road instruction checked against source mapping.",
+            },
+        )
+        assert status == 201
+        request["queue_artifact"] = {
+            "artifact_id": decided["artifact"]["artifact_id"],
+            "version": decided["artifact"]["version"],
+        }
+        status, result = post_endpoint(base_url, "/v1/network/gazette/reviews/reconstruct", request)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "candidate_needs_review"
+    assert result["directions"][0]["status"] == "candidate_needs_review"
+    assert result["candidate_geometry"]["type"] == "FeatureCollection"
+    assert result["candidate_geometry_artifact"]["metadata"]["artifact_role"] == "gazette_route_candidate_geometry"
+    assert result["candidate_geometry_artifact"]["metadata"]["route_approval_status"] == "not_approved"
+    assert result["review_queue_lineage"]["artifact_id"] == decided["artifact"]["artifact_id"]
+    assert result["network_source_lineage"]["roads"]["checksum"]
+    assert result["network_source_lineage"]["restrictions"]["checksum"]
+
+
+def test_review_queue_keeps_landmarks_out_of_road_edge_selection_gate():
+    from tessellatum_foundry.planning.gazette_route import parse_gazette_route, resolve_road_names
+    from tessellatum_foundry.planning.route_review import build_direction_review_queues, route_review_readiness
+
+    parsed = parse_gazette_route(
+        source={"publication": "Kenya Gazette", "notice_number": "16879", "publication_date": "2024-12-20"},
+        route={"route_id": "GN16879-TEST", "origin": "Origin", "destination": "Destination"},
+        outbound_text="Main Road, GPO",
+    )
+    network = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "id": "way/101",
+            "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+            "properties": {"name": "Main Road"},
+        }],
+    }
+    resolved = resolve_road_names(parsed, network)
+    queue = build_direction_review_queues(resolved)[0]
+    assert len(queue["instructions"]) == 1
+    assert len(queue["non_road_instructions"]) == 1
+    readiness = route_review_readiness(queue)
+    assert readiness["ready_for_network_reconstruction"] is False
+    assert readiness["ready_for_complete_route"] is False
+    assert readiness["unresolved_non_road_instruction_ids"] == ["outbound-0001"]
