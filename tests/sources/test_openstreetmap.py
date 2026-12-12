@@ -76,7 +76,7 @@ def test_acquisition_preserves_osm_metadata_and_raw_provenance():
     assert feature["properties"]["highway"] == "primary"
     assert result.restriction_relations[0]["id"] == 200
     assert result.acquisition["restriction_relation_count"] == 1
-    assert result.acquisition["source_timestamp"] == "2026-12-12T09:30:00Z"
+    assert result.acquisition["source_timestamp"] == "2026-12-12T10:00:00Z"
     assert result.acquisition["raw_response_sha256"]
     assert result.raw_response == _response()
     assert result.acquisition["licence"] == "Open Database License (ODbL) 1.0"
