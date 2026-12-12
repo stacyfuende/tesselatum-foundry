@@ -12,7 +12,7 @@ from typing import Any
 
 from pyproj import CRS, Geod, Transformer
 from shapely.geometry import LineString, MultiPoint, Point
-from shapely.ops import split, transform, unary_union
+from shapely.ops import substring, transform, unary_union
 
 
 class NetworkImportError(ValueError):
@@ -212,19 +212,26 @@ def prepare_stop_graph(
     for line_index, (line, one_way, source_id) in enumerate(projected_lines):
         points = [Point(x, y) for x, y in noded_vertices if line.distance(Point(x, y)) <= 0.01]
         points.extend(split_points_by_line[line_index])
-        if points:
-            try:
-                pieces = list(split(line, MultiPoint(points)).geoms)
-            except ValueError as error:
-                raise NetworkImportError(f"Could not split source line {source_id}: {error}") from error
-        else:
-            pieces = [line]
+        # Split by linear measure rather than passing a MultiPoint splitter to
+        # GEOS. The latter can silently leave a line unsplit when one splitter
+        # point differs by floating-point noise after projection/noding.
+        measures = [0.0, line.length]
+        for point in points:
+            if line.distance(point) <= 0.01:
+                measures.append(line.project(point))
+        cuts = []
+        for measure in sorted(measures):
+            if not cuts or measure - cuts[-1] > 1e-6:
+                cuts.append(measure)
+        pieces = [
+            substring(line, start, end)
+            for start, end in zip(cuts, cuts[1:])
+            if end - start > 1e-6
+        ]
         for piece in pieces:
             if not isinstance(piece, LineString) or piece.length <= 0:
                 continue
             coords = list(piece.coords)
-            # Restore source direction using projected measure along source line.
-            coords.sort(key=lambda xy: line.project(Point(xy)))
             for a_xy, b_xy in zip(coords, coords[1:]):
                 a = tuple(map(float, a_xy))
                 b = tuple(map(float, b_xy))
