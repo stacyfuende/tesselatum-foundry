@@ -104,7 +104,6 @@ class _BoundedHTTPServer(ThreadingHTTPServer):
                     b"Retry-After: 2\r\n"
                     b"Content-Length: 0\r\n\r\n"
                 )
-                )
             except OSError:
                 pass
             self.shutdown_request(request)
