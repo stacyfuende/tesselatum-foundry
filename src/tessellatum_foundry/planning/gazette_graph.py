@@ -177,8 +177,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             coords = list(piece.coords)
             coords.sort(key=lambda xy: line.project(Point(xy)))
             for segment_index, (a, b) in enumerate(zip(coords, coords[1:])):
-                raw_start, raw_end = tuple(map(float, a)), tuple(map(float, b))
-                start, end = _node_key(*raw_start), _node_key(*raw_end)
+                raw_start, raw_end = tuple(map(float, a)), tuple(map(float, b))                start, end = _node_key(*raw_start), _node_key(*raw_end)
                 if start == end:
                     continue
                 lonlat = [inverse(*raw_start), inverse(*raw_end)]                length = abs(_GEOD.inv(*lonlat[0], *lonlat[1])[2])
@@ -252,6 +251,11 @@ def _multi_source_paths(
         if cost > distances.get(node, math.inf):
             continue
         for edge in adjacency.get(node, ()):
+            if allowed_feature_ids is not None and (
+                edge["source_feature_id"] not in allowed_feature_ids
+                and not (allow_unnamed_connectors and not edge.get("is_named_feature", False))
+            ):
+                continue
             candidate = cost + edge["length_m"]
             target = edge["end"]
             if candidate < distances.get(target, math.inf):
@@ -357,8 +361,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                     }
             else:
                 states = [{
-                    "edge": edge, "cost": edge["length_m"], "path": (edge,),
-                    "anchors": ({
+                    "edge": edge, "cost": edge["length_m"], "path": (edge,),                    "anchors": ({
                         "instruction_sequence": instruction.get("sequence"),
                         "source_text": instruction.get("source_text"),
                         "candidate_feature_ids": feature_ids,
@@ -558,11 +561,3 @@ def reconstruct_gazette_route(
         "directions": results,
         "candidate_geometry": {
             "type": "FeatureCollection",
-            "features": features,
-        },
-        "network_diagnostics": {
-            "source_feature_count": feature_count,
-            "noded_source_segment_count": edge_count,
-        },
-        "geometry_is_operationally_verified": False,
-    }
