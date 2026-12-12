@@ -1474,8 +1474,14 @@ def test_gazette_reconstruction_consumes_paired_immutable_osm_artifacts(tmp_path
         status, result = post_gazette_reconstruct(base_url, {
             "parsed_route": parsed_route,
             "network_artifacts": {
-                "roads": acquisition["artifacts"]["roads"],
-                "restrictions": acquisition["artifacts"]["restrictions"],
+                "roads": {
+                    "artifact_id": acquisition["artifacts"]["roads"]["artifact_id"],
+                    "version": acquisition["artifacts"]["roads"]["version"],
+                },
+                "restrictions": {
+                    "artifact_id": acquisition["artifacts"]["restrictions"]["artifact_id"],
+                    "version": acquisition["artifacts"]["restrictions"]["version"],
+                },
             },
         })
     finally:
@@ -1518,8 +1524,14 @@ def test_gazette_reconstruction_rejects_mismatched_osm_artifact_acquisitions(tmp
         bad_status, result = post_gazette_reconstruct(base_url, {
             "parsed_route": parsed_route,
             "network_artifacts": {
-                "roads": first["artifacts"]["roads"],
-                "restrictions": second["artifacts"]["restrictions"],
+                "roads": {
+                    "artifact_id": first["artifacts"]["roads"]["artifact_id"],
+                    "version": first["artifacts"]["roads"]["version"],
+                },
+                "restrictions": {
+                    "artifact_id": second["artifacts"]["restrictions"]["artifact_id"],
+                    "version": second["artifacts"]["restrictions"]["version"],
+                },
             },
         })
     finally:
