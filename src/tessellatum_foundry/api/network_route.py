@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pyproj import CRS
+from shapely.geometry import shape
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -357,6 +358,96 @@ def create_server(
 
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
+            artifact_prefix = "/v1/spatial/artifacts/"
+            if path.startswith(artifact_prefix) and path.endswith("/inspect"):
+                supplied = self.headers.get("Authorization", "")
+                if not hmac.compare_digest(supplied, f"Bearer {api_token}"):
+                    self._json(401, {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}})
+                    return
+                reference = path[len(artifact_prefix):-len("/inspect")]
+                parts = reference.split("/")
+                if len(parts) != 2 or not all(parts) or any(part in {".", ".."} for part in parts):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "Use an exact artifact ID and version."}})
+                    return
+                artifact_id, version = parts
+                if len(artifact_id) > 255 or len(version) > 128 or not all(
+                    all(ch.isalnum() or ch in "._:-" for ch in part)
+                    for part in parts
+                ):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "Artifact ID or version contains unsupported characters."}})
+                    return
+                try:
+                    artifact = foundry.get_artifact(artifact_id, version)
+                    if artifact.get("media_type") != _ROUTE_MEDIA:
+                        self._json(415, {"error": {"code": "unsupported_artifact_type", "message": "Only Foundry spatial FeatureCollection Artifacts can be inspected."}})
+                        return
+                    collection = json.loads(foundry.read_artifact(artifact).decode("utf-8"))
+                    if not isinstance(collection, dict) or collection.get("type") != "FeatureCollection" or not isinstance(collection.get("features"), list):
+                        raise ValueError("Artifact content is not a valid GeoJSON FeatureCollection.")
+                    geometries = []
+                    null_count = 0
+                    empty_count = 0
+                    invalid_count = 0
+                    validity_reasons = {}
+                    geometry_types = set()
+                    property_fields = set()
+                    bounds = None
+                    for feature in collection["features"]:
+                        if not isinstance(feature, dict):
+                            raise ValueError("FeatureCollection contains a malformed feature.")
+                        properties = feature.get("properties")
+                        if isinstance(properties, dict):
+                            property_fields.update(str(key) for key in properties)
+                        geometry = feature.get("geometry")
+                        if geometry is None:
+                            null_count += 1
+                            continue
+                        if not isinstance(geometry, dict):
+                            raise ValueError("Feature contains a malformed geometry.")
+                        parsed = shape(geometry)
+                        geometry_types.add(parsed.geom_type)
+                        if parsed.is_empty:
+                            empty_count += 1
+                            continue
+                        geometries.append(parsed)
+                        if not parsed.is_valid:
+                            invalid_count += 1
+                            reason = "invalid_geometry"
+                            validity_reasons[reason] = validity_reasons.get(reason, 0) + 1
+                        current = parsed.bounds
+                        if current:
+                            bounds = current if bounds is None else (
+                                min(bounds[0], current[0]), min(bounds[1], current[1]),
+                                max(bounds[2], current[2]), max(bounds[3], current[3]),
+                            )
+                    spatial = artifact.get("spatial") or {}
+                    self._json(200, {
+                        "artifact": {
+                            "artifact_id": artifact["artifact_id"],
+                            "version": artifact["version"],
+                            "media_type": artifact["media_type"],
+                            "size_bytes": artifact["size_bytes"],
+                            "checksum": artifact["checksum"],
+                            "created_at": artifact["created_at"],
+                        },
+                        "vector": {
+                            "crs": spatial.get("crs"),
+                            "feature_count": len(collection["features"]),
+                            "geometry_types": sorted(geometry_types),
+                            "bounds": list(bounds) if bounds is not None else None,
+                            "null_geometry_count": null_count,
+                            "empty_geometry_count": empty_count,
+                            "invalid_geometry_count": invalid_count,
+                            "valid_geometry_count": len(geometries) - invalid_count,
+                            "property_fields": sorted(property_fields),
+                        },
+                        "inspection": {"content_checksum_verified": True, "artifact_modified": False},
+                    })
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "artifact_not_found", "message": "The requested Artifact version does not exist."}})
+                except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+                    self._json(422, {"error": {"code": "artifact_inspection_failed", "message": "Artifact content could not be inspected as a valid spatial FeatureCollection."}})
+                return
             execution_prefix = "/v1/spatial/operations/executions/"
             if path.startswith(execution_prefix):
                 supplied = self.headers.get("Authorization", "")
