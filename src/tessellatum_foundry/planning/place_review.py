@@ -13,7 +13,7 @@ from tessellatum_foundry.planning.gazette_route import (
     resolve_place_references,
 )
 
-_DECISIONS = {"select", "reject", "needs_more_evidence"}
+_DECISIONS = {"select", "approve_anchor", "reject", "needs_more_evidence"}
 
 
 def build_place_review_queue(
@@ -112,7 +112,7 @@ def build_place_review_queue(
         "route_approval_status": "not_approved",
         "limitations": [
             "Gazetteer matches are source-backed identity candidates, not approved route anchors.",
-            "Selecting a place records analyst identity review only; it does not constrain reconstructed geometry.",
+            "Selecting a place records analyst identity review only; a separate approve_anchor decision is required before geometry can use its coordinates.",
             "Only exact normalized canonical names and explicitly supplied aliases are matched.",
             "Missing, incomplete or ambiguous Gazette instructions remain unresolved; no stages are inferred.",
         ],
@@ -128,12 +128,15 @@ def record_place_candidate_decision(
     reviewer: str,
     reviewed_at: str,
     rationale: str,
+    max_snap_distance_m: float = 50.0,
 ) -> dict[str, Any]:
     """Return a copied queue with one explicit place-candidate decision."""
     if not isinstance(queue, dict) or queue.get("workflow") != "gazette-place-identity-review":
         raise ValueError("queue is not a Gazette place identity review queue.")
     if decision not in _DECISIONS:
         raise ValueError(f"decision must be one of {sorted(_DECISIONS)}.")
+    if isinstance(max_snap_distance_m, bool) or not isinstance(max_snap_distance_m, (int, float)) or not 0 < max_snap_distance_m <= 1000:
+        raise ValueError("max_snap_distance_m must be in (0, 1000].")
     for field, value in (("reviewer", reviewer), ("reviewed_at", reviewed_at), ("rationale", rationale)):
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{field} must be a non-empty string.")
@@ -145,15 +148,27 @@ def record_place_candidate_decision(
     if candidate is None:
         raise ValueError(f"source_id is not a candidate for {entry_id}: {source_id}")
 
-    if decision == "select":
+    if decision == "approve_anchor":
+        if entry.get("selected_source_id") != source_id:
+            raise ValueError("Select this place identity before approving it as a geometry anchor.")
+        candidate["anchor_approved"] = True
+        candidate["max_snap_distance_m"] = float(max_snap_distance_m)
+        entry["status"] = "selected"
+    elif decision == "select":
         for other in entry["candidates"]:
+            other["anchor_approved"] = False
+            other.pop("max_snap_distance_m", None)
             if other["source_id"] != source_id and other["decision"] == "select":
                 other["decision"] = "pending"
                 other["review"] = None
         entry["selected_source_id"] = source_id
+        candidate["anchor_approved"] = False
+        candidate.pop("max_snap_distance_m", None)
         entry["status"] = "selected"
     else:
         candidate["decision"] = decision
+        candidate["anchor_approved"] = False
+        candidate.pop("max_snap_distance_m", None)
         if entry["selected_source_id"] == source_id:
             entry["selected_source_id"] = None
         entry["status"] = (
@@ -182,12 +197,19 @@ def place_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("queue is not a Gazette place identity review queue.")
     selected = [item["entry_id"] for item in queue["entries"] if item["status"] == "selected"]
     unresolved = [item["entry_id"] for item in queue["entries"] if item["status"] != "selected"]
+    approved = [item["entry_id"] for item in queue["entries"] if any(
+        candidate.get("source_id") == item.get("selected_source_id") and candidate.get("anchor_approved") is True
+        for candidate in item.get("candidates", [])
+    )]
+    unapproved = [item["entry_id"] for item in queue["entries"] if item["status"] == "selected" and item["entry_id"] not in approved]
     return {
         "status": "place_identities_selected" if not unresolved else "review_required",
         "selected_entry_ids": selected,
         "unresolved_entry_ids": unresolved,
         "ready_for_place_identity_review": not unresolved,
-        "ready_for_geometry_constraints": False,
-        "geometry_constraint_status": "not_integrated",
+        "approved_anchor_entry_ids": approved,
+        "unapproved_anchor_entry_ids": unapproved,
+        "ready_for_geometry_constraints": not unresolved and not unapproved,
+        "geometry_constraint_status": "approved" if not unresolved and not unapproved else "requires_explicit_anchor_approval",
         "route_approval_status": "not_approved",
     }
