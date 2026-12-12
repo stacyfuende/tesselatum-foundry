@@ -2175,3 +2175,98 @@ def test_route_scoped_osm_way_acquisition_archives_only_requested_ids(tmp_path):
     assert result["review"]["status"] == "route_scoped_source_acquired_not_network_approved"
     assert invalid_status == 422
     assert invalid["error"]["code"] == "invalid_osm_way_ids"
+
+
+def test_gazette_place_review_upload_queue_and_immutable_decision(tmp_path):
+    from tessellatum_foundry.planning.gazette_route import parse_gazette_route
+
+    gazetteer = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "id": "place-origin-1", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]},
+             "properties": {"name": "Kikuyu Town", "source": "Example gazetteer", "licence": "CC-BY-4.0"}},
+            {"type": "Feature", "id": "place-destination-1", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]},
+             "properties": {"name": "Eastleigh Section 3", "source": "Example gazetteer", "licence": "CC-BY-4.0"}},
+        ],
+    }
+    parsed = parse_gazette_route(
+        source={"publication": "Kenya Gazette", "notice_number": "16879", "publication_date": "2024-12-20"},
+        route={"route_id": "GN16879-PLACE-TEST", "origin": "Kikuyu Town", "destination": "Eastleigh Section 3"},
+        outbound_text="Main Road",
+    )
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        upload_status, uploaded = post_spatial_artifact(
+            base_url, json.dumps(gazetteer).encode("utf-8"), crs="EPSG:4326",
+            extra_headers={
+                "X-Foundry-Artifact-Role": "place_gazetteer",
+                "X-Foundry-Source-URI": "https://example.org/places.geojson",
+                "X-Foundry-License": "CC-BY-4.0",
+                "X-Foundry-Attribution": "Example gazetteer contributors",
+            },
+        )
+        assert upload_status == 201, uploaded
+        assert uploaded["artifact"]["metadata"]["artifact_role"] == "place_gazetteer"
+        ref = {"artifact_id": uploaded["artifact"]["artifact_id"], "version": uploaded["artifact"]["version"]}
+        create_status, created = post_endpoint(
+            base_url, "/v1/network/gazette/places/reviews/create",
+            {"parsed_route": parsed, "gazetteer_artifact": ref},
+        )
+        assert create_status == 201, created
+        assert created["queue"]["entries"][0]["candidates"][0]["source_id"] == "place-origin-1"
+        assert created["readiness"]["ready_for_geometry_constraints"] is False
+        original = created["artifact"]
+        decision_status, decision = post_endpoint(
+            base_url, "/v1/network/gazette/places/reviews/decisions",
+            {
+                "queue_artifact": {"artifact_id": original["artifact_id"], "version": original["version"]},
+                "entry_id": "terminal-origin", "source_id": "place-origin-1",
+                "decision": "select", "reviewer": "trusted-test-reviewer",
+                "reviewed_at": "2026-12-13T10:00:00Z", "rationale": "Verified against the Gazette place reference.",
+            },
+        )
+        assert decision_status == 201, decision
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert decision["artifact"]["artifact_id"] != original["artifact_id"]
+    assert decision["artifact"]["metadata"]["parent_queue_artifact"]["artifact_id"] == original["artifact_id"]
+    assert decision["readiness"]["ready_for_geometry_constraints"] is False
+    assert decision["readiness"]["route_approval_status"] == "not_approved"
+
+
+def test_place_gazetteer_upload_enforces_rights_wgs84_and_point_identity(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    feature = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": "p1", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]},
+         "properties": {"name": "Kikuyu Town"}}
+    ]}
+    headers = {
+        "X-Foundry-Artifact-Role": "place_gazetteer",
+        "X-Foundry-Source-URI": "https://example.org/places.geojson",
+        "X-Foundry-License": "CC-BY-4.0",
+        "X-Foundry-Attribution": "Example contributors",
+    }
+    try:
+        no_rights_status, no_rights = post_spatial_artifact(
+            base_url, json.dumps(feature).encode(), crs="EPSG:4326",
+            extra_headers={"X-Foundry-Artifact-Role": "place_gazetteer"},
+        )
+        wrong_crs_status, wrong_crs = post_spatial_artifact(
+            base_url, json.dumps(feature).encode(), crs="EPSG:32737", extra_headers=headers,
+        )
+        invalid = json.loads(json.dumps(feature))
+        invalid["features"][0]["geometry"] = {"type": "LineString", "coordinates": [[36.8, -1.3], [36.9, -1.2]]}
+        nonpoint_status, nonpoint = post_spatial_artifact(
+            base_url, json.dumps(invalid).encode(), crs="EPSG:4326", extra_headers=headers,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert no_rights_status == 422 and "source URI, licence and attribution" in no_rights["error"]["message"]
+    assert wrong_crs_status == 422 and "EPSG:4326" in wrong_crs["error"]["message"]
+    assert nonpoint_status == 422 and "stable id, Point geometry" in nonpoint["error"]["message"]
