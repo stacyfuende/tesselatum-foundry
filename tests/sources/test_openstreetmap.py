@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import parse_qs
 
 import pytest
@@ -63,7 +63,7 @@ def test_acquisition_preserves_osm_metadata_and_raw_provenance():
     result = acquire_current_roads(
         BoundingBox(36.7, -1.4, 36.9, -1.2),
         transport=transport,
-        retrieved_at=datetime(2026, 12, 12, 10, 5, tzinfo=timezone.utc),
+        retrieved_at=datetime(2026, 12, 12, 10, 5, tzinfo=UTC),
     )
     feature = result.feature_collection["features"][0]
 
