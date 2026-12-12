@@ -38,7 +38,7 @@ def test_projected_input_retains_crs_and_converts_distance_units():
     plan = plan_vector_buffer(
         _nairobi_points_projected(), input_crs="EPSG:32737", distance=1, unit="kilometres"
     )
-    assert plan["measurement_crs"] == {"authority": "EPSG", "code": "32737"}
+    assert plan["measurement_crs"] == {"authority": "EPSG", "code": 32737}
     assert plan["execution_steps"][0]["parameters"]["distance"] == pytest.approx(1000)
     assert plan["execution_steps"][0]["parameters"]["unit"] == "metre"
 
