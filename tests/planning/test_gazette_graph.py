@@ -61,8 +61,8 @@ def test_reconstructs_connected_ordered_road_sequence_with_lineage():
     assert direction["selected_road_anchors"][0]["selected_feature_id"] == "road-a"
     assert direction["selected_road_anchors"][1]["selected_feature_id"] == "road-b"
     assert "connector" in direction["ordered_source_feature_ids"]
-    assert direction["ordered_source_edge_ids"]
-    assert result["candidate_geometry"]["features"][0]["properties"]["source_edge_ids"]
+    assert direction["ordered_derived_edge_ids"]
+    assert result["candidate_geometry"]["features"][0]["properties"]["derived_edge_ids"]
     assert result["geometry_is_operationally_verified"] is False
 
 
