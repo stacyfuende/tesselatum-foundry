@@ -113,3 +113,33 @@ Request contract:
 On success the service returns 201, a generated immutable Artifact reference, its recorded checksum and a compact ingest summary. The response's checksum indicator means the checksum was recorded by the Artifact store; read-time verification is performed when the Artifact is subsequently read or inspected. Uploads can then be passed to `POST /v1/spatial/operations/execute` using `input_artifact`, avoiding repeated GeoJSON transfer.
 
 Errors include 400 for missing/invalid request framing or missing CRS, 401 for invalid credentials, 413 for uploads above 20 MiB, 415 for unsupported media type, and 422 for malformed or unusable spatial content/CRS. This endpoint does not stream, accept arbitrary shapefiles/GeoPackages/PBFs, perform bulk imports, or provide presigned object storage. The single service-token boundary still requires a trusted host backend to enforce per-user/project authorization, TLS and ingress rate limiting.
+
+
+## Authenticated bounded OpenStreetMap acquisition
+
+The service exposes `POST /v1/sources/openstreetmap/acquisitions` to acquire a small, explicit WGS84 area from the server-configured Overpass endpoint and archive the result as immutable Foundry Artifacts.
+
+Request:
+
+```http
+POST /v1/sources/openstreetmap/acquisitions
+Authorization: Bearer <service-token>
+Content-Type: application/json
+
+{
+  "bbox": {
+    "west": 36.7,
+    "south": -1.4,
+    "east": 36.9,
+    "north": -1.2
+  }
+}
+```
+
+The request accepts only the `bbox` object and its four numeric coordinates. It does not accept a caller-selected provider URL, query, or arbitrary Overpass statement. The adapter enforces a maximum 0.5-degree span in either dimension and a 0.25-square-degree area, requires HTTPS, applies a request timeout and caps the raw response at 50 MiB. The default provider is configured by the service, not by the caller. The transport is injectable for tests; CI does not call a public Overpass instance.
+
+A successful response returns 201 and references to four immutable Artifacts: the exact raw Overpass JSON response, derived road GeoJSON, restriction relation collection, and acquisition manifest. It also records typed Source and Acquisition evidence, query and response checksums, retrieval/source timestamps, AOI, licence and attribution. The API returns counts and references, not the full road geometry payload.
+
+The endpoint is an acquisition boundary, not a route-network approval system. A bounding-box query can omit turn-restriction relations whose members lie outside the AOI. OSM tags may be absent or stale; missing access tags remain unknown. The returned data does not establish legal bus access, service operation, completeness, topology, or positional accuracy. Review those issues before routing or making operational claims, and preserve ODbL attribution and assess share-alike obligations.
+
+Errors include 400 for an invalid request shape, 401 for failed authentication, 413 for an oversized request body, 422 for an invalid/oversized AOI, 502 for an unavailable or incomplete provider response, and 500 for archival failure. No live Nairobi acquisition has been performed as part of implementation or CI.
