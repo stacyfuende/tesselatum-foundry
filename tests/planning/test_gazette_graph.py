@@ -385,3 +385,57 @@ def test_notice_16879_two_pilot_route_fixtures_parse_outbound_and_return():
         ]
         assert parsed["route"]["route_id"] == route["route_id"]
         assert all(direction["instructions"] for direction in parsed["directions"])
+
+
+
+def test_turn_restriction_searches_an_unnamed_compliant_detour():
+    network = {
+        "type": "FeatureCollection",
+        "turn_restrictions": [{
+            "id": "no-alpha-to-beta",
+            "source_id": "synthetic-authority",
+            "from_feature_id": "road-a",
+            "to_feature_id": "road-b",
+            "via_coordinates": [36.81, -1.3],
+            "restriction": "no_straight_on",
+        }],
+        "features": [
+            {
+                "type": "Feature", "id": "road-a",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {"name": "Alpha Road"},
+            },
+            {
+                "type": "Feature", "id": "road-b",
+                "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [36.82, -1.3]]},
+                "properties": {"name": "Beta Road"},
+            },
+            {
+                "type": "Feature", "id": "detour-1",
+                "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [36.81, -1.29]]},
+                "properties": {},
+            },
+            {
+                "type": "Feature", "id": "detour-2",
+                "geometry": {"type": "LineString", "coordinates": [[36.81, -1.29], [36.82, -1.29]]},
+                "properties": {},
+            },
+            {
+                "type": "Feature", "id": "detour-3",
+                "geometry": {"type": "LineString", "coordinates": [[36.82, -1.29], [36.82, -1.3]]},
+                "properties": {},
+            },
+        ],
+    }
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "connected_road_sequence_candidate_needs_review"
+    assert direction["geometry"] is not None
+    assert "detour-1" in direction["ordered_source_feature_ids"]
+    assert "detour-2" in direction["ordered_source_feature_ids"]
+    assert "detour-3" in direction["ordered_source_feature_ids"]
+    assert "road-b" in direction["ordered_source_feature_ids"]
+    assert direction.get("turn_restriction_violations", []) == []
