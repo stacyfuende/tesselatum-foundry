@@ -60,7 +60,9 @@ def choose_two_routes(zf: zipfile.ZipFile) -> list[tuple[str, str, str, list[dic
     best: dict[str, tuple[str, str, str, list[dict[str, str]]]] = {}
     for item in candidates:
         route_id = item[0]
-        if route_id not in best or (len(item[3]), item[2]) > (len(best[route_id][3]), best[route_id][2]):
+        if route_id not in best or (
+            len(item[3]), item[2]
+        ) > (len(best[route_id][3]), best[route_id][2]):
             best[route_id] = item
     ranked = sorted(best.values(), key=lambda x: (-len(x[3]), x[0]))
     if len(ranked) < 2:
@@ -266,12 +268,22 @@ def main() -> None:
             "unique_stop_count": len(stop_features),
             "street_feature_count": len(selected_features),
             "street_vertex_count": vertices,
-            "unknown_oneway_encoding_count": sum(1 for feature in selected_features if "oneway_source_value" in (feature.get("properties") or {})),
+            "unknown_oneway_encoding_count": sum(
+                1 for feature in selected_features
+                if "oneway_source_value" in (feature.get("properties") or {})
+            ),
             "corridor_buffer_m": CORRIDOR_BUFFER_M,
-            "files": [f"{stem}-network.geojson", f"{stem}-stops.geojson", f"{stem}-prepared-graph.json", f"{stem}-candidate.json"],
+            "files": [
+                f"{stem}-network.geojson",
+                f"{stem}-stops.geojson",
+                f"{stem}-prepared-graph.json",
+                f"{stem}-candidate.json",
+            ],
             "graph_diagnostics": prepared["diagnostics"],
             "candidate_status": candidate["status"],
-            "candidate_route_count": sum(1 for item in candidate["candidates"] if item["status"] == "candidate"),
+            "candidate_route_count": sum(
+                1 for item in candidate["candidates"] if item["status"] == "candidate"
+            ),
             "route_shape_role": "corridor selection only; not used as street routing geometry",
         })
 
