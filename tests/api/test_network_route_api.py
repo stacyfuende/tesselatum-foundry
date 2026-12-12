@@ -1883,6 +1883,19 @@ def post_endpoint(base_url, path, payload, token=TOKEN):
         return error.code, json.loads(error.read())
 
 
+def get_endpoint(base_url, path, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}{path}",
+        headers={"Authorization": f"Bearer {token}"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
 def _store_review_test_roads(tmp_path):
     from tessellatum_foundry import LocalFoundry
 
@@ -2177,6 +2190,16 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
             "/v1/network/gazette/reviews/validate",
             {"candidate_artifact": {"artifact_id": candidate_ref["artifact_id"], "version": candidate_ref["version"]}},
         )
+        report_ref = result["reconstruction_report_artifact"]
+        report_status, report_response = get_endpoint(
+            base_url,
+            f"/v1/network/gazette/reports/{report_ref['artifact_id']}/{report_ref['version']}",
+        )
+        unauthorized_report_status, _ = get_endpoint(
+            base_url,
+            f"/v1/network/gazette/reports/{report_ref['artifact_id']}/{report_ref['version']}",
+            token="invalid-service-token",
+        )
     finally:
         server.shutdown()
         server.server_close()
@@ -2204,6 +2227,16 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
     assert validation["validation"]["checks"]["approved_place_anchors_present"] is True
     assert validation["validation"]["checks"]["approved_place_anchor_order_preserved"] is True
     assert len(validation["validation"]["place_anchor_checks"]) == 3
+    assert result["reconstruction_report_artifact"]["metadata"]["artifact_role"] == "gazette_route_reconstruction_report"
+    assert report_status == 200
+    assert report_response["route_approval_status"] == "not_approved"
+    assert report_response["report"]["route_id"] == "GN16879-TEST"
+    assert report_response["report"]["direction"] == "outbound"
+    assert report_response["report"]["candidate_geometry_artifact"]["artifact_id"] == candidate_ref["artifact_id"]
+    assert report_response["report"]["directions"][0]["ordered_derived_edge_ids"]
+    assert "geometry" not in report_response["report"]["directions"][0]
+    assert report_response["report"]["directions"][0]["intermediate_place_anchors"][0]["source_id"] == "gpo-point"
+    assert unauthorized_report_status == 401
 
 
 def test_review_queue_keeps_landmarks_out_of_road_edge_selection_gate():
