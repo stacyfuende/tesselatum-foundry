@@ -1061,9 +1061,14 @@ def create_server(
                     })
                     return
                 try:
-                    result = reconstruct_gazette_route(
-                        request["parsed_route"], network
+                    resolved_route = resolve_road_names(
+                        request["parsed_route"], network, preserve_existing=True
                     )
+                    result = reconstruct_gazette_route(resolved_route, network)
+                    result["road_name_resolution"] = resolved_route.get(
+                        "resolution_summary", {}
+                    )
+                    result["resolved_route_specification"] = resolved_route
                     source_restriction_count = (
                         network.get("metadata", {}).get("source_restriction_relation_count")
                         if artifact_lineage is not None and isinstance(network.get("metadata"), dict)
