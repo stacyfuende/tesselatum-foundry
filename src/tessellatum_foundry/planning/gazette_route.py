@@ -151,6 +151,10 @@ def resolve_road_names(
             "LineString", "MultiLineString"
         } or not isinstance(properties, dict):
             continue
+        # Supporting ways fetched only to interpret turn restrictions are not
+        # Gazette route candidates. Legacy extracts without this flag stay eligible.
+        if properties.get("route_way_requested") is False:
+            continue
         stable_id = feature.get("id", properties.get("osm_id", properties.get("id")))
         if stable_id is None or not str(stable_id).strip():
             stable_id = f"feature-{position}"
