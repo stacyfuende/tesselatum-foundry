@@ -1442,3 +1442,88 @@ def test_osm_acquisition_provider_failure_is_not_archived(tmp_path):
 
     assert status == 502
     assert result["error"]["code"] == "osm_provider_unavailable_or_incomplete"
+
+
+def test_gazette_reconstruction_consumes_paired_immutable_osm_artifacts(tmp_path):
+    server, thread, base_url = start_server(
+        tmp_path, osm_transport=lambda *_: _osm_overpass_response()
+    )
+    parsed_route = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {"route_id": "pilot-1"},
+        "directions": [{
+            "direction": "outbound",
+            "instructions": [{
+                "sequence": 0,
+                "instruction_type": "road",
+                "source_text": "Example Road",
+                "resolution_status": "matched",
+                "matches": [{"feature_id": "way/100"}],
+            }],
+        }],
+    }
+    try:
+        acquisition_status, acquisition = post_osm_acquisition(base_url, {
+            "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
+        })
+        assert acquisition_status == 201, acquisition
+        status, result = post_gazette_reconstruct(base_url, {
+            "parsed_route": parsed_route,
+            "network_artifacts": {
+                "roads": acquisition["artifacts"]["roads"],
+                "restrictions": acquisition["artifacts"]["restrictions"],
+            },
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200, result
+    assert result["status"] == "candidate_needs_review"
+    assert result["candidate_geometry"]["type"] == "FeatureCollection"
+    assert result["network_source_lineage"]["acquisition_id"] == acquisition["acquisition"]["acquisition_id"]
+    assert result["network_source_lineage"]["roads"]["checksum"]
+    assert result["network_source_lineage"]["restrictions"]["checksum"]
+    assert result["network_source_lineage"]["licence"] == "ODbL-1.0"
+    assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 1
+    assert result["turn_restriction_diagnostics"]["status"] == "evaluated_supplied_records"
+    assert result["geometry_is_operationally_verified"] is False
+    assert any("bounding box" in item.lower() for item in result["review_requirements"])
+
+
+def test_gazette_reconstruction_rejects_mismatched_osm_artifact_acquisitions(tmp_path):
+    server, thread, base_url = start_server(
+        tmp_path, osm_transport=lambda *_: _osm_overpass_response()
+    )
+    parsed_route = {
+        "source": {"publication": "Kenya Gazette", "notice_number": "16879"},
+        "route": {"route_id": "pilot-1"},
+        "directions": [{"direction": "outbound", "instructions": []}],
+    }
+    try:
+        status, acquisition = post_osm_acquisition(base_url, {
+            "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
+        })
+        assert status == 201, acquisition
+        bad_status, result = post_gazette_reconstruct(base_url, {
+            "parsed_route": parsed_route,
+            "network_artifacts": {
+                "roads": acquisition["artifacts"]["roads"],
+                "restrictions": {
+                    "artifact_id": "osm.not-the-same-acquisition.restrictions",
+                    "version": "1.0.0",
+                },
+            },
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert bad_status == 404
+    assert result["error"]["code"] == "network_artifact_not_found"
