@@ -186,3 +186,12 @@ The planning module `gazette_waypoints.resolve_waypoint_snaps` adds a separate, 
 For each approved point, the operation reports every road feature within tolerance, the snapped coordinate, perpendicular distance, measured offset along the road, total line length, and normalized measure fraction. Near-equal candidates (within 2 m) remain explicitly ambiguous. Results retain the point source ID and road feature ID, and always set `route_anchor_approved: false`.
 
 This is deliberately a position-candidate operation, not route traversal: it does not choose a road when candidates are ambiguous, accept the snap as a route anchor, create connectors, or call a routing provider. The next graph integration must use reviewed waypoint positions to constrain traversal between consecutive Gazette instructions while retaining the existing directed-edge and disconnected-gap safeguards.
+
+
+## Directed segments between reviewed waypoints
+
+The `gazette_waypoint_graph.reconstruct_waypoint_segments` operation builds a directed shortest-path candidate between each pair of sequential, explicitly approved `route.instruction_anchors`. Each point must first have a unique road snap within its declared tolerance. Ambiguous or out-of-tolerance points block segment creation. The graph is noded at the approved snap positions, so two points on the same long road become distinct graph nodes rather than collapsing to the road's endpoints.
+
+The endpoint is `POST /v1/network/gazette/waypoints/reconstruct`, with `parsed_route` and `network` in the request. It returns one candidate segment per consecutive pair, including source point IDs, ordered source road feature IDs, derived directed edge IDs, distance, and explicit disconnected statuses. No external routing provider is called.
+
+**Important limitation:** this milestone constrains traversal between approved waypoint positions, but it does not yet enforce every named-road instruction from the Gazette between those points. A shortest path can use unnamed or differently named connector roads; inspect the full lineage. It remains a candidate for analyst review, not an operationally verified route.
