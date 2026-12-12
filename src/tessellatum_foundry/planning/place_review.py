@@ -192,13 +192,20 @@ def record_place_candidate_decision(
         )
         for item in updated["entries"]
     )
+    unsupported_intermediate = any(
+        item.get("role") not in {"origin", "destination"}
+        and any(candidate.get("anchor_approved") is True for candidate in item.get("candidates", []))
+        for item in updated["entries"]
+    )
+    geometry_ready = all_selected and all_anchors_approved and not unsupported_intermediate
     updated["status"] = (
-        "place_anchors_approved" if all_selected and all_anchors_approved
+        "place_anchors_approved" if geometry_ready
         else "place_identities_selected" if all_selected
         else "review_required"
     )
     updated["geometry_constraint_status"] = (
-        "approved" if all_selected and all_anchors_approved
+        "approved_terminal_only" if geometry_ready
+        else "unsupported_intermediate_anchors" if unsupported_intermediate
         else "requires_explicit_anchor_approval"
     )
     return updated
@@ -215,6 +222,12 @@ def place_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
         for candidate in item.get("candidates", [])
     )]
     unapproved = [item["entry_id"] for item in queue["entries"] if item["status"] == "selected" and item["entry_id"] not in approved]
+    unsupported_intermediate = [
+        item["entry_id"] for item in queue["entries"]
+        if item.get("role") not in {"origin", "destination"}
+        and any(candidate.get("anchor_approved") is True for candidate in item.get("candidates", []))
+    ]
+    geometry_ready = not unresolved and not unapproved and not unsupported_intermediate
     return {
         "status": "place_identities_selected" if not unresolved else "review_required",
         "selected_entry_ids": selected,
@@ -222,7 +235,12 @@ def place_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
         "ready_for_place_identity_review": not unresolved,
         "approved_anchor_entry_ids": approved,
         "unapproved_anchor_entry_ids": unapproved,
-        "ready_for_geometry_constraints": not unresolved and not unapproved,
-        "geometry_constraint_status": "approved" if not unresolved and not unapproved else "requires_explicit_anchor_approval",
+        "unsupported_intermediate_anchor_entry_ids": unsupported_intermediate,
+        "ready_for_geometry_constraints": geometry_ready,
+        "geometry_constraint_status": (
+            "approved_terminal_only" if geometry_ready
+            else "unsupported_intermediate_anchors" if unsupported_intermediate
+            else "requires_explicit_anchor_approval"
+        ),
         "route_approval_status": "not_approved",
     }
