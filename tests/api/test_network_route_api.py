@@ -8373,6 +8373,8 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
     assert result["directions"][0]["terminal_anchors"]["used"] is True
     assert result["directions"][0]["intermediate_place_anchors"][0]["source_id"] == "gpo-point"
     assert result["directions"][0]["intermediate_place_anchors"][0]["snap_diagnostic"]["status"] == "snapped"
+    assert result["completeness_status"] == "all_instruction_types_resolved_before_network_validation"
+    assert result["review_readiness"]["resolved_non_road_instruction_ids"] == ["outbound-0001"]
     assert result["candidate_geometry_artifact"]["metadata"]["place_anchor_constraints"]["checksum"]
 
 
