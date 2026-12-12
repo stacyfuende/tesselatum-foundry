@@ -39,11 +39,11 @@ The integration is server-to-server. RouteTool must not expose Foundry service c
 
 A review queue is ordered and direction-specific. Every instruction retains original text and candidate source IDs. Decisions are attributable (reviewer, timestamp, rationale) and may select, reject or request more evidence. One candidate may be selected per instruction. A selected candidate is not proof of network connectivity or legal access. Missing return instructions are never inferred by reversing the outbound direction.
 
-The initial review-queue implementation is `tessellatum_foundry.planning.route_review`; it builds queues, records explicit decisions and computes instruction-selection readiness. It does not yet persist decisions to the evidence store or generate route geometry.
+The current implementation combines `tessellatum_foundry.planning.route_review` and `tessellatum_foundry.planning.place_review` with authenticated synchronous API workflows. Road and place decisions are stored as immutable snapshots with source lineage. Place identity selection and explicit `approve_anchor` are separate decisions; only coordinates recovered from a checksum-verified place-review Artifact can constrain reconstruction. The graph engine supports terminal anchors and intermediate place anchors in Gazette instruction order, with turn-restriction-aware search. Disconnected, out-of-tolerance or pre-first-road anchors fail closed. Candidate geometry remains unapproved.
 
 ### Integration boundary
 
-Define asynchronous reconstruction job contracts for submit, status, review queue, analyst decisions, reconstruction, and deliverables. The existing `POST /v1/network/routes` remains a provider-neutral point-to-point routing capability and must not be presented as the Gazette reconstruction engine. The full API is a subsequent implementation stage.
+The feature branch now contains authenticated synchronous endpoints for route-scoped OSM acquisition, road and place review queue creation/decisions, direction-specific reconstruction and independent candidate geometry/source-coverage validation. The source-backed route workflow can run an ORS candidate, acquire only its OSM way IDs and related restriction members, archive immutable Artifacts and create road review queues. Define asynchronous job contracts for submit, status, review, reconstruction and deliverables as the next orchestration layer. `POST /v1/network/routes` remains a provider-neutral point-to-point routing capability, not the Gazette reconstruction engine. This is not yet a production RouteTool integration or multi-tenant API.
 
 ### Output
 
@@ -53,7 +53,7 @@ A generated package contains route metadata, separate outbound/return route geom
 
 This architecture makes the human valuable at the points where judgement is required while automating repetitive technical GIS work. It also creates a reusable product pattern for other route specifications and infrastructure documents.
 
-The implementation requires a routable graph model, source-aware instruction matcher, constrained path reconstruction, durable job/review state, and report generator. These are not yet complete. OSM alone cannot establish legal bus access or official route status. The pilot must distinguish generated technical geometry from legally authoritative publication.
+The routable graph, source-aware road matcher, immutable road/place review snapshots, route-scoped OSM acquisition, constrained candidate reconstruction and independent source-coverage checks are implemented on the feature branch. Asynchronous job orchestration, independent validation of approved anchor passage/order, complete technical report generation, production multi-tenant authorization, RouteTool integration and final human approval remain outstanding. OSM alone cannot establish legal bus access or official route status. The pilot must distinguish generated technical geometry from legally authoritative publication.
 
 ## References
 
