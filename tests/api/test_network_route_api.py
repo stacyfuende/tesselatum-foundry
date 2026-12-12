@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from tessellatum_foundry.api.network_route import create_server
