@@ -43,7 +43,10 @@ def _coordinate(value: Any, label: str) -> tuple[float, float]:
 def _feature_id(feature: dict[str, Any], index: int) -> str:
     value = feature.get("id")
     if value is None:
-        value = feature.get("properties", {}).get("stop_id")
+        properties = feature.get("properties") or {}
+        if not isinstance(properties, dict):
+            raise NetworkImportError(f"stops.features[{index}].properties must be an object.")
+        value = properties.get("stop_id")
     if not isinstance(value, (str, int)) or isinstance(value, bool) or not str(value).strip():
         raise NetworkImportError(f"stops.features[{index}] needs a stable id.")
     return str(value).strip()
