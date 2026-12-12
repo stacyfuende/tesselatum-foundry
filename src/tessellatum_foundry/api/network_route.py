@@ -167,6 +167,8 @@ def _normalize_osm_turn_restrictions(
         tags = relation.get("tags", {}) if isinstance(relation, dict) else {}
         members = relation.get("members", []) if isinstance(relation, dict) else []
         restriction = tags.get("restriction") if isinstance(tags, dict) else None
+        if reason is None and not isinstance(tags, dict):
+            reason = "missing_relation_tags"
         if reason is None and (tags.get("type") != "restriction" or restriction not in supported):
             reason = "unsupported_or_missing_restriction_tag"
         if reason is None and not isinstance(members, list):
@@ -185,6 +187,13 @@ def _normalize_osm_turn_restrictions(
         ] if reason is None else []
         if reason is None and (len(from_members) != 1 or len(to_members) != 1 or len(via_members) != 1):
             reason = "requires_one_from_way_one_to_way_and_one_via_node"
+        if reason is None:
+            member_refs = (from_members[0].get("ref"), to_members[0].get("ref"))
+            if any(
+                isinstance(ref, bool) or not isinstance(ref, int) or ref <= 0
+                for ref in member_refs
+            ):
+                reason = "from_or_to_way_reference_is_invalid"
         via = via_members[0] if reason is None else {}
         lon, lat = via.get("lon"), via.get("lat")
         if reason is None and (
