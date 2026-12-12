@@ -478,6 +478,22 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "gaps": [],
             "unresolved_instructions": [],
         }
+    first_road_sequence = road_instructions[0].get("sequence")
+    if any(
+        anchor.get("sequence", -1) < first_road_sequence
+        for anchor in (instruction_nodes or {}).values()
+    ):
+        return {
+            "direction": direction.get("direction"),
+            "status": "intermediate_anchor_precedes_first_road",
+            "geometry": None,
+            "gaps": [{
+                "instruction_sequence": anchor["sequence"],
+                "source_id": anchor.get("source_id"),
+            } for anchor in (instruction_nodes or {}).values()
+            if anchor.get("sequence", -1) < first_road_sequence],
+            "unresolved_instructions": [],
+        }
 
     states = []
     for layer_index, instruction in enumerate(road_instructions):
@@ -812,10 +828,24 @@ def reconstruct_gazette_route(
         raise GazetteGraphError("Supply both route.origin_anchor and route.destination_anchor, or neither.")
     anchor_input = supplied_anchors if all(isinstance(value, dict) for value in supplied_anchors.values()) else {}
     for direction in parsed_route["directions"]:
+        seen_instruction_anchor_sequences = set()
+        direction_instructions = {
+            item.get("sequence"): item for item in direction.get("instructions", [])
+            if isinstance(item, dict)
+        }
         for anchor in direction.get("instruction_anchors", []):
             if not isinstance(anchor, dict) or isinstance(anchor.get("sequence"), bool) or not isinstance(anchor.get("sequence"), int):
                 raise GazetteGraphError("Each approved instruction anchor needs an integer sequence.")
-            key = f"instruction:{direction.get('direction')}:{anchor['sequence']}"
+            sequence = anchor["sequence"]
+            instruction = direction_instructions.get(sequence)
+            if instruction is None or instruction.get("instruction_type") not in {"terminal", "junction", "landmark"}:
+                raise GazetteGraphError(f"Instruction anchor sequence {sequence} does not identify a place instruction in this direction.")
+            if sequence in seen_instruction_anchor_sequences:
+                raise GazetteGraphError(f"Duplicate instruction anchor sequence: {sequence}.")
+            seen_instruction_anchor_sequences.add(sequence)
+            if not isinstance(anchor.get("source_id"), str) or not anchor["source_id"].strip():
+                raise GazetteGraphError(f"Instruction anchor sequence {sequence} needs a source_id.")
+            key = f"instruction:{direction.get('direction')}:{sequence}"
             if key in anchor_input:
                 raise GazetteGraphError(f"Duplicate instruction anchor sequence: {anchor['sequence']}.")
             anchor_input[key] = {
