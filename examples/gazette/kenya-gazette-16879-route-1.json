@@ -1,0 +1,17 @@
+{
+  "source": {
+    "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+    "notice_number": "16879",
+    "publication_date": "2024-12-20",
+    "page": "6279",
+    "table": "Core Bus Route Network",
+    "source_url": "https://kenyalaw.org/gazettes/2024"
+  },
+  "route": {
+    "route_id": "1",
+    "origin": "Kikuyu Town",
+    "destination": "Eastleigh Section 3"
+  },
+  "outbound_text": "Kikuyu Road–Waithaka, Naivasha Road – Kawangware, Ngong Road, Junction Mall, Adams Arcade, Prestige Mall, KMTC, Community, Serena, Kenyatta Avenue, GPO, ICEA, Ambassadeur –Ronald Ngala St. –Kariokor – Gen Waruingi St., Ist Avenue–19th St.",
+  "return_text": "Race Course –St. Peters, Clavers Church, Uyoma St., Tusker, Kencom"
+}

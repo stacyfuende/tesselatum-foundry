@@ -236,3 +236,248 @@ def test_design_preview_requires_service_authentication(tmp_path):
         thread.join(timeout=2)
     assert status == 401
     assert result["error"]["code"] == "unauthorized"
+
+
+def post_prepare(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/designs/prepare",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_network_prepare_endpoint_returns_stop_graph_and_diagnostics(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    network = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "id": "road-1",
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[36.8, -1.3], [36.81, -1.3], [36.82, -1.3]],
+                },
+                "properties": {},
+            },
+        ],
+    }
+    stops = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "id": "A", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
+            {"type": "Feature", "id": "B", "geometry": {"type": "Point", "coordinates": [36.82, -1.3]}, "properties": {}},
+        ],
+    }
+    try:
+        status, result = post_prepare(base_url, {
+            "network": network, "stops": stops, "snap_tolerance_m": 50
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "prepared"
+    assert result["diagnostics"]["snapped_stop_count"] == 2
+    assert len(result["links"]) == 2
+    assert result["links"][0]["one_way"] is True
+
+
+def test_network_prepare_endpoint_rejects_missing_service_token(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_prepare(base_url, {}, token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+
+def post_gazette(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/gazette/parse",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_gazette_endpoint_parses_outbound_and_return_without_provider_call(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {
+            "route_id": "1",
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "outbound_text": "Kikuyu Road–Waithaka, Naivasha Road – Kawangware",
+        "return_text": "Race Course –St. Peters, Clavers Church",
+    }
+    try:
+        status, result = post_gazette(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "parsed_needs_review"
+    assert [item["direction"] for item in result["directions"]] == ["outbound", "return"]
+    assert result["directions"][0]["source_text"] == payload["outbound_text"]
+
+
+def test_gazette_endpoint_resolves_exact_network_names_and_reports_no_geometry(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {"route_id": "1", "origin": "Kikuyu Town", "destination": "Eastleigh Section 3"},
+        "outbound_text": "Kikuyu Road, Unknown Road",
+        "network": {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature", "id": "osm-road-1",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {"name": "Kikuyu Road"},
+            }],
+        },
+    }
+    try:
+        status, result = post_gazette(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["resolution_summary"]["matched_road_instructions"] == 1
+    assert result["resolution_summary"]["unresolved_road_instructions"] == 1
+    assert result["resolution_summary"]["geometry_constructed"] is False
+
+
+def test_gazette_endpoint_requires_service_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_gazette(base_url, {}, token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+
+def post_gazette_reconstruct(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/gazette/reconstruct",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_gazette_reconstruct_endpoint_returns_candidate_geometry_without_provider_call(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    network = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature", "id": "road-a",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {"name": "Alpha Road"},
+            },
+            {
+                "type": "Feature", "id": "connector",
+                "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [36.82, -1.3]]},
+                "properties": {},
+            },
+            {
+                "type": "Feature", "id": "road-b",
+                "geometry": {"type": "LineString", "coordinates": [[36.82, -1.3], [36.83, -1.3]]},
+                "properties": {"name": "Beta Road"},
+            },
+        ],
+    }
+    parsed_route = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {"route_id": "pilot-1"},
+        "directions": [{
+            "direction": "outbound",
+            "instructions": [
+                {"sequence": 0, "instruction_type": "road", "source_text": "Alpha Road",
+                 "resolution_status": "matched", "matches": [{"feature_id": "road-a"}]},
+                {"sequence": 1, "instruction_type": "road", "source_text": "Beta Road",
+                 "resolution_status": "matched", "matches": [{"feature_id": "road-b"}]},
+            ],
+        }],
+    }
+    try:
+        status, result = post_gazette_reconstruct(base_url, {
+            "parsed_route": parsed_route, "network": network
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "candidate_needs_review"
+    assert result["candidate_geometry"]["features"][0]["geometry"]["type"] == "LineString"
+    assert result["source"]["notice_number"] == "16879"
+    assert result["candidate_geometry"]["features"][0]["properties"]["gazette_notice_number"] == "16879"
+    assert result["geometry_is_operationally_verified"] is False
+
+
+def test_gazette_reconstruct_endpoint_requires_service_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_gazette_reconstruct(
+            base_url, {"parsed_route": {}, "network": {}}, token="invalid"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
