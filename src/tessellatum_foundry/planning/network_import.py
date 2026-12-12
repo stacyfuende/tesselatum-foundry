@@ -62,17 +62,19 @@ def _edge_distance(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 def _shortest_paths(graph, origin):
     distances = {origin: 0.0}
+    lineage = {origin: ()}
     queue = [(0.0, origin)]
     while queue:
         cost, current = heapq.heappop(queue)
         if cost > distances.get(current, math.inf):
             continue
-        for neighbour, weight in graph.get(current, ()):
+        for neighbour, weight, source_id in graph.get(current, ()):
             candidate = cost + weight
             if candidate < distances.get(neighbour, math.inf):
                 distances[neighbour] = candidate
+                lineage[neighbour] = (*lineage[current], source_id)
                 heapq.heappush(queue, (candidate, neighbour))
-    return distances
+    return distances, lineage
 
 
 def prepare_stop_graph(
@@ -230,15 +232,15 @@ def prepare_stop_graph(
                 weight = _edge_distance(a_lonlat, b_lonlat)
                 if weight <= 0:
                     continue
-                graph[a].append((b, weight))
+                graph[a].append((b, weight, source_id))
                 if not one_way:
-                    graph[b].append((a, weight))
+                    graph[b].append((a, weight, source_id))
 
     public_stops = [{key: value for key, value in stop.items() if key != "vertex"}
                     for stop in snap_records]
     links = []
     for stop in snap_records:
-        distances = _shortest_paths(graph, stop["vertex"])
+        distances, lineage = _shortest_paths(graph, stop["vertex"])
         for destination in snap_records:
             if destination["stop_id"] == stop["stop_id"]:
                 continue
@@ -249,6 +251,7 @@ def prepare_stop_graph(
                     "to_stop_id": destination["stop_id"],
                     "cost_m": round(cost, 3),
                     "one_way": True,
+                    "source_feature_ids": list(dict.fromkeys(lineage[destination["vertex"]])),
                 })
 
     return {
@@ -270,6 +273,6 @@ def prepare_stop_graph(
             "Costs are geodesic segment distances, not travel times or verified road costs.",
             "Direction is read only from a boolean one_way property and follows source coordinate order.",
             "No access restrictions, turn restrictions, pedestrian transfer paths, service availability, demand, capacity, or licensing rights are inferred.",
-            "Source feature identifiers are retained for future provenance expansion but not yet emitted as per-edge lineage.",
+            "Per-link source feature IDs identify contributing input features but do not replace dataset-level licence, version, extraction-date, or attribution records.",
         ],
     }
