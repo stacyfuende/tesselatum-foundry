@@ -1461,6 +1461,7 @@ def create_server(
                             not isinstance(terminals, dict)
                             or not all(isinstance(terminals.get(role), dict) for role in ("origin", "destination"))
                             or not isinstance(intermediates, list)
+                            or any(not isinstance(anchor, dict) for anchor in intermediates)
                             or direction not in {"outbound", "return"}
                         ):
                             raise ValueError("Candidate place-anchor lineage is incomplete or has an invalid direction.")
