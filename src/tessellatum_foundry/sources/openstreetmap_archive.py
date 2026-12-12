@@ -35,7 +35,8 @@ class OpenStreetMapArtifactArchive:
             "retrieved_at": acquisition["retrieved_at"],
             "source_timestamp": acquisition["source_timestamp"],
             "query_sha256": acquisition["query_sha256"],
-            "area_of_interest_wgs84": acquisition["area_of_interest_wgs84"],
+            "area_of_interest_wgs84": acquisition.get("area_of_interest_wgs84"),
+            "requested_osm_way_ids": acquisition.get("requested_osm_way_ids"),
         }
         rights = {
             "license_id": "ODbL-1.0",
@@ -143,7 +144,8 @@ class OpenStreetMapArtifactArchive:
                     "endpoint": acquisition["endpoint"],
                     "query": acquisition["query"],
                     "query_sha256": acquisition["query_sha256"],
-                    "area_of_interest_wgs84": acquisition["area_of_interest_wgs84"],
+                    "area_of_interest_wgs84": acquisition.get("area_of_interest_wgs84"),
+                    "requested_osm_way_ids": acquisition.get("requested_osm_way_ids"),
                     "raw_response_sha256": acquisition["raw_response_sha256"],
                 },
                 "coverage_notes": acquisition["coverage_notes"],
