@@ -21,6 +21,7 @@ FIXTURES = {
     "recipe.schema.json": "recipe.valid.json",
     "run.schema.json": "run.valid.json",
     "validation-report.schema.json": "validation-report.valid.json",
+    "evidence-record.schema.json": "evidence-record.valid.json",
 }
 
 
