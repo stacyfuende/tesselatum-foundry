@@ -1943,7 +1943,7 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
 
     assert status == 200
     assert result["status"] == "candidate_needs_review"
-    assert result["directions"][0]["status"] == "candidate_needs_review"
+    assert result["directions"][0]["status"] == "connected_road_sequence_candidate_needs_review"
     assert result["candidate_geometry"]["type"] == "FeatureCollection"
     assert result["candidate_geometry_artifact"]["metadata"]["artifact_role"] == "gazette_route_candidate_geometry"
     assert result["candidate_geometry_artifact"]["metadata"]["route_approval_status"] == "not_approved"
