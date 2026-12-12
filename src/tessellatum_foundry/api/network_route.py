@@ -1465,6 +1465,12 @@ def create_server(
                             or direction not in {"outbound", "return"}
                         ):
                             raise ValueError("Candidate place-anchor lineage is incomplete or has an invalid direction.")
+                        if any(
+                            isinstance(anchor.get("sequence"), bool)
+                            or not isinstance(anchor.get("sequence"), int)
+                            for anchor in intermediates
+                        ):
+                            raise ValueError("Each approved intermediate place anchor needs an integer Gazette instruction sequence.")
                         start_role, end_role = (
                             ("destination", "origin") if direction == "return"
                             else ("origin", "destination")
