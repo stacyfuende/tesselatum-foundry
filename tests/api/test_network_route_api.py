@@ -623,3 +623,37 @@ def test_gazette_instruction_waypoint_endpoint_enforces_road_stage_order(tmp_pat
     assert segment["road_instruction_sequences"] == [0, 1]
     assert segment["ordered_source_feature_ids"] == ["road-a", "connector", "road-b"]
     assert segment["connector_source_feature_ids"] == ["connector"]
+
+
+def test_gazette_reconstruction_fails_closed_when_turn_restrictions_are_supplied(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "parsed_route": {
+            "route": {"route_id": "turn-restriction-test"},
+            "source": {"publication": "Test Gazette"},
+            "directions": [{"direction": "outbound", "instructions": []}],
+        },
+        "network": {
+            "type": "FeatureCollection",
+            "features": [],
+            "turn_restrictions": [{
+                "id": "restriction-1",
+                "from_feature_id": "road-a",
+                "via_node_id": "junction-1",
+                "to_feature_id": "road-b",
+                "restriction": "no_left_turn",
+                "source_id": "osm-relation-123",
+            }],
+        },
+    }
+    try:
+        status, result = post_gazette_reconstruct(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 200
+    assert result["status"] == "blocked_by_unapplied_turn_restrictions"
+    assert result["turn_restriction_count"] == 1
+    assert result["candidate_geometry"]["features"] == []
+    assert result["geometry_is_operationally_verified"] is False
