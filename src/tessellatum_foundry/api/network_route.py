@@ -1185,6 +1185,7 @@ def create_server(
                         raise ValueError("Review queue is missing its preserved route direction specification.")
                     place_anchor_lineage = None
                     approved_terminal_anchors = {}
+                    approved_intermediate_anchors = []
                     if "place_review_artifact" in request:
                         place_ref = request["place_review_artifact"]
                         if (
