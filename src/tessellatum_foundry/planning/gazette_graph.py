@@ -869,7 +869,7 @@ def reconstruct_gazette_route(
             instruction_diagnostics[anchor["sequence"]] = anchor_diagnostics[key]
         direction_nodes = {}
         direction_diagnostics = {}
-        if anchor_input:
+        if all(isinstance(value, dict) for value in supplied_anchors.values()):
             if any(anchor_diagnostics[key]["status"] != "snapped" for key in ("origin", "destination")):
                 results.append({
                     "direction": direction.get("direction"),
