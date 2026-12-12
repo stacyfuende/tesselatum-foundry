@@ -11,6 +11,8 @@ from tessellatum_foundry.sources.openstreetmap import (
     OpenStreetMapAcquisitionError,
     acquire_current_roads,
     build_overpass_query,
+    build_overpass_way_ids_query,
+    acquire_current_ways,
 )
 
 
@@ -114,3 +116,37 @@ def test_requires_https_and_timezone_aware_retrieval_time():
             transport=lambda *_: _response(),
             retrieved_at=datetime(2026, 12, 12, 10, 5),
         )
+
+
+def test_route_scoped_query_requests_only_way_ids_and_referencing_restrictions():
+    query = build_overpass_way_ids_query([100, 200, 100])
+    assert "way(id:100,200)" in query
+    assert "rel(bw.routeways)" in query
+    assert "bbox" not in query
+    with pytest.raises(ValueError):
+        build_overpass_way_ids_query([0])
+    with pytest.raises(ValueError):
+        build_overpass_way_ids_query([True])
+
+
+def test_route_scoped_acquisition_records_requested_missing_and_returned_ids():
+    calls = []
+
+    def transport(endpoint, payload, timeout, user_agent):
+        calls.append(parse_qs(payload.decode())["data"][0])
+        return _response()
+
+    result = acquire_current_ways(
+        [100, 999],
+        transport=transport,
+        retrieved_at=datetime(2026, 12, 12, 10, 5, tzinfo=UTC),
+    )
+    assert len(calls) == 1
+    assert "way(id:100,999)" in calls[0]
+    assert "rel(bw.routeways)" in calls[0]
+    assert result.acquisition["requested_osm_way_ids"] == [100, 999]
+    assert result.acquisition["acquired_osm_way_ids"] == [100]
+    assert result.acquisition["missing_osm_way_ids"] == [999]
+    assert result.acquisition["area_of_interest_wgs84"] is None
+    assert result.feature_collection["features"][0]["id"] == "way/100"
+    assert result.restriction_relations[0]["id"] == 200
