@@ -77,3 +77,78 @@ def test_candidate_validation_rejects_invalid_tolerance():
         assert "source_tolerance_m" in str(error)
     else:
         raise AssertionError("A zero source tolerance must be rejected.")
+
+
+def _approved_place_anchors():
+    return [
+        {
+            "source_id": "origin-point", "coordinates": [36.8, -1.3],
+            "max_snap_distance_m": 10, "position": "route_start",
+        },
+        {
+            "source_id": "gpo-point", "coordinates": [36.81, -1.3],
+            "max_snap_distance_m": 10, "position": "intermediate", "sequence": 1,
+        },
+        {
+            "source_id": "destination-point", "coordinates": [36.82, -1.3],
+            "max_snap_distance_m": 10, "position": "route_end",
+        },
+    ]
+
+
+def test_candidate_validation_checks_approved_place_anchors_and_route_order():
+    result = validate_gazette_candidate(
+        _candidate(), _roads(), required_place_anchors=_approved_place_anchors()
+    )
+
+    assert result["passed"] is True
+    assert result["checks"]["approved_place_anchors_present"] is True
+    assert result["checks"]["approved_place_anchor_order_preserved"] is True
+    assert [item["position"] for item in result["place_anchor_checks"]] == [
+        "route_start", "intermediate", "route_end",
+    ]
+
+
+def test_candidate_validation_fails_when_approved_place_anchor_is_not_on_route():
+    anchors = _approved_place_anchors()
+    anchors[1]["coordinates"] = [36.815, -1.29]
+    result = validate_gazette_candidate(
+        _candidate(), _roads(), required_place_anchors=anchors
+    )
+
+    assert result["passed"] is False
+    assert result["checks"]["approved_place_anchors_present"] is False
+    assert any(
+        issue["code"] == "approved_place_anchor_not_on_candidate_geometry"
+        for issue in result["issues"]
+    )
+
+
+def test_candidate_validation_fails_when_anchor_order_differs_from_gazette_sequence():
+    anchors = _approved_place_anchors()
+    anchors.insert(2, {
+        "source_id": "market-point", "coordinates": [36.815, -1.3],
+        "max_snap_distance_m": 10, "position": "intermediate", "sequence": 2,
+    })
+    anchors[1]["coordinates"] = [36.818, -1.3]
+    anchors[1]["sequence"] = 1
+    result = validate_gazette_candidate(
+        _candidate(), _roads(), required_place_anchors=anchors
+    )
+
+    assert result["passed"] is False
+    assert result["checks"]["approved_place_anchors_present"] is True
+    assert result["checks"]["approved_place_anchor_order_preserved"] is False
+    assert any(
+        issue["code"] == "approved_place_anchor_order_not_preserved"
+        for issue in result["issues"]
+    )
+
+
+def test_candidate_validation_rejects_malformed_required_place_anchor_records():
+    try:
+        validate_gazette_candidate(_candidate(), _roads(), required_place_anchors=[None])
+    except ValueError as error:
+        assert "must be an object" in str(error)
+    else:
+        raise AssertionError("Malformed required place anchors must be rejected.")
