@@ -926,3 +926,77 @@ def test_spatial_operation_discovery_describes_available_and_composed_capabiliti
     assert operations["vector.buffer"]["execution"] == "/v1/spatial/operations/execute"
     assert operations["vector.reproject"]["status"] == "available_as_recipe_step"
     assert result["discovery_version"] == "1.0.0"
+
+
+def get_spatial_execution(base_url, execution_id, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/spatial/operations/executions/{urllib.parse.quote(execution_id, safe=':')}",
+        headers={"Authorization": f"Bearer {token}"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_spatial_execution_can_be_retrieved_after_execute_response(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "id": "nairobi-point",
+            "geometry": {"type": "Point", "coordinates": [320000, 9850000]},
+            "properties": {"name": "Nairobi"},
+        }],
+    }
+    try:
+        status, executed = post_spatial_execute(base_url, {
+            "features": features, "input_crs": "EPSG:32737",
+            "distance": 500, "unit": "metres",
+        })
+        assert status == 200, executed
+        retrieved_status, retrieved = get_spatial_execution(base_url, executed["execution_id"])
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert retrieved_status == 200
+    assert retrieved["execution_id"] == executed["execution_id"]
+    assert retrieved["status"] == "succeeded"
+    assert len(retrieved["runs"]) == 1
+    assert len(retrieved["validation_reports"]) == 1
+    assert len(retrieved["artifacts"]) == 1
+    assert retrieved["result"]["features"][0]["properties"]["name"] == "Nairobi"
+
+
+def test_spatial_execution_retrieval_requires_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = get_spatial_execution(
+            base_url, "recipe-execution:00000000-0000-0000-0000-000000000000",
+            token="invalid",
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+
+def test_spatial_execution_retrieval_returns_not_found_for_unknown_id(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = get_spatial_execution(
+            base_url, "recipe-execution:00000000-0000-0000-0000-000000000000"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 404
+    assert result["error"]["code"] == "execution_not_found"
