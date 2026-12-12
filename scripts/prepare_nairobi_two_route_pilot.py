@@ -19,6 +19,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from tessellatum_foundry.planning.network_design import design_candidate_corridors
+from tessellatum_foundry.planning.network_import import prepare_stop_graph
 from shapely.geometry import LineString, mapping, shape
 from shapely.ops import transform
 
@@ -129,6 +131,7 @@ def main() -> None:
     summary = {
         "pilot": "Nairobi two-route network preparation",
         "routing_api_calls": 0,
+        "foundry_http_api_calls": 0,
         "routing_api_policy": "No provider route calculation is performed by this preparation script.",
         "sources": [
             {
@@ -160,7 +163,6 @@ def main() -> None:
         lon0, lat0 = route_shape.centroid.x, route_shape.centroid.y
         local = CRS.from_proj4(f"+proj=aeqd +lat_0={lat0} +lon_0={lon0} +datum=WGS84 +units=m +no_defs")
         fwd = Transformer.from_crs("EPSG:4326", local, always_xy=True).transform
-        inv = Transformer.from_crs(local, "EPSG:4326", always_xy=True).transform
         corridor = shp_transform(fwd, route_shape).buffer(CORRIDOR_BUFFER_M)
         selected_features = []
         vertices = 0
@@ -213,6 +215,34 @@ def main() -> None:
         stops_doc = {"type": "FeatureCollection", "features": stop_features}
         (args.out / f"{stem}-network.geojson").write_text(json.dumps(network_doc), encoding="utf-8")
         (args.out / f"{stem}-stops.geojson").write_text(json.dumps(stops_doc), encoding="utf-8")
+
+        # Run graph preparation and candidate sequencing locally. No HTTP or
+        # external routing-provider calls are made by this pilot.
+        prepared = prepare_stop_graph(network_doc, stops_doc, snap_tolerance_m=100.0)
+        if len(prepared["links"]) > 2000:
+            raise ValueError(
+                f"Route {route_id} produced {len(prepared['links'])} directed stop links; "
+                "the preview planner accepts at most 2000. Use a shorter pilot trip."
+            )
+        required_ids = [feature["id"] for feature in stop_features[1:-1]]
+        candidate = design_candidate_corridors({
+            "stops": [
+                {"stop_id": stop["stop_id"], "name": stop["name"]}
+                for stop in prepared["stops"]
+            ],
+            "links": prepared["links"],
+            "terminal_pairs": [{
+                "origin_stop_id": stop_features[0]["id"],
+                "destination_stop_id": stop_features[-1]["id"],
+            }],
+            "required_stop_ids": required_ids,
+        })
+        (args.out / f"{stem}-prepared-graph.json").write_text(
+            json.dumps(prepared, indent=2), encoding="utf-8"
+        )
+        (args.out / f"{stem}-candidate.json").write_text(
+            json.dumps(candidate, indent=2), encoding="utf-8"
+        )
         route = route_rows[route_id]
         summary["routes"].append({
             "route_id": route_id,
@@ -224,7 +254,10 @@ def main() -> None:
             "street_feature_count": len(selected_features),
             "street_vertex_count": vertices,
             "corridor_buffer_m": CORRIDOR_BUFFER_M,
-            "files": [f"{stem}-network.geojson", f"{stem}-stops.geojson"],
+            "files": [f"{stem}-network.geojson", f"{stem}-stops.geojson", f"{stem}-prepared-graph.json", f"{stem}-candidate.json"],
+            "graph_diagnostics": prepared["diagnostics"],
+            "candidate_status": candidate["status"],
+            "candidate_route_count": sum(1 for item in candidate["candidates"] if item["status"] == "candidate"),
             "route_shape_role": "corridor selection only; not used as street routing geometry",
         })
 
