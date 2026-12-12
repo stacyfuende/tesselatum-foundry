@@ -1497,27 +1497,29 @@ def test_gazette_reconstruction_consumes_paired_immutable_osm_artifacts(tmp_path
 
 
 def test_gazette_reconstruction_rejects_mismatched_osm_artifact_acquisitions(tmp_path):
-    server, thread, base_url = start_server(
-        tmp_path, osm_transport=lambda *_: _osm_overpass_response()
-    )
+    responses = [_osm_overpass_response(), _osm_overpass_response().replace(b"Example Road", b"Other Road")]
+    def transport(*_):
+        return responses.pop(0)
+
+    server, thread, base_url = start_server(tmp_path, osm_transport=transport)
     parsed_route = {
         "source": {"publication": "Kenya Gazette", "notice_number": "16879"},
         "route": {"route_id": "pilot-1"},
         "directions": [{"direction": "outbound", "instructions": []}],
     }
     try:
-        status, acquisition = post_osm_acquisition(base_url, {
+        first_status, first = post_osm_acquisition(base_url, {
             "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
         })
-        assert status == 201, acquisition
+        second_status, second = post_osm_acquisition(base_url, {
+            "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
+        })
+        assert first_status == second_status == 201
         bad_status, result = post_gazette_reconstruct(base_url, {
             "parsed_route": parsed_route,
             "network_artifacts": {
-                "roads": acquisition["artifacts"]["roads"],
-                "restrictions": {
-                    "artifact_id": "osm.not-the-same-acquisition.restrictions",
-                    "version": "1.0.0",
-                },
+                "roads": first["artifacts"]["roads"],
+                "restrictions": second["artifacts"]["restrictions"],
             },
         })
     finally:
@@ -1525,5 +1527,6 @@ def test_gazette_reconstruction_rejects_mismatched_osm_artifact_acquisitions(tmp
         server.server_close()
         thread.join(timeout=2)
 
-    assert bad_status == 404
-    assert result["error"]["code"] == "network_artifact_not_found"
+    assert bad_status == 422
+    assert result["error"]["code"] == "network_artifact_rejected"
+    assert "same OSM acquisition" in result["error"]["message"]
