@@ -35,6 +35,7 @@ class EvidenceRecordStore:
         checksum = hashlib.sha256(self._canonical_json(candidate)).hexdigest()
         candidate["checksum"] = {"algorithm": "sha256", "value": checksum}
         self.contracts.validate("evidence-record.schema.json", candidate)
+        self._validate_references(candidate)
         path = self._record_path(
             candidate["record_type"], candidate["record_id"], candidate["version"]
         )
@@ -77,6 +78,65 @@ class EvidenceRecordStore:
                 f"Evidence record {record_id}@{version} failed checksum verification."
             )
         return record
+
+    def _validate_references(self, record: dict[str, Any]) -> None:
+        """Resolve typed evidence edges before committing a new record."""
+        record_type = record["record_type"]
+        if record_type == "acquisition":
+            self.get_record(
+                "source",
+                record["source_ref"]["record_id"],
+                record["source_ref"]["version"],
+            )
+        elif record_type == "observation":
+            source_ref = record["source_ref"]
+            acquisition_ref = record["acquisition_ref"]
+            self.get_record("source", source_ref["record_id"], source_ref["version"])
+            acquisition = self.get_record(
+                "acquisition", acquisition_ref["record_id"], acquisition_ref["version"]
+            )
+            if acquisition["source_ref"] != source_ref:
+                raise EvidenceRecordIntegrityError(
+                    "Observation source does not match its acquisition's source."
+                )
+        elif record_type == "claim":
+            for field in ("supporting_observation_refs", "contradicting_observation_refs"):
+                for reference in record["payload"][field]:
+                    self.get_record(
+                        "observation", reference["record_id"], reference["version"]
+                    )
+        elif record_type == "assessment":
+            for reference in record.get("links", []):
+                self._resolve_untyped_reference(reference)
+        elif record_type == "change_event":
+            before = record["payload"]["before_ref"]
+            after = record["payload"]["after_ref"]
+            if before == after:
+                raise EvidenceRecordIntegrityError(
+                    "A change event must compare two distinct evidence records."
+                )
+            self._resolve_untyped_reference(before)
+            self._resolve_untyped_reference(after)
+
+    def _resolve_untyped_reference(self, reference: dict[str, str]) -> dict[str, Any]:
+        matches = []
+        for record_type in (
+            "source", "acquisition", "observation", "claim", "assessment", "change_event"
+        ):
+            try:
+                matches.append(
+                    self.get_record(
+                        record_type, reference["record_id"], reference["version"]
+                    )
+                )
+            except FileNotFoundError:
+                continue
+        if len(matches) != 1:
+            raise EvidenceRecordIntegrityError(
+                f"Evidence reference {reference['record_id']}@{reference['version']} "
+                f"resolved to {len(matches)} records; expected exactly one."
+            )
+        return matches[0]
 
     def list_records(self, record_type: str) -> list[dict[str, Any]]:
         if record_type not in {
