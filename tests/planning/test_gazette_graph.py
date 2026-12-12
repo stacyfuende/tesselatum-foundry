@@ -593,3 +593,50 @@ def test_out_of_order_intermediate_anchor_before_first_road_fails_closed():
 
     assert result["directions"][0]["status"] == "intermediate_anchor_precedes_first_road"
     assert result["directions"][0]["geometry"] is None
+
+
+def test_multiple_intermediate_anchors_are_visited_in_gazette_sequence():
+    network = _network()
+    network["features"][1]["properties"]["oneway"] = "yes"
+    parsed = _parsed("Alpha Road, GPO, Market Square, Beta Road", network)
+    parsed["directions"][0]["instruction_anchors"] = [
+        {
+            "sequence": 1, "source_id": "place-gpo",
+            "coordinates": [36.815, -1.3], "max_snap_distance_m": 20,
+        },
+        {
+            "sequence": 2, "source_id": "place-market",
+            "coordinates": [36.818, -1.3], "max_snap_distance_m": 20,
+        },
+    ]
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+    coordinates = direction["geometry"]["coordinates"]
+    gpo_index = next(i for i, point in enumerate(coordinates) if abs(point[0] - 36.815) < 0.00001)
+    market_index = next(i for i, point in enumerate(coordinates) if abs(point[0] - 36.818) < 0.00001)
+
+    assert direction["status"] == "connected_road_sequence_candidate_needs_review"
+    assert [item["sequence"] for item in direction["intermediate_place_anchors"]] == [1, 2]
+    assert gpo_index < market_index
+
+
+def test_reverse_order_intermediate_anchors_do_not_get_silently_reordered():
+    network = _network()
+    network["features"][1]["properties"]["oneway"] = "yes"
+    parsed = _parsed("Alpha Road, Market Square, GPO, Beta Road", network)
+    parsed["directions"][0]["instruction_anchors"] = [
+        {
+            "sequence": 1, "source_id": "place-market",
+            "coordinates": [36.818, -1.3], "max_snap_distance_m": 20,
+        },
+        {
+            "sequence": 2, "source_id": "place-gpo",
+            "coordinates": [36.815, -1.3], "max_snap_distance_m": 20,
+        },
+    ]
+
+    result = reconstruct_gazette_route(parsed, network)
+
+    assert result["directions"][0]["status"] == "intermediate_anchor_disconnected"
+    assert result["directions"][0]["geometry"] is None
