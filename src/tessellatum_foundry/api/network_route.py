@@ -55,7 +55,7 @@ from tessellatum_foundry.sources.openstreetmap import (
     acquire_current_roads,
 )
 from tessellatum_foundry.sources.openstreetmap_archive import OpenStreetMapArtifactArchive
-from tessellatum_foundry.planning.route_review import (
+from tessellatum_foundry.planning.gazette_validation import (\n    GazetteValidationError,\n    validate_gazette_candidate,\n)\nfrom tessellatum_foundry.planning.route_review import (
     build_direction_review_queues,
     record_candidate_decision,
     route_review_readiness,
@@ -621,7 +621,7 @@ def create_server(
                             "path": "/v1/network/gazette/reviews/reconstruct",
                             "authentication": "Bearer token required",
                         },
-                        "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
+                        "gazette_review_validate": {"method": "POST", "path": "/v1/network/gazette/reviews/validate", "authentication": "Bearer token required"},\n                        "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
                         "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
                         "spatial_operation_execute": {"method": "POST", "path": "/v1/spatial/operations/execute", "authentication": "Bearer token required"},
@@ -675,7 +675,7 @@ def create_server(
                 "/v1/network/gazette/reconstruct",
                 "/v1/network/gazette/reviews/create",
                 "/v1/network/gazette/reviews/decisions",
-                "/v1/network/gazette/reviews/reconstruct",
+                "/v1/network/gazette/reviews/reconstruct",\n                "/v1/network/gazette/reviews/validate",
                 "/v1/network/gazette/waypoints/reconstruct",
                 "/v1/network/gazette/waypoints/instructions/reconstruct",
                 "/v1/spatial/operations/plan",
@@ -1103,6 +1103,87 @@ def create_server(
                     self._json(404, {"error": {"code": "review_or_network_artifact_not_found", "message": "A referenced review or network Artifact does not exist."}})
                 except (ArtifactIntegrityError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError, GazetteGraphError) as error:
                     self._json(422, {"error": {"code": "reviewed_reconstruction_rejected", "message": str(error)}})
+                return
+            if endpoint == "/v1/network/gazette/reviews/validate":
+                if not isinstance(request, dict) or set(request) != {"candidate_artifact"}:
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain candidate_artifact."}})
+                    return
+                reference = request.get("candidate_artifact")
+                if (
+                    not isinstance(reference, dict)
+                    or set(reference) != {"artifact_id", "version"}
+                    or not all(isinstance(reference[key], str) and reference[key].strip() for key in ("artifact_id", "version"))
+                ):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "candidate_artifact must contain artifact_id and version."}})
+                    return
+                try:
+                    candidate_artifact = foundry.get_artifact(reference["artifact_id"], reference["version"])
+                    candidate_metadata = candidate_artifact.get("metadata", {})
+                    if (
+                        candidate_artifact.get("media_type") != _ROUTE_MEDIA
+                        or candidate_metadata.get("artifact_role") != "gazette_route_candidate_geometry"
+                        or candidate_artifact.get("spatial", {}).get("crs") != _WGS84
+                    ):
+                        raise ValueError("candidate_artifact is not a WGS84 Gazette candidate geometry Artifact.")
+                    candidate = json.loads(foundry.read_artifact(candidate_artifact).decode("utf-8"))
+                    roads_reference = candidate_metadata.get("roads_artifact", {})
+                    if not isinstance(roads_reference, dict) or not all(
+                        isinstance(roads_reference.get(key), str) and roads_reference[key].strip()
+                        for key in ("artifact_id", "version", "checksum")
+                    ):
+                        raise ValueError("Candidate Artifact is missing immutable roads Artifact lineage.")
+                    roads_artifact = foundry.get_artifact(roads_reference["artifact_id"], roads_reference["version"])
+                    if roads_artifact.get("checksum", {}).get("value") != roads_reference["checksum"]:
+                        raise ValueError("Candidate Artifact roads checksum does not match the referenced source Artifact.")
+                    if (
+                        roads_artifact.get("media_type") != _ROUTE_MEDIA
+                        or roads_artifact.get("spatial", {}).get("crs") != _WGS84
+                        or roads_artifact.get("metadata", {}).get("artifact_role") != "derived_road_network"
+                    ):
+                        raise ValueError("Referenced roads Artifact is not a WGS84 Foundry derived road network.")
+                    roads = json.loads(foundry.read_artifact(roads_artifact).decode("utf-8"))
+                    report = validate_gazette_candidate(candidate, roads)
+                    report_payload = json.dumps(
+                        report, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
+                    ).encode("utf-8")
+                    report_artifact = foundry.store_artifact(
+                        artifact_id=f"gazette.validation.{uuid.uuid4().hex}",
+                        version="1.0.0",
+                        content=report_payload,
+                        created_by="foundry-api-service",
+                        media_type="application/json",
+                        format_name="Foundry Gazette Candidate Validation Report JSON",
+                        rights=roads_artifact.get("rights"),
+                        metadata={
+                            "artifact_role": "gazette_route_validation_report",
+                            "candidate_artifact": {
+                                "artifact_id": candidate_artifact["artifact_id"],
+                                "version": candidate_artifact["version"],
+                                "checksum": candidate_artifact["checksum"]["value"],
+                            },
+                            "roads_artifact": roads_reference,
+                            "validation_status": report["status"],
+                            "route_approval_status": "not_approved",
+                        },
+                    )
+                    self._json(200, {
+                        "validation": report,
+                        "validation_report_artifact": report_artifact,
+                        "candidate_artifact": {
+                            "artifact_id": candidate_artifact["artifact_id"],
+                            "version": candidate_artifact["version"],
+                            "checksum": candidate_artifact["checksum"]["value"],
+                        },
+                        "limitations": [
+                            "This endpoint performs independent geometry and cited-source coverage checks only.",
+                            "A passing result is not a route approval or proof of legal bus access, turn compliance or operational suitability.",
+                            "The trusted application must keep this report linked to the current review revision.",
+                        ],
+                    })
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "candidate_or_source_artifact_not_found", "message": "A referenced candidate or source Artifact does not exist."}})
+                except (ArtifactIntegrityError, UnicodeDecodeError, json.JSONDecodeError, GazetteValidationError, ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "gazette_candidate_validation_rejected", "message": str(error)}})
                 return
             if endpoint == "/v1/network/gazette/reviews/decisions":
                 if (
