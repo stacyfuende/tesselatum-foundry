@@ -1,0 +1,193 @@
+"""Source-backed, analyst-controlled Gazette place identity review.
+
+This module records point-gazetteer matches as candidates only. It never promotes
+coordinates into route anchors or claims that selected places constrain geometry.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+from tessellatum_foundry.planning.gazette_route import (
+    GazetteRouteError,
+    resolve_place_references,
+)
+
+_DECISIONS = {"select", "reject", "needs_more_evidence"}
+
+
+def build_place_review_queue(
+    parsed_route: dict[str, Any],
+    gazetteer: dict[str, Any],
+    *,
+    gazetteer_artifact: dict[str, Any],
+) -> dict[str, Any]:
+    """Create an immutable-ready place review payload tied to one source Artifact."""
+    if not isinstance(gazetteer_artifact, dict):
+        raise ValueError("gazetteer_artifact must be an Artifact reference.")
+    required = ("artifact_id", "version", "checksum")
+    if any(not isinstance(gazetteer_artifact.get(key), str) or not gazetteer_artifact[key].strip()
+           for key in required):
+        raise ValueError("gazetteer_artifact needs artifact_id, version and checksum.")
+    if gazetteer_artifact.get("artifact_role") != "place_gazetteer":
+        raise ValueError("gazetteer Artifact must have role place_gazetteer.")
+    if not isinstance(gazetteer_artifact.get("crs"), dict) or gazetteer_artifact["crs"] != {
+        "authority": "EPSG", "code": 4326
+    }:
+        raise ValueError("place_gazetteer Artifact must be WGS84 (EPSG:4326).")
+    try:
+        resolved = resolve_place_references(parsed_route, gazetteer)
+    except GazetteRouteError as error:
+        raise ValueError(str(error)) from error
+
+    entries: list[dict[str, Any]] = []
+
+    def add_entry(entry_id: str, role: str, sequence: int | None, label: str, matches: list[dict[str, Any]]) -> None:
+        candidates = []
+        for match in matches:
+            candidates.append({
+                "source_id": match["source_id"],
+                "name": match["name"],
+                "coordinates": list(match["coordinates"]),
+                "feature_type": match.get("feature_type", "place"),
+                "source_record": {
+                    "source": match.get("source"),
+                    "source_version": match.get("source_version"),
+                    "licence": match.get("licence"),
+                },
+                "gazetteer_artifact": {
+                    "artifact_id": gazetteer_artifact["artifact_id"],
+                    "version": gazetteer_artifact["version"],
+                    "checksum": gazetteer_artifact["checksum"],
+                },
+                "decision": "pending",
+                "review": None,
+            })
+        entries.append({
+            "entry_id": entry_id,
+            "role": role,
+            "sequence": sequence,
+            "gazette_text": label,
+            "status": "pending_review" if candidates else "unresolved",
+            "selected_source_id": None,
+            "candidates": candidates,
+        })
+
+    route = resolved.get("route", {})
+    terminal = route.get("place_resolution", {})
+    for role in ("origin", "destination"):
+        item = terminal.get(role, {})
+        label = item.get("query")
+        if isinstance(label, str) and label.strip():
+            add_entry(f"terminal-{role}", role, None, label, item.get("matches", []))
+
+    for direction in resolved.get("directions", []):
+        label = direction.get("direction")
+        for sequence, instruction in enumerate(direction.get("instructions", [])):
+            if instruction.get("instruction_type") not in {"terminal", "junction", "landmark"}:
+                continue
+            add_entry(
+                f"{label}-{sequence:04d}",
+                instruction.get("instruction_type", "place"),
+                sequence,
+                instruction.get("source_text", ""),
+                instruction.get("place_matches", []),
+            )
+
+    return {
+        "workflow": "gazette-place-identity-review",
+        "version": "1.0.0",
+        "route_id": route.get("route_id"),
+        "source": deepcopy(resolved.get("source", {})),
+        "gazetteer_artifact": {
+            "artifact_id": gazetteer_artifact["artifact_id"],
+            "version": gazetteer_artifact["version"],
+            "checksum": gazetteer_artifact["checksum"],
+            "artifact_role": "place_gazetteer",
+            "crs": {"authority": "EPSG", "code": 4326},
+        },
+        "entries": entries,
+        "status": "review_required",
+        "geometry_constraint_status": "not_integrated",
+        "route_approval_status": "not_approved",
+        "limitations": [
+            "Gazetteer matches are source-backed identity candidates, not approved route anchors.",
+            "Selecting a place records analyst identity review only; it does not constrain reconstructed geometry.",
+            "Only exact normalized canonical names and explicitly supplied aliases are matched.",
+            "Missing, incomplete or ambiguous Gazette instructions remain unresolved; no stages are inferred.",
+        ],
+    }
+
+
+def record_place_candidate_decision(
+    queue: dict[str, Any],
+    *,
+    entry_id: str,
+    source_id: str,
+    decision: str,
+    reviewer: str,
+    reviewed_at: str,
+    rationale: str,
+) -> dict[str, Any]:
+    """Return a copied queue with one explicit place-candidate decision."""
+    if not isinstance(queue, dict) or queue.get("workflow") != "gazette-place-identity-review":
+        raise ValueError("queue is not a Gazette place identity review queue.")
+    if decision not in _DECISIONS:
+        raise ValueError(f"decision must be one of {sorted(_DECISIONS)}.")
+    for field, value in (("reviewer", reviewer), ("reviewed_at", reviewed_at), ("rationale", rationale)):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} must be a non-empty string.")
+    updated = deepcopy(queue)
+    entry = next((item for item in updated["entries"] if item["entry_id"] == entry_id), None)
+    if entry is None:
+        raise ValueError(f"unknown entry_id: {entry_id}")
+    candidate = next((item for item in entry["candidates"] if item["source_id"] == source_id), None)
+    if candidate is None:
+        raise ValueError(f"source_id is not a candidate for {entry_id}: {source_id}")
+
+    if decision == "select":
+        for other in entry["candidates"]:
+            if other["source_id"] != source_id and other["decision"] == "select":
+                other["decision"] = "pending"
+                other["review"] = None
+        entry["selected_source_id"] = source_id
+        entry["status"] = "selected"
+    else:
+        candidate["decision"] = decision
+        if entry["selected_source_id"] == source_id:
+            entry["selected_source_id"] = None
+        entry["status"] = (
+            "selected" if entry["selected_source_id"] else
+            "pending_review" if any(item["decision"] == "pending" for item in entry["candidates"])
+            else "unresolved" if decision == "reject" else "needs_more_evidence"
+        )
+    candidate["decision"] = decision
+    candidate["review"] = {
+        "decision": decision,
+        "reviewer": reviewer,
+        "reviewed_at": reviewed_at,
+        "rationale": rationale,
+    }
+    updated["status"] = (
+        "place_identities_selected"
+        if all(item["status"] == "selected" for item in updated["entries"])
+        else "review_required"
+    )
+    return updated
+
+
+def place_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
+    """Report identity-review completeness without implying geometry readiness."""
+    if not isinstance(queue, dict) or queue.get("workflow") != "gazette-place-identity-review":
+        raise ValueError("queue is not a Gazette place identity review queue.")
+    selected = [item["entry_id"] for item in queue["entries"] if item["status"] == "selected"]
+    unresolved = [item["entry_id"] for item in queue["entries"] if item["status"] != "selected"]
+    return {
+        "status": "place_identities_selected" if not unresolved else "review_required",
+        "selected_entry_ids": selected,
+        "unresolved_entry_ids": unresolved,
+        "ready_for_place_identity_review": not unresolved,
+        "ready_for_geometry_constraints": False,
+        "geometry_constraint_status": "not_integrated",
+        "route_approval_status": "not_approved",
+    }
