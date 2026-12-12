@@ -180,3 +180,8 @@ network completeness, positional accuracy, road legality, turn-restriction
 coverage, full graph connectedness, or historical validity. The regression
 tests use synthetic fixtures only; they are not measurements of any Nairobi
 extract.
+
+
+## Human-in-the-loop reconstruction
+
+The target product workflow is now documented in the [Route reconstruction review workflow](route-reconstruction-review-workflow.md) and [ADR-048](../decisions/048-human-in-the-loop-gazette-route-reconstruction.md). RouteTool is the review workspace; Foundry performs source acquisition, candidate generation, network reconstruction, validation and artifact/report generation. The initial `planning.route_review` module creates ordered direction-specific review queues and records explicit analyst decisions. It is a review contract only: a routable source graph, geometry reconstruction engine, persistent job API and report generator remain implementation work. The existing point-to-point `network.route` API is not a substitute for Gazette-to-network reconstruction.
