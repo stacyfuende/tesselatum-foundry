@@ -1603,6 +1603,67 @@ def test_gazette_reconstruction_enforces_resolved_osm_turn_restriction_from_arti
     assert result["geometry_is_operationally_verified"] is False
 
 
+def test_gazette_reconstruction_resolves_unmatched_road_names_from_osm_artifact(tmp_path):
+    server, thread, base_url = start_server(
+        tmp_path, osm_transport=lambda *_: _osm_overpass_response()
+    )
+    parsed_route = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {"route_id": "unmatched-road-test"},
+        "directions": [{
+            "direction": "outbound",
+            "instructions": [{
+                "sequence": 0,
+                "instruction_type": "road",
+                "source_text": "Example Road",
+                "normalized_text": "example road",
+                "resolution_status": "unresolved",
+                "matches": [],
+            }],
+        }],
+    }
+    try:
+        acquisition_status, acquisition = post_osm_acquisition(base_url, {
+            "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
+        })
+        assert acquisition_status == 201, acquisition
+        status, result = post_gazette_reconstruct(base_url, {
+            "parsed_route": parsed_route,
+            "network_artifacts": {
+                "roads": {
+                    "artifact_id": acquisition["artifacts"]["roads"]["artifact_id"],
+                    "version": acquisition["artifacts"]["roads"]["version"],
+                },
+                "restrictions": {
+                    "artifact_id": acquisition["artifacts"]["restrictions"]["artifact_id"],
+                    "version": acquisition["artifacts"]["restrictions"]["version"],
+                },
+            },
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200, result
+    assert result["road_name_resolution"] == {
+        "matched_road_instructions": 1,
+        "ambiguous_road_instructions": 0,
+        "unresolved_road_instructions": 0,
+        "geometry_constructed": False,
+    }
+    resolved = result["resolved_route_specification"]["directions"][0]["instructions"][0]
+    assert resolved["resolution_status"] == "matched"
+    assert resolved["matches"][0]["feature_id"] == "way/100"
+    assert result["status"] == "candidate_needs_review"
+    assert result["geometry_is_operationally_verified"] is False
+    assert result["network_source_lineage"]["roads"]["checksum"]
+
+
 def test_gazette_reconstruction_rejects_mismatched_osm_artifact_acquisitions(tmp_path):
     responses = [_osm_overpass_response(), _osm_overpass_response().replace(b"Example Road", b"Other Road")]
     def transport(*_):
