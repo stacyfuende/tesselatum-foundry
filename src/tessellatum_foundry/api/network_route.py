@@ -31,6 +31,7 @@ from tessellatum_foundry.planning.gazette_route import (
     GazetteRouteError,
     parse_gazette_route,
     resolve_road_names,
+    resolve_place_references,
 )
 from tessellatum_foundry.planning.gazette_graph import (
     GazetteGraphError,
