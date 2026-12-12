@@ -130,6 +130,8 @@ def record_candidate_decision(
         instruction["status"] = "selected"
     elif decision == "reject":
         candidate["decision"] = "reject"
+        if instruction["selected_source_id"] == source_id:
+            instruction["selected_source_id"] = None
         instruction["status"] = (
             "selected" if instruction["selected_source_id"] else
             "pending_review" if any(c["decision"] == "pending" for c in instruction["candidates"])
@@ -137,9 +139,11 @@ def record_candidate_decision(
         )
     else:
         candidate["decision"] = "needs_more_evidence"
-        instruction["status"] = "needs_more_evidence"
         if instruction["selected_source_id"] == source_id:
             instruction["selected_source_id"] = None
+        instruction["status"] = (
+            "selected" if instruction["selected_source_id"] else "needs_more_evidence"
+        )
 
     candidate["review"] = {
         "decision": decision,
