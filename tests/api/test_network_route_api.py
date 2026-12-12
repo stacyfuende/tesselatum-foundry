@@ -1077,3 +1077,79 @@ def test_spatial_execution_retrieval_returns_not_found_for_unknown_id(tmp_path):
         thread.join(timeout=2)
     assert status == 404
     assert result["error"]["code"] == "execution_not_found"
+
+def get_spatial_artifact_inspection(base_url, artifact_id, version, token=TOKEN):
+    path = f"/v1/spatial/artifacts/{urllib.parse.quote(artifact_id, safe='')}/{urllib.parse.quote(version, safe='')}/inspect"
+    request = urllib.request.Request(
+        f"{base_url}{path}",
+        headers={"Authorization": f"Bearer {token}"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_spatial_artifact_inspection_returns_summary_without_geometry_payload(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [320000, 9850000]}, "properties": {"name": "Nairobi", "kind": "site"}},
+            {"type": "Feature", "geometry": None, "properties": {"name": "No geometry"}},
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [320100, 9850100]}, "properties": {"kind": "site"}},
+        ],
+    }
+    try:
+        status, executed = post_spatial_execute(base_url, {
+            "features": features, "input_crs": "EPSG:32737", "distance": 100,
+        })
+        assert status == 200, executed
+        inspected_status, inspected = get_spatial_artifact_inspection(
+            base_url, executed["input_artifact"]["artifact_id"], executed["input_artifact"]["version"]
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert inspected_status == 200
+    assert inspected["vector"]["crs"] == {"authority": "EPSG", "code": 32737}
+    assert inspected["vector"]["feature_count"] == 3
+    assert inspected["vector"]["geometry_types"] == ["Point"]
+    assert inspected["vector"]["bounds"] == [320000.0, 9850000.0, 320100.0, 9850100.0]
+    assert inspected["vector"]["null_geometry_count"] == 1
+    assert inspected["vector"]["property_fields"] == ["kind", "name"]
+    assert inspected["inspection"] == {"content_checksum_verified": True, "artifact_modified": False}
+    assert "features" not in inspected
+
+
+def test_spatial_artifact_inspection_requires_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = get_spatial_artifact_inspection(
+            base_url, "missing-artifact", "1.0.0", token="invalid"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+
+def test_spatial_artifact_inspection_returns_not_found_for_unknown_version(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = get_spatial_artifact_inspection(
+            base_url, "missing-artifact", "1.0.0"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 404
+    assert result["error"]["code"] == "artifact_not_found"
+
