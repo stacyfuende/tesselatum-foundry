@@ -94,3 +94,25 @@ def test_resolver_rejects_non_geojson_network():
     parsed = parse_gazette_route(source=SOURCE, route=ROUTE, outbound_text="Kikuyu Road")
     with pytest.raises(GazetteRouteError):
         resolve_road_names(parsed, {})
+
+
+def test_resolver_reports_the_actual_name_attribute_and_nonroad_only_routes():
+    parsed = parse_gazette_route(
+        source=SOURCE, route=ROUTE, outbound_text="Kawangware"
+    )
+    network = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "id": "road-en",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[36.8, -1.3], [36.81, -1.3]],
+            },
+            "properties": {"name:en": "Kawangware"},
+        }],
+    }
+    result = resolve_road_names(parsed, network)
+    instruction = result["directions"][0]["instructions"][0]
+    assert instruction["resolution_status"] == "not_a_road_reference"
+    assert result["directions"][0]["status"] == "no_road_references"
