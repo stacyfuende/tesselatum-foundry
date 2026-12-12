@@ -2200,6 +2200,10 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
     assert result["completeness_status"] == "all_instruction_types_resolved_before_network_validation"
     assert result["review_readiness"]["resolved_non_road_instruction_ids"] == ["outbound-0001"]
     assert result["candidate_geometry_artifact"]["metadata"]["place_anchor_constraints"]["checksum"]
+    assert validation_status == 200
+    assert validation["validation"]["checks"]["approved_place_anchors_present"] is True
+    assert validation["validation"]["checks"]["approved_place_anchor_order_preserved"] is True
+    assert len(validation["validation"]["place_anchor_checks"]) == 3
 
 
 def test_review_queue_keeps_landmarks_out_of_road_edge_selection_gate():
