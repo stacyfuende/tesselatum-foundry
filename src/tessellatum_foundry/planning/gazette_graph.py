@@ -322,6 +322,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
             "A geometric crossing is treated as connected; bridge, tunnel, level, turn, and access restrictions are not evaluated.",
             "Unknown one-way metadata is treated as bidirectional for candidate generation and is flagged as unverified.",
             "Connector paths may traverse other named roads between the selected ordered anchors; inspect the full edge lineage.",
+            "Input coordinates are assumed to be WGS84 longitude/latitude; no CRS transformation is inferred.",
             "This is a candidate corridor, not proof of legal bus access or current service operation.",
         ],
     }
@@ -372,6 +373,7 @@ def reconstruct_gazette_route(
         "route_id": parsed_route["route"].get("route_id"),
         "route": parsed_route["route"],
         "source": parsed_route.get("source", {}),
+        "network_metadata": network.get("metadata", {}),
         "directions": results,
         "candidate_geometry": {
             "type": "FeatureCollection",
