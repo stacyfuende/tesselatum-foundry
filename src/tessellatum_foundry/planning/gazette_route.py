@@ -214,3 +214,108 @@ def resolve_road_names(
         "Features without stable source IDs receive positional fallback IDs and should be assigned durable IDs before publication.",
     ]))
     return result
+
+
+def resolve_place_references(
+    parsed_route: dict[str, Any],
+    gazetteer: dict[str, Any],
+) -> dict[str, Any]:
+    """Resolve named termini, junctions and landmarks against point GeoJSON.
+
+    Only exact normalized names and explicitly supplied aliases are considered.
+    A unique match is a candidate, not an approved anchor; callers must review
+    the source record before copying its coordinates into reconstruction input.
+    """
+    if not isinstance(parsed_route, dict) or not isinstance(parsed_route.get("directions"), list):
+        raise GazetteRouteError("parsed_route must contain directions.")
+    if not isinstance(gazetteer, dict) or gazetteer.get("type") != "FeatureCollection":
+        raise GazetteRouteError("gazetteer must be a GeoJSON FeatureCollection.")
+    features = gazetteer.get("features")
+    if not isinstance(features, list) or not features:
+        raise GazetteRouteError("gazetteer.features must be a non-empty list.")
+
+    index: dict[str, list[dict[str, Any]]] = {}
+    for position, feature in enumerate(features):
+        if not isinstance(feature, dict) or feature.get("type") != "Feature":
+            raise GazetteRouteError(f"gazetteer.features[{position}] must be a Feature.")
+        geometry = feature.get("geometry")
+        properties = feature.get("properties")
+        if not isinstance(geometry, dict) or geometry.get("type") != "Point":
+            continue
+        coordinates = geometry.get("coordinates")
+        if (not isinstance(coordinates, (list, tuple)) or len(coordinates) < 2
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in coordinates[:2])):
+            raise GazetteRouteError(f"gazetteer.features[{position}] has invalid Point coordinates.")
+        lon, lat = float(coordinates[0]), float(coordinates[1])
+        if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+            raise GazetteRouteError(f"gazetteer.features[{position}] coordinates are outside WGS84.")
+        if not isinstance(properties, dict):
+            raise GazetteRouteError(f"gazetteer.features[{position}] needs properties.")
+        stable_id = feature.get("id", properties.get("source_id", properties.get("id")))
+        if stable_id is None or not str(stable_id).strip():
+            raise GazetteRouteError(f"gazetteer.features[{position}] needs a stable feature id.")
+        canonical_name = properties.get("name")
+        if not isinstance(canonical_name, str) or not canonical_name.strip():
+            raise GazetteRouteError(f"gazetteer.features[{position}] needs properties.name.")
+        aliases = properties.get("aliases", [])
+        if not isinstance(aliases, list) or any(not isinstance(alias, str) for alias in aliases):
+            raise GazetteRouteError(f"gazetteer.features[{position}] aliases must be a list of strings.")
+        record = {
+            "source_id": str(stable_id),
+            "name": canonical_name.strip(),
+            "coordinates": [lon, lat],
+            "source": properties.get("source"),
+            "source_version": properties.get("source_version"),
+            "licence": properties.get("licence"),
+            "feature_type": properties.get("feature_type", "place"),
+        }
+        for name in [canonical_name, *aliases]:
+            normalized = _normalise(name)
+            if normalized:
+                index.setdefault(normalized, []).append(record)
+
+    def candidates_for(label: str) -> list[dict[str, Any]]:
+        unique: dict[str, dict[str, Any]] = {}
+        for record in index.get(_normalise(label), []):
+            unique.setdefault(record["source_id"], record)
+        return list(unique.values())
+
+    result = {**parsed_route, "route": dict(parsed_route.get("route", {}))}
+    place_queries = {
+        "origin": result["route"].get("origin"),
+        "destination": result["route"].get("destination"),
+    }
+    terminal_matches = {}
+    for role, label in place_queries.items():
+        matches = candidates_for(label) if isinstance(label, str) and label.strip() else []
+        terminal_matches[role] = {
+            "query": label,
+            "status": "unique_candidate_needs_review" if len(matches) == 1
+                      else "ambiguous" if len(matches) > 1 else "unresolved",
+            "matches": matches,
+            "anchor_approved": False,
+        }
+    result["route"]["place_resolution"] = terminal_matches
+
+    counts = {"unique_candidates": 0, "ambiguous": 0, "unresolved": 0}
+    for direction in result["directions"]:
+        for instruction in direction.get("instructions", []):
+            if instruction.get("instruction_type") not in {"terminal", "junction", "landmark"}:
+                continue
+            matches = candidates_for(instruction.get("source_text", ""))
+            status = ("unique_candidate_needs_review" if len(matches) == 1
+                      else "ambiguous" if len(matches) > 1 else "unresolved")
+            instruction["place_matches"] = matches
+            instruction["place_resolution_status"] = status
+            counts[{"unique_candidate_needs_review": "unique_candidates",
+                    "ambiguous": "ambiguous", "unresolved": "unresolved"}[status]] += 1
+        direction["place_resolution_status"] = "needs_review"
+
+    result["place_resolution_summary"] = counts
+    result["status"] = "place_candidates_needs_review"
+    result["limitations"] = list(dict.fromkeys([
+        *result.get("limitations", []),
+        "Point gazetteer matches are candidates only; coordinates are not promoted to route anchors until an analyst approves the source record.",
+        "Only exact normalized canonical names and explicitly supplied aliases are matched; no fuzzy or external geocoding is performed.",
+    ]))
+    return result
