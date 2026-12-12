@@ -19,6 +19,56 @@ OpenStreetMap data access references:
 
 Do not use the core OSM editing API for bulk extraction. A public Overpass instance is not a guaranteed production dependency. Respect provider usage policy, use a descriptive User-Agent, cache requests, apply bounded concurrency/backoff and allow the endpoint to be configured. Preserve ODbL attribution and assess share-alike obligations for produced databases.
 
+## Implemented current OSM acquisition adapter
+
+The first current-source connector is
+`tessellatum_foundry.sources.openstreetmap.acquire_current_roads`. It uses
+the read-only Overpass API for a deliberately small WGS 84 bounding box and
+queries both highway ways and `type=restriction` relations.
+
+Example:
+
+```python
+from tessellatum_foundry.sources.openstreetmap import (
+    BoundingBox,
+    acquire_current_roads,
+)
+
+extract = acquire_current_roads(
+    BoundingBox(west=36.7, south=-1.4, east=36.9, north=-1.2),
+)
+# Persist these bytes in durable, versioned storage before downstream use.
+raw_osm_response = extract.raw_response
+road_network = extract.feature_collection
+turn_restrictions = extract.restriction_relations
+acquisition_record = extract.acquisition
+```
+
+The adapter enforces a maximum 0.5-degree span per axis and a 0.25-square-
+degree area, uses HTTPS, a descriptive User-Agent, a bounded timeout and a
+50 MiB response ceiling. Its transport is injectable, so CI tests use a
+fixture response and do not call a public Overpass endpoint.
+
+Each acquisition records the exact query and query checksum, provider endpoint,
+retrieval time, OSM source timestamp, response checksum and byte size, WGS 84
+area, feature/relation counts, ODbL licence and attribution. Road ways retain
+their OSM IDs, versions, timestamps, changesets and original tags. Restriction
+relations are returned separately rather than being flattened into road tags.
+The raw response bytes are exposed for archival; callers must persist them and
+the derived output in durable storage before treating the acquisition as a
+reproducible input.
+
+This is an acquisition primitive, not a complete Nairobi road-network import.
+The adapter does not tile large areas, follow replication diffs, retry or
+rotate public endpoints, or establish full relation-member coverage when
+members extend beyond the requested area. Do not use it for country-scale
+bulk extraction. Use a current regional PBF extract for that workload.
+
+Missing `access`, `bus`, `psv`, direction or restriction data remains
+unknown. The presence or absence of an OSM tag does not establish legal
+permission or verified real-world conditions. The returned OSM snapshot is
+current only as of its recorded source timestamp and retrieval time.
+
 ## Historical comparison source
 
 The **TUMI Geodata layers, Nairobi, Kenya, 2025** archive remains useful as a separately versioned comparison source, not the current baseline.
