@@ -1,0 +1,21 @@
+{
+  "source": {
+    "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+    "notice_number": "16879",
+    "publication_date": "2024-12-20",
+    "page": "6279",
+    "table": "Core Bus Route Network",
+    "source_url": "https://kenyalaw.org/gazettes/2024"
+  },
+  "route": {
+    "route_id": "2",
+    "origin": "Dandora",
+    "destination": "Kibera–Olympic"
+  },
+  "outbound_text": "Komarock Road, Kariobangi South, Mumias South Road, Buruburu, Jogoo Road, Makadara, City Stadium, Landhies Road, St. Peter C Church, Tusker, Moi Avenue, Kimathi St., Kencom, Kenyatta Avenue Ngong Road, Community –KMTC, Ring Road Kilimani, Kibera Drive",
+  "return_text": "GPO, Ambassadeur, Ronald Ngala St., OTC",
+  "direction_notes": {
+    "return_description_status": "partial_source_text",
+    "note": "The Gazette return-journey column lists only these stages. It does not provide a complete reverse road sequence or an explicit return terminal. Preserve the text as published; do not reverse the outbound route or infer omitted links."
+  }
+}

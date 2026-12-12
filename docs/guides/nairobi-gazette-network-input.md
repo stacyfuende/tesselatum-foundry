@@ -1,0 +1,58 @@
+# Nairobi road-network input for Gazette reconstruction
+
+## Selected reproducible source
+
+Use the **TUMI Geodata layers, Nairobi, Kenya, 2025** archive as the first reproducible road-network input.
+
+- Dataset record: https://portal.transport-data.org/@tumi/geodata-nairobi-kenya
+- Publisher: Transformative Urban Mobility Initiative (TUMI)
+- Source data: OpenStreetMap, extracted 9–16 April 2025
+- Dataset catalogue update: 12 August 2026 (this is not the OSM extraction date)
+- Licence: Open Database Licence 1.0 (ODbL)
+- Format / CRS: GeoJSON, WGS 84 (EPSG:4326)
+- Expected road layer: `Streets/street_edges.geojson`
+- Dataset citation: Transformative Urban Mobility Initiative (2026), *Geodata layers, Nairobi, Kenya, 2025*.
+
+The archive is a harmonised city extract, not an official Nairobi County road register. OSM completeness, naming, access tags, turn restrictions and grade separation must be assessed before using it to infer bus movement. Its April 2025 snapshot is also later than Gazette Notice 16879 (20 December 2024); it can support a present-day spatial interpretation, but it cannot establish the exact road state on the Gazette publication date.
+
+## Acquisition and storage
+
+1. Download the ZIP resource from the dataset record above and retain the original archive unchanged.
+2. Store the archive and extracted layers outside the Git repository and outside the Foundry application database. Do not commit the full GeoJSON.
+3. Extract `Streets/street_edges.geojson` and retain the archive filename, retrieval date, file size and SHA-256 checksum in the project data manifest.
+4. Keep the source metadata note and extraction log beside the local data copy. Do not replace the stated April 2025 reference period with the portal's later catalogue-update date.
+5. For a refreshed comparison, use a separately versioned current OSM extract (for example, Geofabrik's public Kenya PBF: https://download.geofabrik.de/africa/kenya/). Do not silently mix it with the TUMI snapshot.
+
+## Required source audit before reconstruction
+
+Preserve every source feature ID and all original properties. In particular, inspect:
+
+- Stable OSM identifiers and duplicate/missing IDs.
+- Road names and aliases: `name`, `name:en`, `official_name`, `alt_name`, and `ref`.
+- Direction: `oneway` / `one_way`, including reverse `-1` encodings.
+- Access: `bus`, `psv`, `motor_vehicle`, `vehicle`, and `access`.
+- Grade separation: `layer`, `bridge`, and `tunnel`.
+- Turn restrictions, if supplied as a separate relation layer or extract.
+- Geometry validity, coordinate extent, connectedness and source lineage.
+
+Missing tags mean **unknown**, not permitted. An empty turn-restriction collection means only that no restrictions were supplied in this input; it is not proof that no restrictions exist. The graph reconstruction API must fail closed when explicit, unapplied turn restrictions are supplied.
+
+## Gazette pilot workflow
+
+1. Parse each Gazette direction independently from the transcription fixture. Preserve exact source text and transcription-review status.
+2. Resolve road names against the TUMI street layer using exact normalized names and declared aliases. Keep duplicates ambiguous and absent names unresolved.
+3. Resolve termini, junctions and landmarks against a separately sourced point gazetteer. A unique place-name candidate is not an approved coordinate.
+4. Have an analyst approve each point reference and its road snap. Record source ID, source version, coordinates, reviewer and decision.
+5. Add approved `instruction_anchors` to the parsed direction. Each anchor must reference the exact road-instruction sequence it constrains.
+6. Call `POST /v1/network/gazette/waypoints/instructions/reconstruct` with that selected direction and the same road-network snapshot used for name resolution.
+7. Review ordered road-edge lineage, unnamed connectors, direction/access uncertainty, grade separation and gaps. Keep outbound and return separate.
+8. Export only after review, retaining the Gazette citation and the network archive checksum/licence with every accepted route.
+
+## Pilot boundaries
+
+- Do not use historical DigitalMatatus GTFS shapes as Gazette route geometry. That feed is historical and is a different evidence source.
+- Do not infer missing Route 2 return stages from its outbound text.
+- Do not invent terminal or landmark coordinates from a geocoder result or visual intuition.
+- Do not use provider routing to fill a disconnected gap or skip a named Gazette road.
+- A connected candidate is not proof of bus legality, current service operation, timetable, or historical road accessibility.
+- Do not publish a complete route while any required instruction, waypoint, access check or topology issue remains unresolved.

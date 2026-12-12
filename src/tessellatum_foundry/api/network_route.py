@@ -23,6 +23,24 @@ from tessellatum_foundry.planning.network_design import (
     NetworkDesignError,
     design_candidate_corridors,
 )
+from tessellatum_foundry.planning.network_import import (
+    NetworkImportError,
+    prepare_stop_graph,
+)
+from tessellatum_foundry.planning.gazette_route import (
+    GazetteRouteError,
+    parse_gazette_route,
+    resolve_road_names,
+    resolve_place_references,
+)
+from tessellatum_foundry.planning.gazette_graph import (
+    GazetteGraphError,
+    reconstruct_gazette_route,
+)
+from tessellatum_foundry.planning.gazette_waypoint_graph import (
+    reconstruct_waypoint_segments,
+    reconstruct_instruction_waypoint_segments,
+)
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
@@ -141,14 +159,36 @@ def create_server(
             self.wfile.write(encoded)
 
         def do_GET(self) -> None:
-            if urlsplit(self.path).path == "/healthz":
+            path = urlsplit(self.path).path
+            if path == "/":
+                self._json(200, {
+                    "service": "tessellatum-foundry-gazette-reconstruction",
+                    "status": "available",
+                    "health": "/healthz",
+                    "endpoints": {
+                        "gazette_parse": {"method": "POST", "path": "/v1/network/gazette/parse", "authentication": "Bearer token required"},
+                        "gazette_reconstruct": {"method": "POST", "path": "/v1/network/gazette/reconstruct", "authentication": "Bearer token required"},
+                        "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
+                        "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
+                    },
+                    "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
+                })
+            elif path == "/healthz":
                 self._json(200, {"status": "ok", "service": "foundry-network-route"})
             else:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
 
         def do_POST(self) -> None:
             endpoint = urlsplit(self.path).path
-            if endpoint not in {"/v1/network/routes", "/v1/network/designs/preview"}:
+            if endpoint not in {
+                "/v1/network/routes",
+                "/v1/network/designs/preview",
+                "/v1/network/designs/prepare",
+                "/v1/network/gazette/parse",
+                "/v1/network/gazette/reconstruct",
+                "/v1/network/gazette/waypoints/reconstruct",
+                "/v1/network/gazette/waypoints/instructions/reconstruct",
+            }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
             supplied = self.headers.get("Authorization", "")
@@ -205,6 +245,143 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/network/gazette/waypoints/reconstruct":
+                if not isinstance(request, dict) or set(request) != {"parsed_route", "network"}:
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request must contain parsed_route and network.",
+                        }
+                    })
+                    return
+                try:
+                    result = reconstruct_waypoint_segments(
+                        request["parsed_route"], request["network"]
+                    )
+                    self._json(200, result)
+                except (ValueError, TypeError) as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_gazette_waypoints", "message": str(error)}
+                    })
+                return
+            if endpoint == "/v1/network/gazette/waypoints/instructions/reconstruct":
+                if not isinstance(request, dict) or set(request) != {"parsed_route", "network"}:
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request must contain parsed_route and network.",
+                        }
+                    })
+                    return
+                try:
+                    result = reconstruct_instruction_waypoint_segments(
+                        request["parsed_route"], request["network"]
+                    )
+                    self._json(200, result)
+                except (ValueError, TypeError) as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_gazette_waypoint_instructions", "message": str(error)}
+                    })
+                return
+            if endpoint == "/v1/network/gazette/reconstruct":
+                if not isinstance(request, dict) or set(request) != {"parsed_route", "network"}:
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request must contain parsed_route and network.",
+                        }
+                    })
+                    return
+                network = request["network"]
+                if not isinstance(network, dict):
+                    self._json(400, {
+                        "error": {"code": "invalid_network", "message": "network must be a GeoJSON FeatureCollection."}
+                    })
+                    return
+                turn_restrictions = network.get("turn_restrictions", [])
+                if not isinstance(turn_restrictions, list):
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_turn_restrictions",
+                            "message": "network.turn_restrictions must be a list.",
+                        }
+                    })
+                    return
+                try:
+                    result = reconstruct_gazette_route(
+                        request["parsed_route"], network
+                    )
+                    result["turn_restriction_diagnostics"] = {
+                        "restriction_records_supplied": "turn_restrictions" in network,
+                        "restriction_record_count": len(turn_restrictions),
+                        "status": (
+                            "no_records_supplied"
+                            if "turn_restrictions" not in network
+                            else ("evaluated_supplied_records" if turn_restrictions
+                                  else "empty_input_requires_source_completeness_review")
+                        ),
+                    }
+                    self._json(200, result)
+                except GazetteGraphError as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_gazette_graph", "message": str(error)}
+                    })
+                return
+            if endpoint == "/v1/network/gazette/parse":
+                allowed = {"source", "route", "outbound_text", "return_text", "network", "gazetteer"}
+                required = {"source", "route", "outbound_text"}
+                if (
+                    not isinstance(request, dict)
+                    or required - set(request)
+                    or set(request) - allowed
+                ):
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request needs source, route, outbound_text, and optional return_text, network and gazetteer.",
+                        }
+                    })
+                    return
+                try:
+                    parsed = parse_gazette_route(
+                        source=request["source"],
+                        route=request["route"],
+                        outbound_text=request["outbound_text"],
+                        return_text=request.get("return_text"),
+                    )
+                    if "network" in request:
+                        parsed = resolve_road_names(parsed, request["network"])
+                    if "gazetteer" in request:
+                        parsed = resolve_place_references(parsed, request["gazetteer"])
+                    self._json(200, parsed)
+                except GazetteRouteError as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_gazette_route", "message": str(error)}
+                    })
+                return
+            if endpoint == "/v1/network/designs/prepare":
+                if not isinstance(request, dict) or set(request) - {
+                    "network", "stops", "snap_tolerance_m"
+                }:
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request must contain network, stops, and optional snap_tolerance_m.",
+                        }
+                    })
+                    return
+                try:
+                    prepared = prepare_stop_graph(
+                        request.get("network"),
+                        request.get("stops"),
+                        snap_tolerance_m=request.get("snap_tolerance_m", 100.0),
+                    )
+                    self._json(200, prepared)
+                except NetworkImportError as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_network", "message": str(error)}
+                    })
                 return
             if endpoint == "/v1/network/designs/preview":
                 try:
