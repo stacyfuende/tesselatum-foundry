@@ -815,6 +815,26 @@ def test_spatial_buffer_plan_api_rejects_ambiguous_multi_zone_extent(tmp_path):
     assert result["error"]["code"] == "spatial_operation_not_plannable"
 
 
+def post_spatial_artifact(base_url, content, crs="EPSG:32737", token=TOKEN, content_type="application/vnd.tessellatum.spatial-feature-collection+json", extra_headers=None):
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": content_type,
+        "X-Foundry-CRS": crs,
+    }
+    headers.update(extra_headers or {})
+    request = urllib.request.Request(
+        f"{base_url}/v1/spatial/artifacts",
+        data=content,
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
 def post_spatial_execute(base_url, payload, token=TOKEN):
     request = urllib.request.Request(
         f"{base_url}/v1/spatial/operations/execute",
@@ -1154,3 +1174,91 @@ def test_spatial_artifact_inspection_returns_not_found_for_unknown_version(tmp_p
     assert status == 404
     assert result["error"]["code"] == "artifact_not_found"
 
+
+
+
+def test_spatial_artifact_upload_can_be_chained_into_buffer_execution(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [320000, 9850000]}, "properties": {"name": "Nairobi"}},
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [320100, 9850100]}, "properties": {"name": "Westlands"}},
+        ],
+    }
+    try:
+        upload_status, uploaded = post_spatial_artifact(
+            base_url, json.dumps(features).encode("utf-8"),
+            extra_headers={
+                "X-Foundry-Source-URI": "https://example.org/roads.geojson",
+                "X-Foundry-License": "ODbL-1.0",
+                "X-Foundry-Attribution": "Example mapping contributors",
+            },
+        )
+        assert upload_status == 201, uploaded
+        artifact_ref = {
+            "artifact_id": uploaded["artifact"]["artifact_id"],
+            "version": uploaded["artifact"]["version"],
+        }
+        execute_status, executed = post_spatial_execute(base_url, {
+            "input_artifact": artifact_ref,
+            "distance": 250,
+            "unit": "metres",
+        })
+        inspect_status, inspected = get_spatial_artifact_inspection(
+            base_url, executed["artifact"]["artifact_id"], executed["artifact"]["version"]
+        ) if execute_status == 200 else (None, {})
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert uploaded["artifact"]["size_bytes"] > 0
+    assert uploaded["artifact"]["spatial"]["crs"] == {"authority": "EPSG", "code": 32737}
+    assert uploaded["artifact"]["rights"]["license_id"] == "ODbL-1.0"
+    assert uploaded["artifact"]["rights"]["attribution"] == "Example mapping contributors"
+    assert uploaded["inspection"]["feature_count"] == 2
+    assert uploaded["inspection"]["content_checksum_verified"] is True
+    assert execute_status == 200, executed
+    assert executed["input_artifact"] == artifact_ref
+    assert executed["status"] == "succeeded"
+    assert inspect_status == 200
+    assert inspected["vector"]["geometry_types"] == ["Polygon"]
+
+
+def test_spatial_artifact_upload_requires_authentication_and_crs(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = json.dumps({
+        "type": "FeatureCollection",
+        "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [320000, 9850000]}, "properties": {}}],
+    }).encode("utf-8")
+    try:
+        auth_status, auth_result = post_spatial_artifact(base_url, payload, token="invalid")
+        crs_status, crs_result = post_spatial_artifact(base_url, payload, crs="")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert auth_status == 401
+    assert auth_result["error"]["code"] == "unauthorized"
+    assert crs_status == 400
+    assert crs_result["error"]["code"] == "missing_crs"
+
+
+def test_spatial_artifact_upload_rejects_invalid_geojson_and_media_type(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        invalid_status, invalid = post_spatial_artifact(base_url, b'{"type":"FeatureCollection","features":[]}')
+        media_status, media = post_spatial_artifact(
+            base_url, b"{}", content_type="application/json"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert invalid_status == 422
+    assert invalid["error"]["code"] == "spatial_artifact_upload_rejected"
+    assert media_status == 415
+    assert media["error"]["code"] == "unsupported_media_type"
