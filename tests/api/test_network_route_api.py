@@ -304,3 +304,93 @@ def test_network_prepare_endpoint_rejects_missing_service_token(tmp_path):
         thread.join(timeout=2)
     assert status == 401
     assert result["error"]["code"] == "unauthorized"
+
+
+def post_gazette(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/gazette/parse",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_gazette_endpoint_parses_outbound_and_return_without_provider_call(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {
+            "route_id": "1",
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "outbound_text": "Kikuyu Road–Waithaka, Naivasha Road – Kawangware",
+        "return_text": "Race Course –St. Peters, Clavers Church",
+    }
+    try:
+        status, result = post_gazette(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "parsed_needs_review"
+    assert [item["direction"] for item in result["directions"]] == ["outbound", "return"]
+    assert result["directions"][0]["source_text"] == payload["outbound_text"]
+
+
+def test_gazette_endpoint_resolves_exact_network_names_and_reports_no_geometry(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {"route_id": "1", "origin": "Kikuyu Town", "destination": "Eastleigh Section 3"},
+        "outbound_text": "Kikuyu Road, Unknown Road",
+        "network": {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature", "id": "osm-road-1",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {"name": "Kikuyu Road"},
+            }],
+        },
+    }
+    try:
+        status, result = post_gazette(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["resolution_summary"]["matched_road_instructions"] == 1
+    assert result["resolution_summary"]["unresolved_road_instructions"] == 1
+    assert result["resolution_summary"]["geometry_constructed"] is False
+
+
+def test_gazette_endpoint_requires_service_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_gazette(base_url, {}, token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
