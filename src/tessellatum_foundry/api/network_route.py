@@ -1660,7 +1660,10 @@ def create_server(
                 except NetworkDesignError as error:
                     self._json(400, {"error": {"code": "invalid_design", "message": str(error)}})
                 return
-            if not isinstance(request, dict) or set(request) - ({"stops"} | _ALLOWED_PARAMETERS):
+            allowed_route_fields = {"stops"} | _ALLOWED_PARAMETERS
+            if endpoint == "/v1/network/routes/source-backed":
+                allowed_route_fields.add("parsed_route")
+            if not isinstance(request, dict) or set(request) - allowed_route_fields:
                 self._json(
                     400,
                     {
@@ -1668,11 +1671,20 @@ def create_server(
                             "code": "invalid_request",
                             "message": (
                                 "Request must contain stops and only supported "
-                                "network.route parameters."
+                                "network.route parameters; source-backed Gazette review "
+                                "may additionally include parsed_route."
                             ),
                         }
                     },
                 )
+                return
+            if "parsed_route" in request and not isinstance(request["parsed_route"], dict):
+                self._json(400, {
+                    "error": {
+                        "code": "invalid_parsed_route",
+                        "message": "parsed_route must be a parsed Gazette route object.",
+                    }
+                })
                 return
             stops = request.get("stops")
             if not isinstance(stops, dict):
@@ -1779,6 +1791,58 @@ def create_server(
                             },
                         })
                         return
+                    gazette_review = None
+                    if "parsed_route" in request:
+                        roads_artifact = foundry.get_artifact(
+                            archived["roads"]["artifact_id"], archived["roads"]["version"]
+                        )
+                        network = json.loads(foundry.read_artifact(roads_artifact).decode("utf-8"))
+                        resolved = resolve_road_names(request["parsed_route"], network)
+                        queues = build_direction_review_queues(resolved)
+                        stored_queues = []
+                        for queue in queues:
+                            queue_bytes = json.dumps(
+                                queue, ensure_ascii=False, allow_nan=False, sort_keys=True,
+                                separators=(",", ":"),
+                            ).encode("utf-8")
+                            queue_artifact = foundry.store_artifact(
+                                artifact_id=f"gazette.review.{uuid.uuid4().hex}",
+                                version="1.0.0",
+                                content=queue_bytes,
+                                created_by="foundry-api-service",
+                                media_type="application/json",
+                                format_name="Foundry Gazette Route Review Queue JSON",
+                                rights=roads_artifact.get("rights"),
+                                metadata={
+                                    "artifact_role": "gazette_route_review_queue",
+                                    "route_id": queue["route_id"],
+                                    "direction": queue["direction"],
+                                    "review_status": queue["status"],
+                                    "source_roads_artifact": {
+                                        "artifact_id": roads_artifact["artifact_id"],
+                                        "version": roads_artifact["version"],
+                                        "checksum": roads_artifact["checksum"]["value"],
+                                    },
+                                    "source_acquisition_id": roads_artifact.get("metadata", {}).get("acquisition_id"),
+                                },
+                            )
+                            stored_queues.append({
+                                "artifact": queue_artifact,
+                                "readiness": route_review_readiness(queue),
+                                "queue": queue,
+                            })
+                        gazette_review = {
+                            "status": "review_queues_created",
+                            "route_id": resolved["route"]["route_id"],
+                            "road_name_resolution": resolved.get("resolution_summary", {}),
+                            "directions": stored_queues,
+                            "limitations": [
+                                "Only directions supplied in parsed_route receive queues.",
+                                "No road candidate is selected automatically.",
+                                "Non-road instructions remain unresolved pending dedicated review.",
+                                "Queue creation does not construct or approve route geometry.",
+                            ],
+                        }
                     self._json(201, {
                         "run_id": run["run_id"],
                         "status": "route_and_source_acquired",
@@ -1815,6 +1879,7 @@ def create_server(
                                 "Missing requested ways and unresolved restriction relations remain unknown and require review.",
                             ],
                         },
+                        "gazette_review": gazette_review,
                     })
                     return
                 self._json(200, {
