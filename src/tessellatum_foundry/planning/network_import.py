@@ -56,6 +56,11 @@ def _xy(point: Point) -> tuple[float, float]:
     return float(point.x), float(point.y)
 
 
+def _node_key(x: float, y: float) -> tuple[float, float]:
+    """Canonicalize projected graph vertices to micrometre precision."""
+    return round(float(x), 6), round(float(y), 6)
+
+
 def _edge_distance(a: tuple[float, float], b: tuple[float, float]) -> float:
     return abs(_GEOD.inv(a[0], a[1], b[0], b[1])[2])
 
@@ -205,7 +210,7 @@ def prepare_stop_graph(
             "name": name,
             "snapped_coordinate": [lon, lat],
             "snap_distance_m": round(distance, 3),
-            "vertex": snapped_xy,
+            "vertex": _node_key(*snapped_xy),
         })
 
     graph = defaultdict(list)
@@ -233,8 +238,8 @@ def prepare_stop_graph(
                 continue
             coords = list(piece.coords)
             for a_xy, b_xy in zip(coords, coords[1:]):
-                a = tuple(map(float, a_xy))
-                b = tuple(map(float, b_xy))
+                a = _node_key(*a_xy)
+                b = _node_key(*b_xy)
                 a_lonlat, b_lonlat = inverse(*a), inverse(*b)
                 weight = _edge_distance(a_lonlat, b_lonlat)
                 if weight <= 0:
