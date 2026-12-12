@@ -5,7 +5,7 @@ from copy import deepcopy
 from tessellatum_foundry.planning.road_network_audit import audit_road_network_source
 
 
-def test_audit_reports_provenance_and_direction_coverage_without_rewriting_source():
+def test_audit_reports_provenance_direction_and_endpoint_topology_without_rewriting_source():
     network = {
         "type": "FeatureCollection",
         "features": [
@@ -45,8 +45,38 @@ def test_audit_reports_provenance_and_direction_coverage_without_rewriting_sourc
     assert result["coordinate_bounds_wgs84"] == {
         "west": 36.8, "south": -1.3, "east": 36.82, "north": -1.3
     }
+    assert result["endpoint_topology"]["valid_line_part_count"] == 2
+    assert result["endpoint_topology"]["unique_endpoint_count"] == 3
+    assert result["endpoint_topology"]["degree_one_endpoint_count"] == 2
+    assert result["endpoint_topology"]["exact_coordinate_component_count"] == 1
     assert any(item["code"] == "direction_unknown" for item in result["warnings"])
     assert network == original
+
+
+def test_endpoint_topology_does_not_snap_near_coincident_endpoints():
+    network = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "id": "way/1",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {},
+            },
+            {
+                "type": "Feature",
+                "id": "way/2",
+                "geometry": {"type": "LineString", "coordinates": [[36.8100001, -1.3], [36.82, -1.3]]},
+                "properties": {},
+            },
+        ],
+    }
+
+    result = audit_road_network_source(network)
+
+    topology = result["endpoint_topology"]
+    assert topology["exact_coordinate_component_count"] == 2
+    assert topology["method"] == "exact_2d_endpoint_coordinate_equality_no_snapping"
 
 
 def test_audit_rejects_duplicate_ids_and_invalid_coordinates():
