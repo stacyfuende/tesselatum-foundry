@@ -61,7 +61,7 @@ class OpenStreetMapArtifactArchive:
             version=version,
             content=roads_bytes,
             created_by=created_by,
-            media_type="application/geo+json",
+            media_type="application/vnd.tessellatum.spatial-feature-collection+json",
             format_name="geojson",
             spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": "4326"},
                      "geometry_types": ["LineString"]},
