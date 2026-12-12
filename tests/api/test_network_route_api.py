@@ -202,7 +202,9 @@ def test_source_backed_route_chains_ors_way_ids_into_immutable_osm_acquisition(t
     assert result["status"] == "route_and_source_acquired"
     assert result["provenance"]["osm_way_ids"] == [100, 200]
     assert len(calls) == 1
-    from urllib.parse import parse_qs\n    decoded_query = parse_qs(calls[0])["data"][0]\n    assert "way(id:100,200)" in decoded_query
+    from urllib.parse import parse_qs
+    decoded_query = parse_qs(calls[0])["data"][0]
+    assert "way(id:100,200)" in decoded_query
     assert result["source_acquisition"]["acquisition"]["requested_osm_way_ids"] == [100, 200]
     assert result["source_acquisition"]["acquisition"]["missing_osm_way_ids"] == [200]
     assert set(result["source_acquisition"]["artifacts"]) == {
