@@ -193,9 +193,7 @@ def create_server(
                     if not isinstance(spatial, dict) or spatial.get("kind") != "vector" or not spatial.get("crs"):
                         raise SpatialOperationPlanningError("Referenced artifact has no declared vector CRS metadata.")
                     artifact_crs = spatial["crs"]
-                    if "input_crs" in request and request["input_crs"] != artifact_crs:
-                        raise SpatialOperationPlanningError("input_crs conflicts with the referenced artifact's immutable CRS metadata.")
-                    input_crs = artifact_crs
+                    input_crs = request.get("input_crs", artifact_crs)
                     features = json.loads(foundry.read_artifact(source_artifact).decode("utf-8"))
                 else:
                     if "input_crs" not in request:
@@ -216,6 +214,8 @@ def create_server(
 
                 plan = plan_vector_buffer(features, input_crs=input_crs, distance=request["distance"], unit=request.get("unit", "metres"))
                 if has_artifact:
+                    if plan["input_crs"] != artifact_crs:
+                        raise SpatialOperationPlanningError("input_crs conflicts with the referenced artifact's immutable CRS metadata.")
                     geometry_types = sorted({
                         feature["geometry"]["type"]
                         for feature in features["features"]
@@ -317,9 +317,12 @@ def create_server(
                     "plan": plan,
                     "result": result,
                     "artifact": artifact,
+                    "input_artifact": {"artifact_id": source_artifact["artifact_id"], "version": source_artifact["version"]},
                     "runs": {node_id: item.run for node_id, item in execution.node_results.items()},
                     "validation_reports": {node_id: item.validation_report for node_id, item in execution.node_results.items()},
                 })
+            except FileNotFoundError:
+                self._json(404, {"error": {"code": "input_artifact_not_found", "message": "The referenced input Artifact version does not exist."}})
             except (SpatialOperationPlanningError, RecipeExecutionPreconditionError, ValueError, TypeError, KeyError) as error:
                 self._json(422, {"error": {"code": "spatial_operation_execution_rejected", "message": str(error)}})
 
