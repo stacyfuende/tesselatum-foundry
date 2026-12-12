@@ -30,10 +30,20 @@ def _response() -> bytes:
                 "geometry": [{"lat": -1.30, "lon": 36.80}, {"lat": -1.31, "lon": 36.81}],
             },
             {
+                "type": "way", "id": 101, "version": 3,
+                "timestamp": "2026-12-12T09:10:00Z",
+                "tags": {"highway": "secondary", "name": "Supporting Road"},
+                "geometry": [{"lat": -1.31, "lon": 36.81}, {"lat": -1.32, "lon": 36.82}],
+            },
+            {
                 "type": "relation", "id": 200, "version": 2,
                 "timestamp": "2026-12-12T09:30:00Z",
                 "tags": {"type": "restriction", "restriction": "no_left_turn"},
-                "members": [{"type": "way", "ref": 100, "role": "from"}],
+                "members": [
+                    {"type": "way", "ref": 100, "role": "from"},
+                    {"type": "node", "ref": 300, "role": "via", "lat": -1.31, "lon": 36.81},
+                    {"type": "way", "ref": 101, "role": "to"},
+                ],
             },
         ],
     }).encode()
@@ -122,6 +132,7 @@ def test_route_scoped_query_requests_only_way_ids_and_referencing_restrictions()
     query = build_overpass_way_ids_query([100, 200, 100])
     assert "way(id:100,200)" in query
     assert "rel(bw.routeways)" in query
+    assert "way(r.restrictions)" in query
     assert "bbox" not in query
     with pytest.raises(ValueError):
         build_overpass_way_ids_query([0])
@@ -144,8 +155,12 @@ def test_route_scoped_acquisition_records_requested_missing_and_returned_ids():
     assert len(calls) == 1
     assert "way(id:100,999)" in calls[0]
     assert "rel(bw.routeways)" in calls[0]
+    assert "way(r.restrictions)" in calls[0]
     assert result.acquisition["requested_osm_way_ids"] == [100, 999]
-    assert result.acquisition["acquired_osm_way_ids"] == [100]
+    assert result.acquisition["acquired_osm_way_ids"] == [100, 101]
+    assert result.acquisition["restriction_member_way_ids"] == [100, 101]
+    assert result.acquisition["acquired_restriction_member_way_ids"] == [100, 101]
+    assert result.acquisition["missing_restriction_member_way_ids"] == []
     assert result.acquisition["missing_osm_way_ids"] == [999]
     assert result.acquisition["area_of_interest_wgs84"] is None
     assert result.feature_collection["features"][0]["id"] == "way/100"
