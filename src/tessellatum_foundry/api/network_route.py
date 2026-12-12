@@ -847,16 +847,113 @@ def create_server(
                     })
                 return
             if endpoint == "/v1/network/gazette/reconstruct":
-                if not isinstance(request, dict) or set(request) != {"parsed_route", "network"}:
+                if (
+                    not isinstance(request, dict)
+                    or "parsed_route" not in request
+                    or set(request) not in (
+                        {"parsed_route", "network"},
+                        {"parsed_route", "network_artifacts"},
+                    )
+                ):
                     self._json(400, {
                         "error": {
                             "code": "invalid_request",
-                            "message": "Request must contain parsed_route and network.",
+                            "message": "Request must contain parsed_route and exactly one of network or network_artifacts.",
                         }
                     })
                     return
-                network = request["network"]
-                if not isinstance(network, dict):
+                network = request.get("network")
+                artifact_lineage = None
+                if "network_artifacts" in request:
+                    references = request["network_artifacts"]
+                    if (
+                        not isinstance(references, dict)
+                        or set(references) != {"roads", "restrictions"}
+                    ):
+                        self._json(400, {
+                            "error": {
+                                "code": "invalid_network_artifacts",
+                                "message": "network_artifacts must contain roads and restrictions Artifact references.",
+                            }
+                        })
+                        return
+                    try:
+                        def read_reference(value, role):
+                            if (
+                                not isinstance(value, dict)
+                                or set(value) != {"artifact_id", "version"}
+                                or not all(
+                                    isinstance(value[key], str) and value[key].strip()
+                                    for key in ("artifact_id", "version")
+                                )
+                            ):
+                                raise ValueError(f"{role} must contain artifact_id and version.")
+                            artifact = foundry.get_artifact(value["artifact_id"], value["version"])
+                            return artifact, foundry.read_artifact(artifact)
+
+                        roads_artifact, roads_bytes = read_reference(references["roads"], "roads")
+                        restrictions_artifact, restrictions_bytes = read_reference(
+                            references["restrictions"], "restrictions"
+                        )
+                        roads_metadata = roads_artifact.get("metadata", {})
+                        restrictions_metadata = restrictions_artifact.get("metadata", {})
+                        if (
+                            roads_artifact.get("media_type") != _ROUTE_MEDIA
+                            or roads_artifact.get("spatial", {}).get("kind") != "vector"
+                            or roads_artifact.get("spatial", {}).get("crs") != _WGS84
+                            or roads_metadata.get("artifact_role") != "derived_road_network"
+                        ):
+                            raise ValueError("roads Artifact must be a checksum-valid WGS84 Foundry road network.")
+                        if (
+                            restrictions_artifact.get("media_type") != "application/json"
+                            or restrictions_metadata.get("artifact_role") != "turn_restriction_relations"
+                        ):
+                            raise ValueError("restrictions Artifact is not a Foundry OSM turn-restriction collection.")
+                        acquisition_id = roads_metadata.get("acquisition_id")
+                        if not acquisition_id or restrictions_metadata.get("acquisition_id") != acquisition_id:
+                            raise ValueError("Road and restriction Artifacts must belong to the same OSM acquisition.")
+                        network = json.loads(roads_bytes.decode("utf-8"))
+                        restrictions_document = json.loads(restrictions_bytes.decode("utf-8"))
+                        if (
+                            not isinstance(network, dict)
+                            or network.get("type") != "FeatureCollection"
+                            or not isinstance(network.get("features"), list)
+                            or not isinstance(restrictions_document, dict)
+                            or restrictions_document.get("type") != "FeatureCollection"
+                            or not isinstance(restrictions_document.get("features"), list)
+                        ):
+                            raise ValueError("Referenced OSM Artifacts do not contain valid FeatureCollections.")
+                        network["turn_restrictions"] = restrictions_document["features"]
+                        artifact_lineage = {
+                            "acquisition_id": acquisition_id,
+                            "roads": {
+                                "artifact_id": roads_artifact["artifact_id"],
+                                "version": roads_artifact["version"],
+                                "checksum": roads_artifact["checksum"]["value"],
+                            },
+                            "restrictions": {
+                                "artifact_id": restrictions_artifact["artifact_id"],
+                                "version": restrictions_artifact["version"],
+                                "checksum": restrictions_artifact["checksum"]["value"],
+                            },
+                            "source": "OpenStreetMap",
+                            "licence": roads_artifact.get("rights", {}).get("license_id"),
+                            "attribution": roads_artifact.get("rights", {}).get("attribution"),
+                            "retrieved_at": roads_metadata.get("retrieved_at"),
+                            "source_timestamp": roads_metadata.get("source_timestamp"),
+                            "area_of_interest_wgs84": roads_metadata.get("area_of_interest_wgs84"),
+                        }
+                    except FileNotFoundError:
+                        self._json(404, {
+                            "error": {"code": "network_artifact_not_found", "message": "A referenced OSM Artifact version does not exist."}
+                        })
+                        return
+                    except (ArtifactIntegrityError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, AttributeError) as error:
+                        self._json(422, {
+                            "error": {"code": "network_artifact_rejected", "message": str(error)}
+                        })
+                        return
+                if not isinstance(network, dict) or network.get("type") != "FeatureCollection":
                     self._json(400, {
                         "error": {"code": "invalid_network", "message": "network must be a GeoJSON FeatureCollection."}
                     })
@@ -875,7 +972,9 @@ def create_server(
                         request["parsed_route"], network
                     )
                     result["turn_restriction_diagnostics"] = {
-                        "restriction_records_supplied": "turn_restrictions" in network,
+                        "restriction_records_supplied": (
+                            "turn_restrictions" in network
+                        ),
                         "restriction_record_count": len(turn_restrictions),
                         "status": (
                             "no_records_supplied"
@@ -884,6 +983,16 @@ def create_server(
                                   else "empty_input_requires_source_completeness_review")
                         ),
                     }
+                    if artifact_lineage is not None:
+                        result["network_source_lineage"] = artifact_lineage
+                        result["turn_restriction_diagnostics"]["source_artifact_ref"] = (
+                            artifact_lineage["restrictions"]
+                        )
+                        result["review_requirements"] = list(result.get("review_requirements", [])) + [
+                            "OSM restriction relation coverage is limited to the acquired bounding box; absence is not proof that no restriction exists.",
+                            "OSM road geometry and tags are source evidence, not proof of legal bus access or operational status.",
+                            "Verify Gazette transcription, route topology, access restrictions and ODbL obligations before approval.",
+                        ]
                     self._json(200, result)
                 except GazetteGraphError as error:
                     self._json(400, {
