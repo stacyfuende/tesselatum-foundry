@@ -926,7 +926,14 @@ def test_spatial_operation_discovery_describes_available_and_composed_capabiliti
     assert operations["vector.buffer"]["status"] == "available"
     assert operations["vector.buffer"]["execution"] == "/v1/spatial/operations/execute"
     assert operations["vector.reproject"]["status"] == "available_as_recipe_step"
-    assert result["discovery_version"] == "1.0.0"
+    assert result["discovery_version"] == "1.1.0"
+    assert result["catalog_source"] == "canonical_registered_capability_contracts"
+    buffer_contract = operations["vector.buffer"]
+    assert buffer_contract["input_ports"][0]["port_id"] == "features"
+    assert buffer_contract["parameter_schema"]["required"] == ["distance", "unit"]
+    assert buffer_contract["output_ports"][0]["port_id"] == "result"
+    assert "Input CRS equals the projected measurement CRS." in buffer_contract["preconditions"]
+    assert "Every output geometry is non-empty and valid." in buffer_contract["validation_requirements"]
 
 
 def get_spatial_execution(base_url, execution_id, token=TOKEN):
