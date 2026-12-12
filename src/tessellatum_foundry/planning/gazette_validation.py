@@ -1,8 +1,9 @@
 """Independent structural and source-coverage validation for Gazette candidates.
 
 This stage checks that candidate geometry is valid and traceable to the exact
-road features cited by the reconstruction output. It does not certify legal
-bus access, Gazette conformity, or operational service status.
+road features cited by the reconstruction output, and can independently verify
+approved place-anchor passage and order. It does not certify legal bus access,
+Gazette transcription or operational service status.
 """
 from __future__ import annotations
 
