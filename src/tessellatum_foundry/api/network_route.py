@@ -159,7 +159,21 @@ def create_server(
             self.wfile.write(encoded)
 
         def do_GET(self) -> None:
-            if urlsplit(self.path).path == "/healthz":
+            path = urlsplit(self.path).path
+            if path == "/":
+                self._json(200, {
+                    "service": "tessellatum-foundry-gazette-reconstruction",
+                    "status": "available",
+                    "health": "/healthz",
+                    "endpoints": {
+                        "gazette_parse": {"method": "POST", "path": "/v1/network/gazette/parse", "authentication": "Bearer token required"},
+                        "gazette_reconstruct": {"method": "POST", "path": "/v1/network/gazette/reconstruct", "authentication": "Bearer token required"},
+                        "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
+                        "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
+                    },
+                    "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
+                })
+            elif path == "/healthz":
                 self._json(200, {"status": "ok", "service": "foundry-network-route"})
             else:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
