@@ -55,7 +55,11 @@ from tessellatum_foundry.sources.openstreetmap import (
     acquire_current_roads,
 )
 from tessellatum_foundry.sources.openstreetmap_archive import OpenStreetMapArtifactArchive
-from tessellatum_foundry.planning.gazette_validation import (\n    GazetteValidationError,\n    validate_gazette_candidate,\n)\nfrom tessellatum_foundry.planning.route_review import (
+from tessellatum_foundry.planning.gazette_validation import (
+    GazetteValidationError,
+    validate_gazette_candidate,
+)
+from tessellatum_foundry.planning.route_review import (
     build_direction_review_queues,
     record_candidate_decision,
     route_review_readiness,
@@ -621,7 +625,8 @@ def create_server(
                             "path": "/v1/network/gazette/reviews/reconstruct",
                             "authentication": "Bearer token required",
                         },
-                        "gazette_review_validate": {"method": "POST", "path": "/v1/network/gazette/reviews/validate", "authentication": "Bearer token required"},\n                        "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
+                        "gazette_review_validate": {"method": "POST", "path": "/v1/network/gazette/reviews/validate", "authentication": "Bearer token required"},
+                        "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
                         "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
                         "spatial_operation_execute": {"method": "POST", "path": "/v1/spatial/operations/execute", "authentication": "Bearer token required"},
@@ -675,7 +680,8 @@ def create_server(
                 "/v1/network/gazette/reconstruct",
                 "/v1/network/gazette/reviews/create",
                 "/v1/network/gazette/reviews/decisions",
-                "/v1/network/gazette/reviews/reconstruct",\n                "/v1/network/gazette/reviews/validate",
+                "/v1/network/gazette/reviews/reconstruct",
+                "/v1/network/gazette/reviews/validate",
                 "/v1/network/gazette/waypoints/reconstruct",
                 "/v1/network/gazette/waypoints/instructions/reconstruct",
                 "/v1/spatial/operations/plan",
