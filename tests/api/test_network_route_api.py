@@ -625,24 +625,33 @@ def test_gazette_instruction_waypoint_endpoint_enforces_road_stage_order(tmp_pat
     assert segment["connector_source_feature_ids"] == ["connector"]
 
 
-def test_gazette_reconstruction_fails_closed_when_turn_restrictions_are_supplied(tmp_path):
+def test_gazette_reconstruction_rejects_a_prohibited_feature_transition(tmp_path):
     server, thread, base_url = start_server(tmp_path)
     payload = {
         "parsed_route": {
             "route": {"route_id": "turn-restriction-test"},
             "source": {"publication": "Test Gazette"},
-            "directions": [{"direction": "outbound", "instructions": []}],
+            "directions": [{"direction": "outbound", "instructions": [
+                {"sequence": 0, "instruction_type": "road", "source_text": "Alpha Road",
+                 "resolution_status": "matched", "matches": [{"feature_id": "road-a"}]},
+                {"sequence": 1, "instruction_type": "road", "source_text": "Beta Road",
+                 "resolution_status": "matched", "matches": [{"feature_id": "road-b"}]},
+            ]}],
         },
         "network": {
             "type": "FeatureCollection",
-            "features": [],
+            "features": [
+                {"type": "Feature", "id": "road-a",
+                 "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                 "properties": {"name": "Alpha Road"}},
+                {"type": "Feature", "id": "road-b",
+                 "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [36.82, -1.3]]},
+                 "properties": {"name": "Beta Road"}},
+            ],
             "turn_restrictions": [{
-                "id": "restriction-1",
-                "from_feature_id": "road-a",
-                "via_node_id": "junction-1",
-                "to_feature_id": "road-b",
-                "restriction": "no_left_turn",
-                "source_id": "osm-relation-123",
+                "id": "restriction-1", "from_feature_id": "road-a",
+                "via_coordinates": [36.81, -1.3], "to_feature_id": "road-b",
+                "restriction": "no_left_turn", "source_id": "osm-relation-123",
             }],
         },
     }
@@ -653,7 +662,9 @@ def test_gazette_reconstruction_fails_closed_when_turn_restrictions_are_supplied
         server.server_close()
         thread.join(timeout=2)
     assert status == 200
-    assert result["status"] == "blocked_by_unapplied_turn_restrictions"
-    assert result["turn_restriction_count"] == 1
+    assert result["directions"][0]["status"] == "blocked_by_turn_restriction"
     assert result["candidate_geometry"]["features"] == []
+    assert result["directions"][0]["turn_restriction_violations"][0]["source_id"] == "osm-relation-123"
+    assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 1
+    assert result["turn_restriction_diagnostics"]["status"] == "evaluated_supplied_records"
     assert result["geometry_is_operationally_verified"] is False
