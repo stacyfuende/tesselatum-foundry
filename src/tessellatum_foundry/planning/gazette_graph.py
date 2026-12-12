@@ -149,7 +149,7 @@ def _make_graph(network: dict[str, Any]):
                     by_feature[feature_id].append(reverse_edge)
                 edge_count += 1
                 if edge_count > 20000:
-                    raise GazetteGraphError("Noded network exceeds 20000 directed source segments.")
+                    raise GazetteGraphError("Noded network exceeds 20000 source segments.")
     return adjacency, by_feature, len(source_lines), edge_count
 
 
@@ -303,6 +303,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
     ))
     return {
         "direction": direction.get("direction"),
+        "source_text": direction.get("source_text"),
         "status": "connected_road_sequence_candidate_needs_review",
         "geometry": {"type": "LineString", "coordinates": coordinates},
         "distance_m": round(best["cost"], 2),
@@ -333,8 +334,12 @@ def reconstruct_gazette_route(
     accepted. Outbound and return are reconstructed independently. Missing
     matches or graph gaps return no complete geometry rather than a fake link.
     """
-    if not isinstance(parsed_route, dict) or not isinstance(parsed_route.get("directions"), list):
-        raise GazetteGraphError("parsed_route must contain directions.")
+    if (
+        not isinstance(parsed_route, dict)
+        or not isinstance(parsed_route.get("directions"), list)
+        or not isinstance(parsed_route.get("route"), dict)
+    ):
+        raise GazetteGraphError("parsed_route must contain route metadata and directions.")
     adjacency, by_feature, feature_count, edge_count = _make_graph(network)
     results = [
         _direction_candidate(direction, adjacency, by_feature)
@@ -347,8 +352,11 @@ def reconstruct_gazette_route(
                 "type": "Feature",
                 "geometry": result["geometry"],
                 "properties": {
-                    "route_id": parsed_route.get("route", {}).get("route_id"),
+                    "route_id": parsed_route["route"].get("route_id"),
                     "direction": result.get("direction"),
+                    "gazette_publication": parsed_route.get("source", {}).get("publication"),
+                    "gazette_notice_number": parsed_route.get("source", {}).get("notice_number"),
+                    "gazette_publication_date": parsed_route.get("source", {}).get("publication_date"),
                     "status": result["status"],
                     "source_feature_ids": result.get("ordered_source_feature_ids", []),
                     "derived_edge_ids": result.get("ordered_derived_edge_ids", []),
@@ -357,7 +365,9 @@ def reconstruct_gazette_route(
             })
     return {
         "status": "candidate_needs_review" if features else "no_complete_candidate",
-        "route_id": parsed_route.get("route", {}).get("route_id"),
+        "route_id": parsed_route["route"].get("route_id"),
+        "route": parsed_route["route"],
+        "source": parsed_route.get("source", {}),
         "directions": results,
         "candidate_geometry": {
             "type": "FeatureCollection",
