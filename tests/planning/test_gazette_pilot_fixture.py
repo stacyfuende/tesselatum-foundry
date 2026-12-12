@@ -7,7 +7,7 @@ from tessellatum_foundry.planning.gazette_route import parse_gazette_route
 
 
 FIXTURE = (
-    Path(__file__).parent
+    Path(__file__).parents[1]
     / "fixtures"
     / "gazette_routes"
     / "notice-16879-pilot-routes.json"
