@@ -23,6 +23,10 @@ from tessellatum_foundry.planning.network_design import (
     NetworkDesignError,
     design_candidate_corridors,
 )
+from tessellatum_foundry.planning.network_import import (
+    NetworkImportError,
+    prepare_stop_graph,
+)
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
@@ -148,7 +152,11 @@ def create_server(
 
         def do_POST(self) -> None:
             endpoint = urlsplit(self.path).path
-            if endpoint not in {"/v1/network/routes", "/v1/network/designs/preview"}:
+            if endpoint not in {
+                "/v1/network/routes",
+                "/v1/network/designs/preview",
+                "/v1/network/designs/prepare",
+            }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
             supplied = self.headers.get("Authorization", "")
@@ -205,6 +213,29 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/network/designs/prepare":
+                if not isinstance(request, dict) or set(request) - {
+                    "network", "stops", "snap_tolerance_m"
+                }:
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request must contain network, stops, and optional snap_tolerance_m.",
+                        }
+                    })
+                    return
+                try:
+                    prepared = prepare_stop_graph(
+                        request.get("network"),
+                        request.get("stops"),
+                        snap_tolerance_m=request.get("snap_tolerance_m", 100.0),
+                    )
+                    self._json(200, prepared)
+                except NetworkImportError as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_network", "message": str(error)}
+                    })
                 return
             if endpoint == "/v1/network/designs/preview":
                 try:
