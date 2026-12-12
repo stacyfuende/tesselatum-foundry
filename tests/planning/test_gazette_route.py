@@ -138,3 +138,63 @@ def test_resolver_reports_the_actual_name_attribute():
     match = result["directions"][0]["instructions"][0]["matches"][0]
     assert match["feature_id"] == "road-en"
     assert match["match_attribute"] == "name:en"
+
+def test_restriction_support_way_is_not_a_gazette_road_candidate():
+    parsed = parse_gazette_route(
+        source=SOURCE, route=ROUTE, outbound_text="Supporting Road"
+    )
+    network = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "id": "way/100",
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[36.8, -1.3], [36.81, -1.3]],
+                },
+                "properties": {
+                    "name": "Supporting Road",
+                    "route_way_requested": False,
+                    "restriction_member_support": True,
+                },
+            },
+            {
+                "type": "Feature",
+                "id": "way/200",
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[36.81, -1.3], [36.82, -1.3]],
+                },
+                "properties": {
+                    "name": "Supporting Road",
+                    "route_way_requested": True,
+                    "restriction_member_support": False,
+                },
+            },
+        ],
+    }
+    result = resolve_road_names(parsed, network)
+    instruction = result["directions"][0]["instructions"][0]
+    assert instruction["resolution_status"] == "matched"
+    assert [match["feature_id"] for match in instruction["matches"]] == ["way/200"]
+
+
+def test_legacy_network_without_route_way_flag_remains_searchable():
+    parsed = parse_gazette_route(
+        source=SOURCE, route=ROUTE, outbound_text="Kikuyu Road"
+    )
+    network = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "id": "legacy-way",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[36.8, -1.3], [36.81, -1.3]],
+            },
+            "properties": {"name": "Kikuyu Road"},
+        }],
+    }
+    result = resolve_road_names(parsed, network)
+    assert result["directions"][0]["instructions"][0]["matches"][0]["feature_id"] == "legacy-way"
