@@ -156,10 +156,10 @@ def resolve_road_names(
         for key in ("name", "name:en", "official_name", "alt_name", "ref"):
             value = properties.get(key)
             if isinstance(value, str):
-                names.extend(re.split(r"[;|]", value))
+                names.extend((name, key) for name in re.split(r"[;|]", value))
             elif isinstance(value, list):
-                names.extend(item for item in value if isinstance(item, str))
-        for name in names:
+                names.extend((name, key) for name in value if isinstance(name, str))
+        for name, key in names:
             normalized = _normalise(name)
             if normalized:
                 index.setdefault(normalized, []).append({
