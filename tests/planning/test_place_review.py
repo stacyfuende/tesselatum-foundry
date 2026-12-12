@@ -81,7 +81,7 @@ def test_place_queue_preserves_source_candidates_and_never_promotes_anchors():
     assert origin["status"] == "pending_review"
     assert origin["candidates"][0]["source_id"] == "place-kikuyu"
     assert origin["candidates"][0]["gazetteer_artifact"]["checksum"] == "sha256:abc123"
-    assert queue["geometry_constraint_status"] == "not_integrated"
+    assert queue["geometry_constraint_status"] == "requires_explicit_anchor_approval"
     assert queue["route_approval_status"] == "not_approved"
     assert "origin_anchor" not in queue
 
