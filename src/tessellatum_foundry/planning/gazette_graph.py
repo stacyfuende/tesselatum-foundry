@@ -73,6 +73,22 @@ def _oneway(properties: dict[str, Any]) -> tuple[str, bool]:
     return "both", False
 
 
+def _bus_access_status(properties: dict[str, Any]) -> str:
+    """Interpret the most specific available OSM-style bus access tag."""
+    for key in ("bus", "psv", "motor_vehicle", "vehicle", "access"):
+        if key not in properties:
+            continue
+        value = str(properties[key]).strip().casefold()
+        if value in {"no", "private"}:
+            return "restricted"
+        if value in {"yes", "designated", "permissive"}:
+            return "allowed"
+        if value in {"destination", "customers", "delivery", "agricultural", "forestry"}:
+            return "conditional"
+        return "unknown"
+    return "unknown"
+
+
 def _make_graph(network: dict[str, Any], terminal_anchors=None):
     if not isinstance(network, dict) or network.get("type") != "FeatureCollection":
         raise GazetteGraphError("network must be a GeoJSON FeatureCollection.")
@@ -107,6 +123,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             for key in ("name", "name:en", "official_name", "alt_name", "ref")
         )
         grade_level = _grade_level(properties)
+        bus_access = _bus_access_status(properties)
         for part in parts:
             if not isinstance(part, list) or len(part) < 2:
                 raise GazetteGraphError(f"network feature {feature_id} needs two or more vertices per part.")
@@ -127,7 +144,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             vertex_count += len(coords)
             if vertex_count > 5000:
                 raise GazetteGraphError("Network exceeds 5000 explicit vertices.")
-            source_lines.append((feature_id, line, direction, direction_known, is_named_feature, grade_level))
+            source_lines.append((feature_id, line, direction, direction_known, is_named_feature, grade_level, bus_access))
             all_coords.extend(coords)
 
     if not source_lines:
@@ -140,8 +157,8 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
     forward = Transformer.from_crs("EPSG:4326", local, always_xy=True).transform
     inverse = Transformer.from_crs(local, "EPSG:4326", always_xy=True).transform
     projected = [
-        (fid, transform(forward, line), direction, known, named, grade)
-        for fid, line, direction, known, named, grade in source_lines
+        (fid, transform(forward, line), direction, known, named, grade, bus_access)
+        for fid, line, direction, known, named, grade, bus_access in source_lines
     ]
     noded = unary_union([item[1] for item in projected])
     geometries = list(noded.geoms) if hasattr(noded, "geoms") else [noded]
@@ -168,7 +185,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
         point = Point(*forward(lon, lat))
         snap_candidates = [
             (line.distance(point), line, line.interpolate(line.project(point)), grade)
-            for _, line, _, _, _, grade in projected
+            for _, line, _, _, _, grade, _ in projected
         ]
         snap_distance = min(candidate[0] for candidate in snap_candidates)
         nearest = [
@@ -198,7 +215,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
     adjacency = defaultdict(list)
     by_feature = defaultdict(list)
     edge_count = 0
-    for feature_id, line, direction, direction_known, is_named_feature, grade_level in projected:
+    for feature_id, line, direction, direction_known, is_named_feature, grade_level, bus_access in projected:
         cut_measures = [0.0, float(line.length)]
         for x, y in noded_vertices:
             point = Point(x, y)
@@ -232,17 +249,20 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
                     "start": start, "end": end, "coordinates": lonlat,
                     "length_m": length, "direction_verified": direction_known,
                     "is_named_feature": is_named_feature,
+                    "bus_access_status": bus_access,
                 }
                 reverse_edge = {
                     **forward_edge, "edge_id": base_id + ":reverse",
                     "start": end, "end": start, "coordinates": list(reversed(lonlat)),
                 }
                 if direction in {"forward", "both"}:
-                    adjacency[start].append(forward_edge)
                     by_feature[feature_id].append(forward_edge)
+                    if bus_access != "restricted":
+                        adjacency[start].append(forward_edge)
                 if direction in {"reverse", "both"}:
-                    adjacency[end].append(reverse_edge)
                     by_feature[feature_id].append(reverse_edge)
+                    if bus_access != "restricted":
+                        adjacency[end].append(reverse_edge)
                 edge_count += 1
                 if edge_count > 20000:
                     raise GazetteGraphError("Noded network exceeds 20000 source segments.")
@@ -259,6 +279,8 @@ def _shortest_paths(adjacency, start_node, allowed_feature_ids=None, allow_unnam
         if cost > distances.get(node, math.inf):
             continue
         for edge in adjacency.get(node, ()):
+            if edge.get("bus_access_status") == "restricted":
+                continue
             if allowed_feature_ids is not None and (
                 edge["source_feature_id"] not in allowed_feature_ids
                 and not (allow_unnamed_connectors and not edge.get("is_named_feature", False))
@@ -292,6 +314,8 @@ def _multi_source_paths(adjacency, previous_states, allowed_feature_ids=None, al
         if cost > distances.get(node, math.inf):
             continue
         for edge in adjacency.get(node, ()):
+            if edge.get("bus_access_status") == "restricted":
+                continue
             if allowed_feature_ids is not None and (
                 edge["source_feature_id"] not in allowed_feature_ids
                 and not (allow_unnamed_connectors and not edge.get("is_named_feature", False))
@@ -497,6 +521,10 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "destination": (terminal_diagnostics or {}).get("destination"),
         },
         "unverified_direction_feature_ids": unknown_direction_edges,
+        "unverified_bus_access_feature_ids": list(dict.fromkeys(
+            edge["source_feature_id"] for edge in path_edges
+            if edge.get("bus_access_status") != "allowed"
+        )),
         "connector_source_feature_ids": list(dict.fromkeys(
             edge["source_feature_id"] for edge in path_edges
             if not edge.get("is_named_feature", False)
@@ -610,6 +638,16 @@ def reconstruct_gazette_route(
             "source_feature_count": feature_count,
             "noded_source_segment_count": edge_count,
             "grade_separation_model": "layer/bridge/tunnel-aware graph nodes",
+            "bus_access_restricted_feature_ids": sorted({
+                edge["source_feature_id"]
+                for edges in by_feature.values() for edge in edges
+                if edge.get("bus_access_status") == "restricted"
+            }),
+            "bus_access_unverified_feature_ids": sorted({
+                edge["source_feature_id"]
+                for edges in by_feature.values() for edge in edges
+                if edge.get("bus_access_status") != "allowed"
+            }),
         },
         "geometry_is_operationally_verified": False,
     }
