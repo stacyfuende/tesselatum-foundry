@@ -108,7 +108,7 @@ def build_place_review_queue(
         },
         "entries": entries,
         "status": "review_required",
-        "geometry_constraint_status": "not_integrated",
+        "geometry_constraint_status": "requires_explicit_anchor_approval",
         "route_approval_status": "not_approved",
         "limitations": [
             "Gazetteer matches are source-backed identity candidates, not approved route anchors.",
