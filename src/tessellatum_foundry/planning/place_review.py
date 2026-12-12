@@ -192,20 +192,24 @@ def record_place_candidate_decision(
         )
         for item in updated["entries"]
     )
-    unsupported_intermediate = any(
+    geometry_ready = all_selected and all_anchors_approved
+    has_intermediate_anchors = any(
         item.get("role") not in {"origin", "destination"}
-        and any(candidate.get("anchor_approved") is True for candidate in item.get("candidates", []))
+        and any(
+            candidate.get("source_id") == item.get("selected_source_id")
+            and candidate.get("anchor_approved") is True
+            for candidate in item.get("candidates", [])
+        )
         for item in updated["entries"]
     )
-    geometry_ready = all_selected and all_anchors_approved and not unsupported_intermediate
     updated["status"] = (
         "place_anchors_approved" if geometry_ready
         else "place_identities_selected" if all_selected
         else "review_required"
     )
     updated["geometry_constraint_status"] = (
-        "approved_terminal_only" if geometry_ready
-        else "unsupported_intermediate_anchors" if unsupported_intermediate
+        "approved_terminal_and_intermediate" if geometry_ready and has_intermediate_anchors
+        else "approved_terminal_only" if geometry_ready
         else "requires_explicit_anchor_approval"
     )
     return updated
@@ -222,12 +226,12 @@ def place_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
         for candidate in item.get("candidates", [])
     )]
     unapproved = [item["entry_id"] for item in queue["entries"] if item["status"] == "selected" and item["entry_id"] not in approved]
-    unsupported_intermediate = [
+    intermediate_approved = [
         item["entry_id"] for item in queue["entries"]
         if item.get("role") not in {"origin", "destination"}
-        and any(candidate.get("anchor_approved") is True for candidate in item.get("candidates", []))
+        and item["entry_id"] in approved
     ]
-    geometry_ready = not unresolved and not unapproved and not unsupported_intermediate
+    geometry_ready = not unresolved and not unapproved
     return {
         "status": "place_identities_selected" if not unresolved else "review_required",
         "selected_entry_ids": selected,
@@ -235,11 +239,12 @@ def place_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
         "ready_for_place_identity_review": not unresolved,
         "approved_anchor_entry_ids": approved,
         "unapproved_anchor_entry_ids": unapproved,
-        "unsupported_intermediate_anchor_entry_ids": unsupported_intermediate,
+        "unsupported_intermediate_anchor_entry_ids": [],
+        "approved_intermediate_anchor_entry_ids": intermediate_approved,
         "ready_for_geometry_constraints": geometry_ready,
         "geometry_constraint_status": (
-            "approved_terminal_only" if geometry_ready
-            else "unsupported_intermediate_anchors" if unsupported_intermediate
+            "approved_terminal_and_intermediate" if geometry_ready and intermediate_approved
+            else "approved_terminal_only" if geometry_ready
             else "requires_explicit_anchor_approval"
         ),
         "route_approval_status": "not_approved",
