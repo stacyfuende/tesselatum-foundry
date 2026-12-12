@@ -283,12 +283,12 @@ def build_overpass_way_ids_query(osm_way_ids: list[int]) -> str:
     ids = _validate_osm_way_ids(osm_way_ids)
     joined = ",".join(str(value) for value in ids)
     return (
-        "[out:json][timeout:45];\\n"
-        f"way(id:{joined})->.routeways;\\n"
-        ".routeways out meta geom;\\n"
-        "rel(bw.routeways)->.restrictions;\\n"
-        ".restrictions out meta geom;\\n"
-        "way(r.restrictions)->.restrictionways;\\n"
+        "[out:json][timeout:45];\n"
+        f"way(id:{joined})->.routeways;\n"
+        ".routeways out meta geom;\n"
+        "rel(bw.routeways)->.restrictions;\n"
+        ".restrictions out meta geom;\n"
+        "way(r.restrictions)->.restrictionways;\n"
         ".restrictionways out meta geom;"
     )
 
