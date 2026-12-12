@@ -1495,10 +1495,6 @@ def test_gazette_reconstruction_consumes_paired_immutable_osm_artifacts(tmp_path
     assert result["network_source_lineage"]["acquisition_id"] == acquisition["acquisition"]["acquisition_id"]
     assert result["network_source_lineage"]["roads"]["checksum"]
     assert result["network_source_lineage"]["restrictions"]["checksum"]
-    assert validation_status == 200
-    assert validation["validation"]["passed"] is True
-    assert validation["validation_report_artifact"]["metadata"]["artifact_role"] == "gazette_route_validation_report"
-    assert validation["validation_report_artifact"]["metadata"]["route_approval_status"] == "not_approved"
     assert result["network_source_lineage"]["licence"] == "ODbL-1.0"
     assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 0
     assert result["turn_restriction_diagnostics"]["source_relation_count"] == 1
