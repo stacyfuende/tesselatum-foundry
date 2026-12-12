@@ -21,9 +21,33 @@ class GazetteGraphError(ValueError):
     """Invalid network or unsupported gazette graph reconstruction input."""
 
 
-def _node_key(x: float, y: float) -> tuple[float, float]:
-    """Canonicalize projected graph nodes against floating-point drift."""
-    return round(float(x), 6), round(float(y), 6)
+def _grade_level(properties: dict[str, Any]) -> tuple[int, float | str]:
+    """Return a stable vertical-level key from common OSM grade-separation tags."""
+    raw_layer = properties.get("layer")
+    if raw_layer is not None:
+        try:
+            layer = float(raw_layer)
+        except (TypeError, ValueError):
+            return (1, str(raw_layer).strip().casefold())
+        if math.isfinite(layer):
+            return (0, round(layer, 3))
+        return (1, str(raw_layer).strip().casefold())
+    bridge = str(properties.get("bridge", "")).strip().casefold() in {"yes", "true", "1"}
+    tunnel = str(properties.get("tunnel", "")).strip().casefold() in {"yes", "true", "1"}
+    if bridge and tunnel:
+        return (1, "bridge+tunnel")
+    if bridge:
+        return (0, 1.0)
+    if tunnel:
+        return (0, -1.0)
+    return (0, 0.0)
+
+
+def _node_key(
+    x: float, y: float, grade_level: tuple[int, float | str] = (0, 0.0)
+) -> tuple[float, float, tuple[int, float | str]]:
+    """Canonicalize graph nodes by XY position and vertical level."""
+    return round(float(x), 6), round(float(y), 6), grade_level
 
 
 def _source_id(feature: dict[str, Any], position: int) -> str:
@@ -82,6 +106,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             properties.get(key)
             for key in ("name", "name:en", "official_name", "alt_name", "ref")
         )
+        grade_level = _grade_level(properties)
         for part in parts:
             if not isinstance(part, list) or len(part) < 2:
                 raise GazetteGraphError(f"network feature {feature_id} needs two or more vertices per part.")
@@ -102,7 +127,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             vertex_count += len(coords)
             if vertex_count > 5000:
                 raise GazetteGraphError("Network exceeds 5000 explicit vertices.")
-            source_lines.append((feature_id, line, direction, direction_known, is_named_feature))
+            source_lines.append((feature_id, line, direction, direction_known, is_named_feature, grade_level))
             all_coords.extend(coords)
 
     if not source_lines:
@@ -114,7 +139,10 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
     local = CRS.from_proj4(f"+proj=aeqd +lat_0={lat0} +lon_0={lon0} +datum=WGS84 +units=m +no_defs")
     forward = Transformer.from_crs("EPSG:4326", local, always_xy=True).transform
     inverse = Transformer.from_crs(local, "EPSG:4326", always_xy=True).transform
-    projected = [(fid, transform(forward, line), direction, known, named) for fid, line, direction, known, named in source_lines]
+    projected = [
+        (fid, transform(forward, line), direction, known, named, grade)
+        for fid, line, direction, known, named, grade in source_lines
+    ]
     noded = unary_union([item[1] for item in projected])
     geometries = list(noded.geoms) if hasattr(noded, "geoms") else [noded]
     noded_vertices = {
@@ -138,11 +166,25 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
         if isinstance(max_snap, bool) or not isinstance(max_snap, (int, float)) or not 0 < max_snap <= 1000:
             raise GazetteGraphError(f"Terminal anchor {anchor_id} max_snap_distance_m must be in (0, 1000].")
         point = Point(*forward(lon, lat))
-        snap_distance, _, snapped = min(
-            ((line.distance(point), line, line.interpolate(line.project(point)))
-             for _, line, _, _, _ in projected),
-            key=lambda item: item[0],
-        )
+        snap_candidates = [
+            (line.distance(point), line, line.interpolate(line.project(point)), grade)
+            for _, line, _, _, _, grade in projected
+        ]
+        snap_distance = min(candidate[0] for candidate in snap_candidates)
+        nearest = [
+            candidate for candidate in snap_candidates
+            if candidate[0] <= snap_distance + 0.01
+        ]
+        nearest_levels = {candidate[3] for candidate in nearest}
+        if len(nearest_levels) > 1:
+            anchor_diagnostics[anchor_id] = {
+                "source_id": anchor.get("source_id"),
+                "snap_distance_m": round(float(snap_distance), 2),
+                "max_snap_distance_m": float(max_snap),
+                "status": "ambiguous_grade_separation",
+            }
+            continue
+        snap_distance, _, snapped, grade_level = nearest[0]
         anchor_diagnostics[anchor_id] = {
             "source_id": anchor.get("source_id"),
             "snap_distance_m": round(float(snap_distance), 2),
@@ -150,13 +192,13 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             "status": "snapped" if snap_distance <= max_snap else "outside_snap_tolerance",
         }
         if snap_distance <= max_snap:
-            anchor_nodes[anchor_id] = _node_key(snapped.x, snapped.y)
+            anchor_nodes[anchor_id] = _node_key(snapped.x, snapped.y, grade_level)
             noded_vertices.add((float(snapped.x), float(snapped.y)))
 
     adjacency = defaultdict(list)
     by_feature = defaultdict(list)
     edge_count = 0
-    for feature_id, line, direction, direction_known, is_named_feature in projected:
+    for feature_id, line, direction, direction_known, is_named_feature, grade_level in projected:
         cut_measures = [0.0, float(line.length)]
         for x, y in noded_vertices:
             point = Point(x, y)
@@ -178,7 +220,8 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             coords.sort(key=lambda xy: line.project(Point(xy)))
             for segment_index, (a, b) in enumerate(zip(coords, coords[1:])):
                 raw_start, raw_end = tuple(map(float, a)), tuple(map(float, b))
-                start, end = _node_key(*raw_start), _node_key(*raw_end)
+                start = _node_key(*raw_start, grade_level)
+                end = _node_key(*raw_end, grade_level)
                 if start == end:
                     continue
                 lonlat = [inverse(*raw_start), inverse(*raw_end)]
@@ -463,7 +506,8 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
         "limitations": [
             "Terminal coordinates are used only when explicitly supplied as route.origin_anchor and route.destination_anchor; otherwise the candidate starts and ends at selected road-edge anchors.",
             "Landmark and junction instructions are retained in the parsed record but are not geocoded or used as anchors.",
-            "A geometric crossing is treated as connected; bridge, tunnel, level, turn, and access restrictions are not evaluated.",
+            "Graph nodes use explicit layer, bridge, and tunnel tags to separate different vertical levels; missing or inconsistent source tags can still create false connections and require review.",
+            "Turn restrictions and legal or mode-specific access restrictions are not yet evaluated.",
             "Unknown one-way metadata is treated as bidirectional for candidate generation and is flagged as unverified.",
             "Traversal is constrained to the current Gazette-named road stage plus unnamed network features as explicit connectors; unrelated named roads are excluded.",
             "Unnamed connector features are source-network geometry, not Gazette instructions; their suitability requires analyst review.",
@@ -510,7 +554,12 @@ def reconstruct_gazette_route(
             if any(anchor_diagnostics[key]["status"] != "snapped" for key in ("origin", "destination")):
                 results.append({
                     "direction": direction.get("direction"),
-                    "status": "terminal_anchor_outside_snap_tolerance",
+                    "status": (
+                        "terminal_anchor_requires_review"
+                        if any(anchor_diagnostics[key]["status"] == "ambiguous_grade_separation"
+                               for key in ("origin", "destination"))
+                        else "terminal_anchor_outside_snap_tolerance"
+                    ),
                     "geometry": None,
                     "gaps": [{"terminal": key, **anchor_diagnostics[key]}
                              for key in ("origin", "destination")
@@ -560,6 +609,7 @@ def reconstruct_gazette_route(
         "network_diagnostics": {
             "source_feature_count": feature_count,
             "noded_source_segment_count": edge_count,
+            "grade_separation_model": "layer/bridge/tunnel-aware graph nodes",
         },
         "geometry_is_operationally_verified": False,
     }
