@@ -75,3 +75,13 @@ def test_return_and_outbound_are_distinct_workflows():
         build_route_review_queue("GN16879-01", "both", [
             {"instruction": "Road", "candidates": []}
         ])
+
+
+
+def test_rejecting_selected_candidate_clears_selection_and_blocks_readiness():
+    queue = _decide(_queue(), "0001", "way/10")
+    queue = _decide(queue, "0001", "way/10", "reject")
+    instruction = queue["instructions"][0]
+    assert instruction["selected_source_id"] is None
+    assert instruction["status"] == "pending_review"
+    assert route_review_readiness(queue)["ready_for_network_reconstruction"] is False
