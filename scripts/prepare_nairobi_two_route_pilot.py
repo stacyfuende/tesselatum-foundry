@@ -21,8 +21,7 @@ from typing import Any
 
 from tessellatum_foundry.planning.network_design import design_candidate_corridors
 from tessellatum_foundry.planning.network_import import prepare_stop_graph
-from shapely.geometry import LineString, mapping, shape
-from shapely.ops import transform
+from shapely.geometry import LineString, shape
 
 
 MAX_FEATURES = 1000
@@ -133,6 +132,13 @@ def main() -> None:
         "routing_api_calls": 0,
         "foundry_http_api_calls": 0,
         "routing_api_policy": "No provider route calculation is performed by this preparation script.",
+        "method": "Select two GTFS routes with the most unique stop visits in their longest shaped representative trip; prepare each independently using TUMI street edges within a 300 m route-shape corridor.",
+        "limitations": [
+            "The DigitalMatatus feed is historical (service through 2020), not a current service inventory.",
+            "Street-edge inclusion is based on intersection with the route-shape corridor; source features are retained whole.",
+            "Unknown one-way encodings are retained as metadata and treated as bidirectional for this exploratory graph; review them before operational use.",
+            "A prepared candidate is a distance-based graph sequence, not an operational transit route or travel-time estimate."
+        ],
         "sources": [
             {
                 "name": "TUMI Geodata layers, Nairobi, Kenya, 2025",
@@ -253,6 +259,7 @@ def main() -> None:
             "unique_stop_count": len(stop_features),
             "street_feature_count": len(selected_features),
             "street_vertex_count": vertices,
+            "unknown_oneway_encoding_count": sum(1 for feature in selected_features if "oneway_source_value" in (feature.get("properties") or {})),
             "corridor_buffer_m": CORRIDOR_BUFFER_M,
             "files": [f"{stem}-network.geojson", f"{stem}-stops.geojson", f"{stem}-prepared-graph.json", f"{stem}-candidate.json"],
             "graph_diagnostics": prepared["diagnostics"],
