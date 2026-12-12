@@ -29,7 +29,12 @@ def _normalise(value: str) -> str:
     value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
     value = value.casefold().replace("&", " and ")
     value = re.sub(r"[^a-z0-9]+", " ", value)
-    return _SPACE.sub(" ", value).strip()
+    tokens = _SPACE.sub(" ", value).strip().split()
+    abbreviations = {
+        "rd": "road", "st": "street", "ave": "avenue", "av": "avenue",
+        "dr": "drive", "hwy": "highway", "blvd": "boulevard", "ln": "lane",
+    }
+    return " ".join(abbreviations.get(token, token) for token in tokens)
 
 
 def _instruction_type(text: str) -> str:
