@@ -1,0 +1,45 @@
+# Conversational spatial operations and professional defaults
+
+Foundry capabilities should be callable as reusable operations from RouteTool, other Tessellatum products and an authenticated ChatGPT tool/connector. A user should be able to say, for example, "buffer these features by 500 metres" without manually configuring a GIS processing chain.
+
+## Product principle
+
+Automate routine, well-understood professional decisions. Preserve human control where intent, data quality, CRS suitability, policy or consequences are ambiguous.
+
+A clear request such as a local 500 m buffer over a small WGS84 AOI can use a professional default: choose the one WGS84 UTM zone covering the full input extent, reproject, buffer in metres, and return the output to the input CRS. The plan must expose the selected CRS and assumptions. If the AOI spans multiple UTM zones, is polar/large-area, lacks CRS metadata, or has consequential use, do not guess; request an explicit decision or specialist review.
+
+## Existing capability foundation
+
+Foundry already registers `vector.buffer@1.0.0` and `vector.reproject@1.0.0`, with Shapely/GEOS and PostGIS buffer implementations and a versioned Run/Artifact lifecycle. Buffer requires a projected measurement CRS and matching native axis units. Conversational defaults must orchestrate these existing capabilities, not bypass their contracts or invoke Shapely ad hoc.
+
+## Initial operation planner
+
+`tessellatum_foundry.planning.spatial_operations.plan_vector_buffer` creates a deterministic execution plan for a buffer request. For geographic input, it selects a single covering WGS84 UTM zone and declares a reproject → buffer → reproject chain. For projected input, it retains the CRS and converts the requested linear distance to the CRS axis unit. It uses the existing buffer defaults (8 segments per quadrant, round caps/joins, 5.0 mitre limit, two-sided buffer).
+
+The planner rejects ambiguous units, missing CRS, unsupported geographic extents and multi-zone input rather than silently guessing. It returns `planned_not_executed`: actual execution must go through registered Foundry Cells/Runs and their conformance and output validation.
+
+## Conversational integration contract
+
+The future authenticated server-side tool surface should expose:
+- `inspect_spatial_input`: inspect Artifact metadata, CRS, geometry types, bounds, size, rights and lineage.
+- `plan_spatial_operation`: interpret a structured operation request, resolve the exact capability version, apply safe defaults and return assumptions/preview.
+- `execute_spatial_operation`: execute an approved plan through the registered Run/Recipe service and return output Artifact refs, validation report and map-ready data.
+- `get_spatial_run`: retrieve status, outputs, provenance, warnings and validation evidence.
+
+ChatGPT or RouteTool acts as the conversational/client layer. It should pass Artifact references rather than huge datasets where possible. Secrets remain server-side. User identity, permissions, quotas and project access are enforced by the host application. No public multi-tenant endpoint is implied by the local planner.
+
+## Review policy
+
+No confirmation is needed for routine reversible operations when data, units and method are unambiguous. Show assumptions and allow undo/re-run. Ask before execution when the input is ambiguous, the operation is destructive, data rights are unclear, the CRS choice is consequential, or output could drive legal, safety, engineering or policy decisions. Human review/approval remains separate from computational validation.
+
+## Initial supported example
+
+"Buffer these Nairobi features by 500 metres":
+1. Inspect the input CRS and bounds.
+2. Resolve a local WGS84 UTM zone (EPSG:32737 for the example Nairobi point).
+3. Plan reprojection to EPSG:32737.
+4. Plan `vector.buffer@1.0.0` with 500 metres and canonical defaults.
+5. Plan reprojecting the polygon result to the input CRS.
+6. Execute through the normal Foundry Run lifecycle and return the output Artifact/map preview plus provenance and validation.
+
+The example planner currently plans but does not execute or provide a ChatGPT connector. The connector/API and end-to-end remote execution are subsequent integration work.
