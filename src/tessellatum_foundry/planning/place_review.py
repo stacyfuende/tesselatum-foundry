@@ -1,7 +1,8 @@
-"""Source-backed, analyst-controlled Gazette place identity review.
+"""Source-backed, analyst-controlled Gazette place identity and anchor review.
 
-This module records point-gazetteer matches as candidates only. It never promotes
-coordinates into route anchors or claims that selected places constrain geometry.
+Candidates remain non-authoritative until selected and separately approved.
+Only approved source-backed coordinates are emitted as ordered route constraints;
+anchor approval never certifies route validity or operation.
 """
 from __future__ import annotations
 
@@ -216,7 +217,7 @@ def record_place_candidate_decision(
 
 
 def place_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
-    """Report identity-review completeness without implying geometry readiness."""
+    """Report identity selection and anchor readiness without implying route approval."""
     if not isinstance(queue, dict) or queue.get("workflow") != "gazette-place-identity-review":
         raise ValueError("queue is not a Gazette place identity review queue.")
     selected = [item["entry_id"] for item in queue["entries"] if item["status"] == "selected"]
