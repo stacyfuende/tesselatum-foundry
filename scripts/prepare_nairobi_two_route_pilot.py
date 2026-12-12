@@ -231,18 +231,25 @@ def main() -> None:
                 "the preview planner accepts at most 2000. Use a shorter pilot trip."
             )
         required_ids = [feature["id"] for feature in stop_features[1:-1]]
-        candidate = design_candidate_corridors({
-            "stops": [
-                {"stop_id": stop["stop_id"], "name": stop["name"]}
-                for stop in prepared["stops"]
-            ],
-            "links": prepared["links"],
-            "terminal_pairs": [{
-                "origin_stop_id": stop_features[0]["id"],
-                "destination_stop_id": stop_features[-1]["id"],
-            }],
-            "required_stop_ids": required_ids,
-        })
+        if prepared["links"]:
+            candidate = design_candidate_corridors({
+                "stops": [
+                    {"stop_id": stop["stop_id"], "name": stop["name"]}
+                    for stop in prepared["stops"]
+                ],
+                "links": prepared["links"],
+                "terminal_pairs": [{
+                    "origin_stop_id": stop_features[0]["id"],
+                    "destination_stop_id": stop_features[-1]["id"],
+                }],
+                "required_stop_ids": required_ids,
+            })
+        else:
+            candidate = {
+                "status": "no_candidate",
+                "candidates": [],
+                "limitations": ["No directed stop-to-stop links were reachable in the prepared graph."],
+            }
         (args.out / f"{stem}-prepared-graph.json").write_text(
             json.dumps(prepared, indent=2), encoding="utf-8"
         )
