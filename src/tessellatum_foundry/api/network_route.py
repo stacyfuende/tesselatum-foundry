@@ -41,6 +41,10 @@ from tessellatum_foundry.planning.gazette_waypoint_graph import (
     reconstruct_waypoint_segments,
     reconstruct_instruction_waypoint_segments,
 )
+from tessellatum_foundry.planning.spatial_operations import (
+    SpatialOperationPlanningError,
+    plan_vector_buffer,
+)
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
@@ -170,6 +174,7 @@ def create_server(
                         "gazette_reconstruct": {"method": "POST", "path": "/v1/network/gazette/reconstruct", "authentication": "Bearer token required"},
                         "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
+                        "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
                     },
                     "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
                 })
@@ -188,6 +193,7 @@ def create_server(
                 "/v1/network/gazette/reconstruct",
                 "/v1/network/gazette/waypoints/reconstruct",
                 "/v1/network/gazette/waypoints/instructions/reconstruct",
+                "/v1/spatial/operations/plan",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -245,6 +251,21 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/spatial/operations/plan":
+                allowed = {"operation", "features", "input_crs", "distance", "unit"}
+                required = {"operation", "features", "input_crs", "distance"}
+                if (not isinstance(request, dict) or required - set(request) or set(request) - allowed):
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request requires operation, features, input_crs and distance; unit is optional."}})
+                    return
+                if request["operation"] != "vector.buffer":
+                    self._json(400, {"error": {"code": "unsupported_operation", "message": "Only vector.buffer planning is currently supported."}})
+                    return
+                try:
+                    plan = plan_vector_buffer(request["features"], input_crs=request["input_crs"], distance=request["distance"], unit=request.get("unit", "metres"))
+                    self._json(200, {"status": "planned", "plan": plan})
+                except (SpatialOperationPlanningError, TypeError) as error:
+                    self._json(422, {"error": {"code": "spatial_operation_not_plannable", "message": str(error)}})
                 return
             if endpoint == "/v1/network/gazette/waypoints/reconstruct":
                 if not isinstance(request, dict) or set(request) != {"parsed_route", "network"}:
