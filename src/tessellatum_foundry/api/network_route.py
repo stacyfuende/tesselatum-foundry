@@ -53,6 +53,7 @@ from tessellatum_foundry.sources.openstreetmap import (
     BoundingBox,
     OpenStreetMapAcquisitionError,
     acquire_current_roads,
+    acquire_current_ways,
 )
 from tessellatum_foundry.sources.openstreetmap_archive import OpenStreetMapArtifactArchive
 from tessellatum_foundry.planning.gazette_validation import (
@@ -633,6 +634,7 @@ def create_server(
                         "spatial_artifact_upload": {"method": "POST", "path": "/v1/spatial/artifacts", "authentication": "Bearer token required", "max_bytes": _MAX_ARTIFACT_UPLOAD_BYTES},
                         "spatial_artifact_inspect": {"method": "GET", "path": "/v1/spatial/artifacts/{artifact_id}/{version}/inspect", "authentication": "Bearer token required"},
                         "osm_acquisition": {"method": "POST", "path": "/v1/sources/openstreetmap/acquisitions", "authentication": "Bearer token required", "max_bbox_area_degrees": 0.25, "max_bbox_span_degrees": 0.5},
+                        "osm_route_ways": {"method": "POST", "path": "/v1/sources/openstreetmap/route-ways", "authentication": "Bearer token required", "max_way_ids": 500},
                     },
                     "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
                 })
@@ -688,6 +690,7 @@ def create_server(
                 "/v1/spatial/operations/execute",
                 "/v1/spatial/artifacts",
                 "/v1/sources/openstreetmap/acquisitions",
+                "/v1/sources/openstreetmap/route-ways",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -1265,6 +1268,46 @@ def create_server(
                     self._json(404, {"error": {"code": "review_queue_not_found", "message": "The referenced review queue Artifact does not exist."}})
                 except (ArtifactIntegrityError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError) as error:
                     self._json(422, {"error": {"code": "gazette_review_decision_rejected", "message": str(error)}})
+                return
+            if endpoint == "/v1/sources/openstreetmap/route-ways":
+                if not isinstance(request, dict) or set(request) != {"osm_way_ids"}:
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain only osm_way_ids from a routing-provider result."}})
+                    return
+                try:
+                    extract = acquire_current_ways(
+                        request["osm_way_ids"],
+                        endpoint=overpass_endpoint,
+                        timeout=30.0,
+                        transport=osm_transport,
+                    )
+                    archived = osm_archive.persist(extract, created_by="foundry-api-service")
+                    self._json(201, {
+                        "status": "acquired",
+                        "acquisition": extract.acquisition,
+                        "artifacts": {
+                            key: {"artifact_id": archived[key]["artifact_id"], "version": archived[key]["version"], "checksum": archived[key]["checksum"]}
+                            for key in ("raw", "roads", "restrictions", "manifest")
+                        },
+                        "evidence": {
+                            "source": {"record_id": archived["source_record"]["record_id"], "version": archived["source_record"]["version"]},
+                            "acquisition": {"record_id": archived["acquisition_record"]["record_id"], "version": archived["acquisition_record"]["version"]},
+                        },
+                        "review": {
+                            "status": "route_scoped_source_acquired_not_network_approved",
+                            "warnings": [
+                                "Only requested route way IDs and restriction relations referencing them were queried.",
+                                "A restriction may reference additional ways outside this selected route-way set.",
+                                "Missing requested way IDs are reported; they are not substituted.",
+                                "OSM tags and geometry are evidence, not proof of legal or operational bus access.",
+                            ],
+                        },
+                    })
+                except ValueError as error:
+                    self._json(422, {"error": {"code": "invalid_osm_way_ids", "message": str(error)}})
+                except OpenStreetMapAcquisitionError:
+                    self._json(502, {"error": {"code": "osm_provider_unavailable_or_incomplete", "message": "The configured Overpass provider did not return a complete, valid response. No acquisition was archived."}})
+                except Exception:
+                    self._json(500, {"error": {"code": "osm_archive_failed", "message": "Foundry could not persist the route-scoped OSM acquisition and evidence records."}})
                 return
             if endpoint == "/v1/sources/openstreetmap/acquisitions":
                 if not isinstance(request, dict) or set(request) != {"bbox"} or not isinstance(request.get("bbox"), dict) or set(request["bbox"]) != {"west", "south", "east", "north"}:
