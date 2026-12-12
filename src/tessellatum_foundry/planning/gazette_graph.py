@@ -188,6 +188,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
                     "edge_id": base_id, "source_feature_id": feature_id,
                     "start": start, "end": end, "coordinates": lonlat,
                     "length_m": length, "direction_verified": direction_known,
+                    "is_named_feature": is_named_feature,
                 }
                 reverse_edge = {
                     **forward_edge, "edge_id": base_id + ":reverse",
