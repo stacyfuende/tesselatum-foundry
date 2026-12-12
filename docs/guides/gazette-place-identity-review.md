@@ -52,10 +52,18 @@ to a route anchor.
 
 The queue reports place-identity selection and explicit anchor approval
 separately. `ready_for_geometry_constraints` is true only when every candidate
-entry has been selected and separately approved as an anchor. This is an
-eligibility signal, not evidence that the reconstruction API has consumed the
-anchor: terminal and intermediate point constraints still require the next
-integration step into direction-specific graph reconstruction.
+entry has been selected and separately approved as an anchor. The Gazette
+reconstruction endpoint can consume approved origin and destination anchors
+when the optional `place_review_artifact` is supplied. It verifies the place
+queue's route and gazetteer lineage, then snaps those two points to the graph
+within their separately approved tolerances. The candidate and its immutable
+Artifact retain the place-review lineage and anchor decisions.
+
+Intermediate landmark/junction constraints are not yet consumed by the
+road-sequence reconstruction endpoint. If an intermediate place is approved as
+an anchor, the current endpoint fails closed rather than silently ignoring it.
+The route's non-road instruction remains a completeness gap until ordered
+intermediate-anchor graph reconstruction is integrated.
 
 In particular:
 
@@ -81,8 +89,14 @@ The workflow is exposed through the Foundry service API:
    `POST /v1/network/gazette/places/reviews/create`, passing `parsed_route`
    and the immutable gazetteer Artifact ID/version.
 4. Record a decision with
-   `POST /v1/network/gazette/places/reviews/decisions`. Each decision creates
-   a new immutable queue snapshot linked to its parent checksum.
+   `POST /v1/network/gazette/places/reviews/decisions`. First use
+   `decision: select` to confirm identity, then use
+   `decision: approve_anchor` to explicitly authorize geometry use. Each
+   decision creates a new immutable queue snapshot linked to its parent checksum.
+5. Supply the latest place-review snapshot as `place_review_artifact` in
+   `POST /v1/network/gazette/reviews/reconstruct` to constrain origin and
+   destination. Do not approve intermediate place anchors until their ordered
+   graph integration is available.
 
 Both review endpoints require the service bearer token. The reviewer field is
 not independently authenticated by this single-service-token API: a trusted
@@ -91,7 +105,8 @@ must not forward an arbitrary browser-supplied reviewer identity. The decision
 endpoint accepts `decision: approve_anchor` after `select`, with optional
 `max_snap_distance_m` (default 50).
 
-The endpoint integration and end-to-end tests cover identity selection and
-separate anchor approval. Route graph reconstruction has not yet been wired to
-consume these approved anchors; until that integration is complete, the queue
-must not be interpreted as proof that a candidate geometry used them.
+The endpoint integration and end-to-end tests cover identity selection,
+separate anchor approval, and origin/destination constraints. The candidate
+geometry remains a review candidate, not a route approval or evidence of legal
+bus access. Intermediate landmark and junction constraints remain explicitly
+unsupported by this reconstruction path.
