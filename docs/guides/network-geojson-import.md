@@ -1,6 +1,6 @@
 # Preparing a candidate stop graph from GeoJSON
 
-The optional graph-preparation primitive converts an explicitly connected GeoJSON line network and a set of stable stop points into directed stop-to-stop distance links. The result can be submitted to the authenticated `POST /v1/network/designs/preview` endpoint.
+The authenticated `POST /v1/network/designs/prepare` endpoint converts a regional GeoJSON line network and stable stop points into a directed stop-to-stop distance graph. The importer nodes geometric intersections and snaps stops to nearby line segments.
 
 ## Input requirements
 
@@ -8,8 +8,16 @@ The optional graph-preparation primitive converts an explicitly connected GeoJSO
 - A GeoJSON FeatureCollection of 2–50 Point stops, each with a stable Feature `id` (or `properties.stop_id`).
 - WGS84 longitude/latitude coordinates.
 - Up to 1,000 line features and 5,000 explicit vertices.
-- Stops must fall within the caller-selected snap tolerance (default 100 m, maximum 250 m) of an explicit network vertex.
+- Network extent no larger than five degrees in either longitude or latitude; larger datasets should be tiled into regional imports.
+- Stops must fall within the caller-selected snap tolerance (default 100 m, maximum 250 m) of a source line.
 - A boolean `properties.one_way` on a line feature marks its coordinate order as the permitted direction. Omit or set false for bidirectional segments.
+
+## Workflow
+
+1. Submit the street/transport LineString FeatureCollection and stable stop Point FeatureCollection to `/v1/network/designs/prepare`.
+2. Review stop snap distances, noded vertex count and unreachable directed stop pairs.
+3. Send returned `stops` and `links` to `/v1/network/designs/preview` with terminal pairs, required stops and prohibited links.
+4. Review candidate sequences and submit selected ordered stop points to `/v1/network/routes` for provider-derived geometry and leg metrics.
 
 ## Python usage
 
@@ -21,28 +29,15 @@ prepared = prepare_stop_graph(
     stop_points_geojson,
     snap_tolerance_m=75,
 )
-
-design_request = {
-    "stops": prepared["stops"],
-    "links": prepared["links"],
-    "terminal_pairs": [
-        {"origin_stop_id": "terminal-a", "destination_stop_id": "terminal-b"}
-    ],
-    "required_stop_ids": ["central"],
-}
 ```
-
-Pass `design_request` to `/v1/network/designs/preview`. Review its candidate sequence and diagnostics, then send each candidate's ordered stop points to `/v1/network/routes` for provider-derived geometry and leg metrics.
 
 ## Interpretation limits
 
-This is deliberately a conservative first import path, not a complete road-network topology engine:
+- Intersections are noded in a local azimuthal-equidistant projection. This is suitable for bounded regional datasets, not continental or global networks.
+- Stops snap to the nearest line segment. In dense or parallel-road environments, proximity alone may select the wrong carriageway or access side; inspect snap results and provide pre-cleaned stop/network data.
+- Link costs are WGS84 geodesic segment distances, not travel times, traffic estimates or verified road costs.
+- Direction is read only from a boolean `one_way` property and follows source coordinate order. Other provider-specific direction conventions are not inferred.
+- No access restrictions, turn restrictions, pedestrian transfer paths, service availability, demand, capacity, or licensing rights are inferred.
+- The importer does not yet emit per-edge source-feature lineage. Keep source dataset identifiers, versions, licences and extraction dates with the submitted project.
 
-- Only identical explicit line vertices are connected. Geometric crossings are not automatically noded.
-- Stops snap to explicit vertices, not to arbitrary positions along line segments.
-- Segment costs are WGS84 geodesic distances, not travel time, road distance validation, or traffic estimates.
-- Direction is read only from a boolean `one_way` property; other provider-specific direction conventions are not inferred.
-- It does not establish pedestrian access, legal access, service availability, capacity, demand, interchange quality, or data licensing.
-- A missing connection remains missing; the importer does not bridge gaps based on proximity.
-
-For production transport-network work, prepare and validate topology upstream (including intersection noding, access restrictions, directionality, and authoritative source attribution) before using the graph for corridor design.
+For production transport-network work, prepare authoritative, access-filtered source data and review all snap and topology diagnostics before using candidate corridors for operational decisions.
