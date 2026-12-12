@@ -236,3 +236,71 @@ def test_design_preview_requires_service_authentication(tmp_path):
         thread.join(timeout=2)
     assert status == 401
     assert result["error"]["code"] == "unauthorized"
+
+
+def post_prepare(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/designs/prepare",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_network_prepare_endpoint_returns_stop_graph_and_diagnostics(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    network = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "id": "road-1",
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[36.8, -1.3], [36.81, -1.3], [36.82, -1.3]],
+                },
+                "properties": {},
+            },
+        ],
+    }
+    stops = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "id": "A", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
+            {"type": "Feature", "id": "B", "geometry": {"type": "Point", "coordinates": [36.82, -1.3]}, "properties": {}},
+        ],
+    }
+    try:
+        status, result = post_prepare(base_url, {
+            "network": network, "stops": stops, "snap_tolerance_m": 50
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "prepared"
+    assert result["diagnostics"]["snapped_stop_count"] == 2
+    assert len(result["links"]) == 2
+    assert result["links"][0]["one_way"] is True
+
+
+def test_network_prepare_endpoint_rejects_missing_service_token(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_prepare(base_url, {}, token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
