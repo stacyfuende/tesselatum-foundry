@@ -56,3 +56,23 @@ Missing tags mean **unknown**, not permitted. An empty turn-restriction collecti
 - Do not use provider routing to fill a disconnected gap or skip a named Gazette road.
 - A connected candidate is not proof of bus legality, current service operation, timetable, or historical road accessibility.
 - Do not publish a complete route while any required instruction, waypoint, access check or topology issue remains unresolved.
+
+## Implemented structural audit
+
+Foundry now includes a non-mutating GeoJSON audit at
+`tessellatum_foundry.planning.road_network_audit.audit_road_network_source`.
+It checks FeatureCollection structure, line geometry, WGS 84 coordinate bounds,
+stable feature identifiers, duplicate identifiers, and coverage of selected
+name, direction, access and grade-separation tags. It reports unknown or
+unrecognized direction values without treating them as permission.
+
+The audit result uses:
+
+- `rejected` when structural errors are found;
+- `ready_for_review` when the input passes the structural screen.
+
+`ready_for_review` is not a routing approval. The audit does not establish
+network completeness, positional accuracy, road legality, turn-restriction
+coverage, connectedness, or historical validity. Those remain separate review
+and validation steps. The regression tests use synthetic fixtures only; they
+are not measurements of the Nairobi archive.
