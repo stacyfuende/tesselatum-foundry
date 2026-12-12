@@ -1184,6 +1184,8 @@ def create_server(
                     if not isinstance(route_spec, dict) or not isinstance(route_spec.get("direction"), dict):
                         raise ValueError("Review queue is missing its preserved route direction specification.")
                     place_anchor_lineage = None
+                    place_readiness = None
+                    place_queue = None
                     approved_terminal_anchors = {}
                     approved_intermediate_anchors = []
                     if "place_review_artifact" in request:
@@ -1198,6 +1200,7 @@ def create_server(
                         if place_artifact.get("media_type") != "application/json" or place_metadata.get("artifact_role") != "gazette_place_review_queue":
                             raise ValueError("place_review_artifact is not a Gazette place review queue Artifact.")
                         place_queue = json.loads(foundry.read_artifact(place_artifact).decode("utf-8"))
+                        place_readiness = place_review_readiness(place_queue)
                         if (
                             place_queue.get("workflow") != "gazette-place-identity-review"
                             or place_queue.get("route_id") != queue.get("route_id")
@@ -1346,9 +1349,24 @@ def create_server(
                         "licence": roads_artifact.get("rights", {}).get("license_id"),
                         "attribution": roads_artifact.get("rights", {}).get("attribution"),
                     }
+                    resolved_place_instruction_ids = {
+                        item["entry_id"] for item in approved_intermediate_anchors
+                    }
+                    unresolved_non_road = [
+                        instruction_id for instruction_id in readiness["unresolved_non_road_instruction_ids"]
+                        if instruction_id not in resolved_place_instruction_ids
+                    ]
+                    result["review_readiness"] = {
+                        **readiness,
+                        "resolved_non_road_instruction_ids": sorted(resolved_place_instruction_ids),
+                        "unresolved_non_road_instruction_ids": unresolved_non_road,
+                        "ready_for_complete_route": not readiness["unresolved_instruction_ids"] and not unresolved_non_road,
+                    }
+                    if place_readiness is not None:
+                        result["place_review_readiness"] = place_readiness
                     result["completeness_status"] = (
                         "road_candidate_only_non_road_instructions_unresolved"
-                        if readiness["unresolved_non_road_instruction_ids"]
+                        if unresolved_non_road
                         else "all_instruction_types_resolved_before_network_validation"
                     )
                     result["review_requirements"] = list(result.get("review_requirements", [])) + [
