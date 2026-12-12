@@ -83,7 +83,7 @@ def test_notice_16879_route_two_return_is_not_inferred_from_outbound():
         "GPO",
         "Ambassadeur",
         "Ronald Ngala Street",
-        "OTC",
+        "OTC.",
     ]
     assert all(item["source_text"] not in {
         "Komarock Road",
