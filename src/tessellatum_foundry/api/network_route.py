@@ -1296,8 +1296,8 @@ def create_server(
                         "review": {
                             "status": "route_scoped_source_acquired_not_network_approved",
                             "warnings": [
-                                "Only requested route way IDs and restriction relations referencing them were queried.",
-                                "A restriction may reference additional ways outside this selected route-way set.",
+                                "Requested route way IDs, referencing restriction relations, and their way members were queried.",
+                                "Supporting restriction-member ways are evidence only; alternative route roads are not acquired.",
                                 "Missing requested way IDs are reported; they are not substituted.",
                                 "OSM tags and geometry are evidence, not proof of legal or operational bus access.",
                             ],
@@ -1808,7 +1808,7 @@ def create_server(
                             },
                             "limitations": [
                                 "The route geometry is an ORS candidate, not a Gazette-conforming or approved route.",
-                                "Only selected route way IDs and relations referencing them were acquired; alternative roads and external restriction-member ways may be absent.",
+                                "Selected route way IDs, referencing restriction relations, and all way members in those returned relations were acquired; alternative roads remain outside this extract.",
                                 "OSM does not establish legal bus access or operational status.",
                                 "Missing requested ways and unresolved restriction relations remain unknown and require review.",
                             ],
