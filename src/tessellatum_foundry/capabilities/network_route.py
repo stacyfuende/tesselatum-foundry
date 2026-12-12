@@ -345,6 +345,19 @@ class OpenRouteServiceAdapter:
                 "duration_s": float(duration),
             })
 
+        extras = properties.get("extras") if isinstance(properties, Mapping) else None
+        osm_extra = extras.get("osmid") if isinstance(extras, Mapping) else None
+        osm_values = osm_extra.get("values") if isinstance(osm_extra, Mapping) else None
+        osm_way_ids: list[int] = []
+        if isinstance(osm_values, list):
+            for item in osm_values:
+                if not isinstance(item, (list, tuple)) or len(item) != 3:
+                    continue
+                way_id = item[2]
+                if isinstance(way_id, int) and not isinstance(way_id, bool) and way_id > 0:
+                    osm_way_ids.append(way_id)
+        osm_way_ids = list(dict.fromkeys(osm_way_ids))
+
         metadata = response.get("metadata")
         metadata = metadata if isinstance(metadata, Mapping) else {}
         query = metadata.get("query")
