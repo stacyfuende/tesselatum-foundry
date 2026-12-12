@@ -76,6 +76,31 @@ The authenticated `POST /v1/network/gazette/reconstruct` endpoint now adds an in
 
 This is deliberately an early reconstruction stage, not a finished bus-route inference engine. It selects traversable edge anchors from each matched road feature, but does not yet geocode termini, landmarks, or junctions; it does not determine how far along each named road the service should travel. Unknown one-way metadata is treated as bidirectional for candidate generation and flagged. Geometric crossings are treated as connected, so grade separation, turn restrictions, access restrictions, legal bus access, and present-day service operation remain unverified. Every result requires analyst review.
 
+## Explicit terminal anchoring
+
+The reconstruction request may enrich the parsed `route` object with both `origin_anchor` and `destination_anchor`. Each anchor must be an independently sourced WGS84 point:
+
+```json
+{
+  "route": {
+    "origin_anchor": {
+      "coordinates": [36.662, -1.245],
+      "source_id": "terminal-record-001",
+      "max_snap_distance_m": 75
+    },
+    "destination_anchor": {
+      "coordinates": [36.845, -1.276],
+      "source_id": "terminal-record-002",
+      "max_snap_distance_m": 75
+    }
+  }
+}
+```
+
+Coordinates are examples only, not geocoded locations for the Route 1 fixture. Both anchors must be supplied together. Foundry projects each point into the network's local metric CRS, snaps it to the nearest source line only within the declared tolerance (default 100 m; maximum 1,000 m), inserts the snapped point into the graph, and constrains the candidate to begin and end there. The return direction uses the same two terminal anchors in reverse order. Snap distances and source IDs are returned for review. If either point falls outside tolerance, no geometry is emitted. This is explicit coordinate anchoring, not automatic geocoding: the caller remains responsible for supplying authoritative, reviewed terminal coordinates.
+
+When terminal anchors are omitted, the earlier road-edge-anchor behavior remains available and is clearly identified in the result. A candidate generated without terminal anchors is not a complete terminal-to-terminal route.
+
 ## First implementation: authenticated API
 
 A first transcription of Route 1 from Gazette Notice 16879 is stored at `examples/gazette/kenya-gazette-16879-route-1.json`. It preserves the outbound and return columns separately. Send that JSON payload to `POST /v1/network/gazette/parse` with the service bearer token. A network FeatureCollection is optional; when supplied, only exact normalized matches against `name`, `name:en`, `official_name`, `alt_name`, and `ref` are considered. Common abbreviations such as St./Street and Rd./Road are normalized. Ambiguous and missing matches remain explicit.
