@@ -26,9 +26,14 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] Deterministic execution cache with immutable output reuse and parameter-based invalidation implemented; cache reuse requires current complete output-validation evidence.
 - [~] Local Python SDK and a single-service-token network.route HTTP API are implemented on feature branches; multi-tenant identity, per-user quotas, generated client SDK, and production ingress/deployment remain outstanding.
 - [~] Gazette route reconstruction pilot includes source-text-preserving parsing, waypoint reconstruction, authenticated HTTP tests, source audit, and conservative road-name candidate matching. Live Nairobi source acquisition and live Render authenticated request remain outstanding.
+- [~] Conversational spatial operations: existing `vector.buffer` and `vector.reproject` capabilities are now composed by a professional-default buffer planner. Geographic input fitting one WGS84 UTM zone receives a reproject → buffer → reproject plan; ambiguous extents fail closed. Planning is tested, but a conversational API/ChatGPT connector and end-to-end remote execution are not yet implemented.
 - [~] Live OSM and OSINT evidence integration: [ADR-047](docs/decisions/047-live-osm-and-osint-evidence-integration.md) accepted; bounded current Overpass acquisition now has immutable raw/derived Foundry Artifact archival and a source-neutral evidence-record schema/store for sources, acquisitions, observations, claims, assessments and change events. Mocked transport, archive and evidence lineage tests are added; CI verification is pending. Bulk PBF ingestion, external object storage, live source coverage, corroboration and change detection remain outstanding.
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
+
+## Conversational spatial operations
+
+Foundry's registered `vector.buffer` and `vector.reproject` capabilities can be planned from a simple request. The initial [conversational spatial operations guide](docs/guides/conversational-spatial-operations.md) describes professional defaults, CRS handling, human-review triggers and the future secured ChatGPT/RouteTool integration. `plan_vector_buffer` plans a geographic-input reproject → buffer → reproject chain when one WGS84 UTM zone covers the full extent; it does not execute the Run. See [ADR-049](docs/decisions/049-conversational-spatial-operations.md).
 
 ## Python SDK
 
