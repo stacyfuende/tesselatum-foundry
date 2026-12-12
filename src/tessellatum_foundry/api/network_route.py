@@ -32,6 +32,10 @@ from tessellatum_foundry.planning.gazette_route import (
     parse_gazette_route,
     resolve_road_names,
 )
+from tessellatum_foundry.planning.gazette_graph import (
+    GazetteGraphError,
+    reconstruct_gazette_route,
+)
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
@@ -162,6 +166,7 @@ def create_server(
                 "/v1/network/designs/preview",
                 "/v1/network/designs/prepare",
                 "/v1/network/gazette/parse",
+                "/v1/network/gazette/reconstruct",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -219,6 +224,25 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/network/gazette/reconstruct":
+                if not isinstance(request, dict) or set(request) != {"parsed_route", "network"}:
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request must contain parsed_route and network.",
+                        }
+                    })
+                    return
+                try:
+                    result = reconstruct_gazette_route(
+                        request["parsed_route"], request["network"]
+                    )
+                    self._json(200, result)
+                except GazetteGraphError as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_gazette_graph", "message": str(error)}
+                    })
                 return
             if endpoint == "/v1/network/gazette/parse":
                 allowed = {"source", "route", "outbound_text", "return_text", "network"}
