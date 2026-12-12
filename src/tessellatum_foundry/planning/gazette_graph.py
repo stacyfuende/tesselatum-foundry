@@ -21,6 +21,11 @@ class GazetteGraphError(ValueError):
     """Invalid network or unsupported gazette graph reconstruction input."""
 
 
+def _node_key(x: float, y: float) -> tuple[float, float]:
+    """Canonicalize projected graph nodes against floating-point drift."""
+    return round(float(x), 6), round(float(y), 6)
+
+
 def _source_id(feature: dict[str, Any], position: int) -> str:
     properties = feature.get("properties") or {}
     value = feature.get("id", properties.get("osm_id", properties.get("id")))
@@ -141,9 +146,8 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             "status": "snapped" if snap_distance <= max_snap else "outside_snap_tolerance",
         }
         if snap_distance <= max_snap:
-            node = (float(snapped.x), float(snapped.y))
-            anchor_nodes[anchor_id] = node
-            noded_vertices.add(node)
+            anchor_nodes[anchor_id] = _node_key(snapped.x, snapped.y)
+            noded_vertices.add((float(snapped.x), float(snapped.y)))
 
     adjacency = defaultdict(list)
     by_feature = defaultdict(list)
@@ -160,10 +164,11 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
             coords = list(piece.coords)
             coords.sort(key=lambda xy: line.project(Point(xy)))
             for segment_index, (a, b) in enumerate(zip(coords, coords[1:])):
-                start, end = tuple(map(float, a)), tuple(map(float, b))
+                raw_start, raw_end = tuple(map(float, a)), tuple(map(float, b))
+                start, end = _node_key(*raw_start), _node_key(*raw_end)
                 if start == end:
                     continue
-                lonlat = [inverse(*start), inverse(*end)]
+                lonlat = [inverse(*raw_start), inverse(*raw_end)]
                 length = abs(_GEOD.inv(*lonlat[0], *lonlat[1])[2])
                 base_id = f"{feature_id}:{piece_index}:{segment_index}"
                 forward_edge = {
