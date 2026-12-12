@@ -26,7 +26,7 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] Deterministic execution cache with immutable output reuse and parameter-based invalidation implemented; cache reuse requires current complete output-validation evidence.
 - [~] Local Python SDK and a single-service-token network.route HTTP API are implemented on feature branches; multi-tenant identity, per-user quotas, generated client SDK, and production ingress/deployment remain outstanding.
 - [~] Gazette route reconstruction pilot includes source-text-preserving parsing, waypoint reconstruction, authenticated HTTP tests, source audit, and conservative road-name candidate matching. Live Nairobi source acquisition and live Render authenticated request remain outstanding.
-- [~] Live OSM and OSINT evidence integration architecture accepted in [ADR-047](docs/decisions/047-live-osm-and-osint-evidence-integration.md). Current OSM is the intended source for present-day network context; historical snapshots remain separately versioned for historical reconstruction. Source/acquisition/observation/claim/assessment contracts and collectors are next implementation stages.
+- [~] Live OSM and OSINT evidence integration: [ADR-047](docs/decisions/047-live-osm-and-osint-evidence-integration.md) accepted; a bounded current Overpass adapter now acquires highway ways and turn-restriction relations with raw-response archival bytes, query/source timestamps, checksums, ODbL attribution and explicit coverage limits. Mocked-transport tests are added; CI verification is pending. Bulk PBF ingestion, durable acquisition storage, source-neutral evidence contracts, corroboration and change detection remain outstanding.
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
 
@@ -106,7 +106,7 @@ The Validation Report is a separate evidence object. Implementations are registe
 
 Foundry's Gazette pilot reconstructs routes from Gazette text without silently completing missing instructions. It includes a source audit and exact road-name candidate resolver, but does not yet ingest a live Nairobi network. See [Nairobi Gazette network input](docs/guides/nairobi-gazette-network-input.md).
 
-The next architecture layer is current OSM acquisition plus a source-neutral OSINT evidence pipeline. Foundry will preserve source, acquisition, observation, claim, entity/place, assessment and change-event lineage. It will distinguish directly observed facts from interpretations and keep supporting and contradicting evidence linked. See [ADR-047: Live OSM and OSINT evidence integration](docs/decisions/047-live-osm-and-osint-evidence-integration.md).
+The first current OSM acquisition primitive is implemented at `tessellatum_foundry.sources.openstreetmap.acquire_current_roads`; it retrieves bounded road ways and restriction relations and preserves raw response bytes plus acquisition provenance. It is intentionally not a bulk Nairobi importer, durable archive, or route approval. The next stages are durable acquisition storage and the source-neutral OSINT evidence pipeline: source, acquisition, observation, claim, entity/place, assessment and change-event lineage, with supporting and contradicting evidence preserved. See [Nairobi Gazette network input](docs/guides/nairobi-gazette-network-input.md) and [ADR-047: Live OSM and OSINT evidence integration](docs/decisions/047-live-osm-and-osint-evidence-integration.md).
 
 ## First capability: vector.buffer
 
