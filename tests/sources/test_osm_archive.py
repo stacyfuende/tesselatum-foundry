@@ -42,3 +42,20 @@ def test_archives_raw_and_derived_osm_artifacts_with_lineage(tmp_path: Path):
     assert refs["manifest"]["metadata"]["artifact_role"] == "acquisition_manifest"
     assert manifest["artifact_refs"][0]["artifact_id"] == refs["raw"]["artifact_id"]
     assert refs["raw"]["rights"]["license_id"] == "ODbL-1.0"
+    source_record = archive.evidence_store.get_record("source", "openstreetmap", "1.0.0")
+    acquisition_record = archive.evidence_store.get_record(
+        "acquisition", extract.acquisition["acquisition_id"], "1.0.0"
+    )
+    assert acquisition_record["source_ref"] == {
+        "record_id": source_record["record_id"],
+        "version": source_record["version"],
+    }
+    assert len(acquisition_record["payload"]["artifact_refs"]) == 4
+    assert {
+        item["artifact_id"] for item in acquisition_record["payload"]["artifact_refs"]
+    } == {
+        refs["raw"]["artifact_id"],
+        refs["roads"]["artifact_id"],
+        refs["restrictions"]["artifact_id"],
+        refs["manifest"]["artifact_id"],
+    }
