@@ -240,13 +240,6 @@ def acquire_current_roads(
         "element_count": len(elements),
         "road_feature_count": len(features),
         "restriction_relation_count": len(relations),
-        "restriction_member_way_ids": restriction_member_way_ids,
-        "acquired_restriction_member_way_ids": sorted(
-            set(restriction_member_way_ids) & acquired_ids
-        ),
-        "missing_restriction_member_way_ids": sorted(
-            set(restriction_member_way_ids) - acquired_ids
-        ),
         "licence": "Open Database License (ODbL) 1.0",
         "attribution": "© OpenStreetMap contributors",
         "attribution_url": "https://www.openstreetmap.org/copyright",
@@ -401,6 +394,13 @@ def acquire_current_ways(
         "element_count": len(elements),
         "road_feature_count": len(features),
         "restriction_relation_count": len(relations),
+        "restriction_member_way_ids": restriction_member_way_ids,
+        "acquired_restriction_member_way_ids": sorted(
+            set(restriction_member_way_ids) & acquired_ids
+        ),
+        "missing_restriction_member_way_ids": sorted(
+            set(restriction_member_way_ids) - acquired_ids
+        ),
         "licence": "Open Database License (ODbL) 1.0",
         "attribution": "© OpenStreetMap contributors",
         "attribution_url": "https://www.openstreetmap.org/copyright",
