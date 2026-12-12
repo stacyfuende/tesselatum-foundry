@@ -43,7 +43,6 @@ def resolve_road_instruction_name(
 
     normalized_instruction = normalize_road_name(instruction)
     candidates: list[dict[str, Any]] = []
-    seen: set[tuple[str | None, str, str]] = set()
 
     for index, feature in enumerate(features):
         if not isinstance(feature, dict):
@@ -51,22 +50,18 @@ def resolve_road_instruction_name(
         properties = feature.get("properties")
         if not isinstance(properties, dict):
             continue
-        source_id = _source_id(feature, properties)
-        for field in _NAME_FIELDS:
-            raw_value = properties.get(field)
-            if not isinstance(raw_value, str) or not raw_value.strip():
-                continue
-            if normalize_road_name(raw_value) != normalized_instruction:
-                continue
-            candidate_key = (source_id, field, raw_value)
-            if candidate_key in seen:
-                continue
-            seen.add(candidate_key)
+        matches = [
+            {"field": field, "value": properties[field]}
+            for field in _NAME_FIELDS
+            if isinstance(properties.get(field), str)
+            and properties[field].strip()
+            and normalize_road_name(properties[field]) == normalized_instruction
+        ]
+        if matches:
             candidates.append({
                 "feature_index": index,
-                "source_id": source_id,
-                "matched_field": field,
-                "matched_value": raw_value,
+                "source_id": _source_id(feature, properties),
+                "matched_aliases": matches,
             })
 
     if not candidates:
