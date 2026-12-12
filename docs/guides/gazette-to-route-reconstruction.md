@@ -177,3 +177,12 @@ The next implementation step is to geocode route termini and named landmarks/jun
 - Every output edge can be traced to a dated/licensed source feature.
 - Human decisions and revisions are auditable.
 - No routing-provider call is required for transcription, name matching, graph preparation, or candidate generation.
+
+
+## Intermediate waypoint-to-road position candidates
+
+The planning module `gazette_waypoints.resolve_waypoint_snaps` adds a separate, conservative operation for locating analyst-approved intermediate place references along the supplied road network. Supply a list in `route.instruction_anchors`; each item must include the Gazette instruction sequence, the point-gazetteer source ID, WGS84 coordinates, and `approved: true`. The default snap tolerance is 50 m (maximum 1,000 m).
+
+For each approved point, the operation reports every road feature within tolerance, the snapped coordinate, perpendicular distance, measured offset along the road, total line length, and normalized measure fraction. Near-equal candidates (within 2 m) remain explicitly ambiguous. Results retain the point source ID and road feature ID, and always set `route_anchor_approved: false`.
+
+This is deliberately a position-candidate operation, not route traversal: it does not choose a road when candidates are ambiguous, accept the snap as a route anchor, create connectors, or call a routing provider. The next graph integration must use reviewed waypoint positions to constrain traversal between consecutive Gazette instructions while retaining the existing directed-edge and disconnected-gap safeguards.
