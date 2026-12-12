@@ -280,50 +280,12 @@ def create_server(
                     })
                     return
                 network = request["network"]
-                turn_restrictions = (
-                    network.get("turn_restrictions", [])
-                    if isinstance(network, dict) else []
-                )
-                if turn_restrictions:
-                    if not isinstance(turn_restrictions, list) or any(
-                        not isinstance(item, dict) for item in turn_restrictions
-                    ):
-                        self._json(400, {
-                            "error": {
-                                "code": "invalid_turn_restrictions",
-                                "message": "network.turn_restrictions must be a list of restriction objects.",
-                            }
-                        })
-                        return
-                    self._json(200, {
-                        "status": "blocked_by_unapplied_turn_restrictions",
-                        "route_id": (
-                            request["parsed_route"].get("route", {}).get("route_id")
-                            if isinstance(request["parsed_route"], dict) else None
-                        ),
-                        "turn_restriction_count": len(turn_restrictions),
-                        "turn_restrictions": turn_restrictions,
-                        "candidate_geometry": {
-                            "type": "FeatureCollection", "features": []
-                        },
-                        "directions": [{
-                            "direction": direction.get("direction"),
-                            "status": "blocked_by_unapplied_turn_restrictions",
-                            "geometry": None,
-                            "gaps": [],
-                            "unresolved_instructions": [],
-                        } for direction in (
-                            request["parsed_route"].get("directions", [])
-                            if isinstance(request["parsed_route"], dict) else []
-                        ) if isinstance(direction, dict)],
-                        "limitations": [
-                            "The supplied network contains turn restrictions, but the current graph solver does not yet apply turn-level constraints.",
-                            "No route geometry is emitted rather than risking a prohibited turn.",
-                            "Turn restriction records must retain source IDs and be reviewed for vehicle profile and conditional validity.",
-                        ],
-                        "geometry_is_operationally_verified": False,
+                if not isinstance(network, dict):
+                    self._json(400, {
+                        "error": {"code": "invalid_network", "message": "network must be a GeoJSON FeatureCollection."}
                     })
                     return
+                turn_restrictions = network.get("turn_restrictions", [])
                 if not isinstance(turn_restrictions, list):
                     self._json(400, {
                         "error": {
@@ -338,7 +300,7 @@ def create_server(
                     )
                     result["turn_restriction_diagnostics"] = {
                         "restriction_records_supplied": "turn_restrictions" in network,
-                        "restriction_record_count": 0,
+                        "restriction_record_count": len(turn_restrictions),
                         "status": (
                             "no_records_supplied"
                             if "turn_restrictions" not in network
