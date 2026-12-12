@@ -522,3 +522,45 @@ def test_gazette_endpoint_resolves_point_gazetteer_candidates_without_approving_
     assert origin["matches"][0]["source_id"] == "terminal-kikuyu"
     assert origin["anchor_approved"] is False
     assert result["route"]["place_resolution"]["destination"]["status"] == "unresolved"
+
+
+def post_gazette_waypoints(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/gazette/waypoints/reconstruct",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_gazette_waypoint_graph_endpoint_returns_reviewable_directed_segment(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "parsed_route": {"route": {"instruction_anchors": [
+            {"sequence": 0, "source_id": "gazette-terminal-a", "coordinates": [36.82, -1.30001],
+             "approved": True, "max_snap_distance_m": 20},
+            {"sequence": 1, "source_id": "gazette-terminal-b", "coordinates": [36.88, -1.30001],
+             "approved": True, "max_snap_distance_m": 20},
+        ]}},
+        "network": {"type": "FeatureCollection", "features": [{
+            "type": "Feature", "id": "road-long",
+            "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.9, -1.3]]},
+            "properties": {"name": "Long Road"},
+        }]},
+    }
+    try:
+        status, result = post_gazette_waypoints(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 200
+    assert result["status"] == "waypoint_segments_candidate_needs_review"
+    assert result["segments"][0]["from_source_id"] == "gazette-terminal-a"
+    assert result["segments"][0]["to_source_id"] == "gazette-terminal-b"
+    assert result["geometry_is_operationally_verified"] is False
