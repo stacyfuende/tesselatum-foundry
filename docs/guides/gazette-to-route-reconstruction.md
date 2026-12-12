@@ -195,3 +195,12 @@ The `gazette_waypoint_graph.reconstruct_waypoint_segments` operation builds a di
 The endpoint is `POST /v1/network/gazette/waypoints/reconstruct`, with `parsed_route` and `network` in the request. It returns one candidate segment per consecutive pair, including source point IDs, ordered source road feature IDs, derived directed edge IDs, distance, and explicit disconnected statuses. No external routing provider is called.
 
 **Important limitation:** the waypoint endpoint constrains traversal between approved point positions, but does not yet enforce every named-road instruction between those points. The separate Gazette graph reconstruction endpoint does enforce the ordered named-road sequence and excludes unrelated named-road shortcuts; it permits only unnamed connector features explicitly present in the supplied network, which it reports separately. Both outputs remain candidates for analyst review, not operationally verified routes.
+
+### Ordered Gazette stages between approved waypoints
+
+The additional endpoint `POST /v1/network/gazette/waypoints/instructions/reconstruct` combines the two operations without changing the semantics of the original waypoint-only endpoint. It requires a selected direction in `parsed_route.route.direction` when the parsed route contains both outbound and return directions. Each approved `route.instruction_anchors` item must include `road_instruction_sequence`, referring to the sequence number of a matched road instruction in that direction.
+
+For each consecutive pair of approved points, the engine traverses every road instruction from the start point's linked road stage through the end point's linked road stage, in Gazette order. Each stage must have an exact, unambiguous `matched` resolution. Unresolved or ambiguous stages block that segment. Unrelated named roads are excluded; unnamed network features may serve as connectors and are listed separately. A reversed stage order or disconnected directed path returns a gap/status record without geometry.
+
+The result preserves waypoint source IDs, Gazette instruction sequence numbers, ordered source road IDs, derived edge IDs, connector IDs, distance, and unknown-direction flags. The output remains a candidate requiring analyst review. The original `/waypoints/reconstruct` endpoint remains available for waypoint-only shortest paths and must not be mistaken for Gazette-instruction-constrained routing.
+
