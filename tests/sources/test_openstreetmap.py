@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from urllib.parse import parse_qs
+
+import pytest
+
+from tessellatum_foundry.sources.openstreetmap import (
+    BoundingBox,
+    OpenStreetMapAcquisitionError,
+    acquire_current_roads,
+    build_overpass_query,
+)
+
+
+def _response() -> bytes:
+    return json.dumps({
+        "version": 0.6,
+        "generator": "Overpass API",
+        "osm3s": {"timestamp_osm_base": "2026-12-12T10:00:00Z"},
+        "elements": [
+            {
+                "type": "way", "id": 100, "version": 4,
+                "timestamp": "2026-12-12T09:00:00Z", "changeset": 50,
+                "user": "mapper", "uid": 7,
+                "tags": {"highway": "primary", "name": "Example Road"},
+                "geometry": [{"lat": -1.30, "lon": 36.80}, {"lat": -1.31, "lon": 36.81}],
+            },
+            {
+                "type": "relation", "id": 200, "version": 2,
+                "timestamp": "2026-12-12T09:30:00Z",
+                "tags": {"type": "restriction", "restriction": "no_left_turn"},
+                "members": [{"type": "way", "ref": 100, "role": "from"}],
+            },
+        ],
+    }).encode()
+
+
+def test_builds_bounded_query_for_roads_and_turn_restriction_relations():
+    query = build_overpass_query(BoundingBox(36.7, -1.4, 36.9, -1.2))
+    assert 'way["highway"]' in query
+    assert 'relation["type"="restriction"]' in query
+    assert "out geom meta" in query
+
+
+@pytest.mark.parametrize("bbox", [
+    BoundingBox(36.9, -1.4, 36.7, -1.2),
+    BoundingBox(36.7, -1.4, 37.3, -1.2),
+    BoundingBox(36.7, -1.4, 36.9, -1.2),
+])
+def test_rejects_invalid_or_oversized_bounding_boxes(bbox):
+    with pytest.raises(ValueError):
+        build_overpass_query(bbox)
+
+
+def test_acquisition_preserves_osm_metadata_and_raw_provenance():
+    calls = []
+
+    def transport(endpoint, payload, timeout, user_agent):
+        calls.append((endpoint, parse_qs(payload.decode())["data"][0], timeout, user_agent))
+        return _response()
+
+    result = acquire_current_roads(
+        BoundingBox(36.7, -1.4, 36.9, -1.2),
+        transport=transport,
+        retrieved_at=datetime(2026, 12, 12, 10, 5, tzinfo=timezone.utc),
+    )
+    feature = result.feature_collection["features"][0]
+
+    assert len(calls) == 1
+    assert calls[0][0] == "https://overpass-api.de/api/interpreter"
+    assert "TessellatumFoundry" in calls[0][3]
+    assert feature["id"] == "way/100"
+    assert feature["properties"]["osm_version"] == 4
+    assert feature["properties"]["osm_timestamp"] == "2026-12-12T09:00:00Z"
+    assert feature["properties"]["highway"] == "primary"
+    assert result.restriction_relations[0]["id"] == 200
+    assert result.acquisition["restriction_relation_count"] == 1
+    assert result.acquisition["source_timestamp"] == "2026-12-12T09:30:00Z"
+    assert result.acquisition["raw_response_sha256"]
+    assert result.raw_response == _response()
+    assert result.acquisition["licence"] == "Open Database License (ODbL) 1.0"
+
+
+def test_missing_access_tags_are_not_filled_or_assumed():
+    result = acquire_current_roads(
+        BoundingBox(36.7, -1.4, 36.9, -1.2),
+        transport=lambda *_: _response(),
+    )
+    properties = result.feature_collection["features"][0]["properties"]
+    assert "access" not in properties
+    assert "bus" not in properties
+    assert any("missing OSM tag is unknown" in note for note in result.acquisition["coverage_notes"])
+
+
+def test_rejects_failed_or_malformed_overpass_responses():
+    bbox = BoundingBox(36.7, -1.4, 36.9, -1.2)
+    with pytest.raises(OpenStreetMapAcquisitionError):
+        acquire_current_roads(bbox, transport=lambda *_: b"<html>error</html>")
+    with pytest.raises(OpenStreetMapAcquisitionError):
+        acquire_current_roads(
+            bbox,
+            transport=lambda *_: json.dumps({"remark": "timeout", "elements": []}).encode(),
+        )
+
+
+def test_requires_https_and_timezone_aware_retrieval_time():
+    bbox = BoundingBox(36.7, -1.4, 36.9, -1.2)
+    with pytest.raises(ValueError):
+        acquire_current_roads(bbox, endpoint="http://overpass.example/api")
+    with pytest.raises(ValueError):
+        acquire_current_roads(
+            bbox,
+            transport=lambda *_: _response(),
+            retrieved_at=datetime(2026, 12, 12, 10, 5),
+        )
