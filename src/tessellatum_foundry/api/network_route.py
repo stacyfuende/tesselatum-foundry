@@ -27,6 +27,11 @@ from tessellatum_foundry.planning.network_import import (
     NetworkImportError,
     prepare_stop_graph,
 )
+from tessellatum_foundry.planning.gazette_route import (
+    GazetteRouteError,
+    parse_gazette_route,
+    resolve_road_names,
+)
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
@@ -156,6 +161,7 @@ def create_server(
                 "/v1/network/routes",
                 "/v1/network/designs/preview",
                 "/v1/network/designs/prepare",
+                "/v1/network/gazette/parse",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -213,6 +219,36 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/network/gazette/parse":
+                allowed = {"source", "route", "outbound_text", "return_text", "network"}
+                required = {"source", "route", "outbound_text"}
+                if (
+                    not isinstance(request, dict)
+                    or required - set(request)
+                    or set(request) - allowed
+                ):
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "Request needs source, route, outbound_text, and optional return_text and network.",
+                        }
+                    })
+                    return
+                try:
+                    parsed = parse_gazette_route(
+                        source=request["source"],
+                        route=request["route"],
+                        outbound_text=request["outbound_text"],
+                        return_text=request.get("return_text"),
+                    )
+                    if "network" in request:
+                        parsed = resolve_road_names(parsed, request["network"])
+                    self._json(200, parsed)
+                except GazetteRouteError as error:
+                    self._json(400, {
+                        "error": {"code": "invalid_gazette_route", "message": str(error)}
+                    })
                 return
             if endpoint == "/v1/network/designs/prepare":
                 if not isinstance(request, dict) or set(request) - {
