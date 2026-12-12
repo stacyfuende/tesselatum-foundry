@@ -1,0 +1,68 @@
+# Route reconstruction review workflow
+
+Foundry generates candidate route interpretations and network geometry; the analyst reviews ambiguous source matches and approves the resulting route deliverable. RouteTool is the human-facing workspace. It must not duplicate Foundry's spatial computation or expose Foundry/provider credentials to the browser.
+
+## Product boundary
+
+- **RouteTool:** project creation, document upload, user identity, review UI, map interaction, analyst decisions, approvals, exports and customer-facing workflow.
+- **Foundry:** source acquisition, parsing/reconstruction computations, network matching, graph construction, turn/access constraint evaluation, route geometry, validation, provenance and reproducible artifacts.
+- **Human reviewer:** resolves ambiguous identity, incomplete instructions, source conflicts and suitability questions; accepts or rejects the generated route output.
+
+The integration is server-to-server. RouteTool authenticates its user, enforces entitlements and forwards a scoped job to Foundry. Foundry receives a service identity and a workflow/job identifier, never a browser-held secret. The current single-service-token API is a trusted prototype boundary, not yet a multi-tenant production interface.
+
+## Intended user journey
+
+1. **Create a route reconstruction project.** Upload a Gazette, route schedule, planning document or structured instructions. Preserve the original file and page/column references.
+2. **Interpret the specification.** Extract route, direction, ordered instructions, origin/destination, named places, explicit restrictions and source passages. Outbound and return are separate specifications. Never derive one by reversing the other.
+3. **Acquire source networks.** Select a current or historically appropriate OSM snapshot and any additional licensed/open authoritative datasets. Preserve query/AOI, timestamps, licence, raw bytes, checksums and coverage gaps.
+4. **Generate candidates.** Match road names and landmarks, build a routable graph from source features, and propose ordered network paths. Candidate generation may use exact aliases, spatial context, topology, turn restrictions and explicit route constraints. Each decision records its method and input versions. A single name match is not sufficient proof of identity.
+5. **Present a review queue.** RouteTool displays each Gazette instruction beside its source text, candidate roads, map context, supporting evidence, ambiguity and reason. The analyst can select a candidate, reject it, or request more evidence. Decisions include reviewer, timestamp and rationale.
+6. **Reconstruct geometry.** Only selected anchors/instructions are passed to the network reconstruction engine. Generate direction-specific ordered edge sequences and geometry; preserve segment IDs, source IDs, orientation, junctions and turn decisions.
+7. **Validate independently.** Check graph continuity, endpoint gaps, direction, turn restrictions, access evidence, route coverage against the instruction sequence, geometry validity and source coverage. Unknown access is reported as unknown, not permission. Validation does not certify legal status.
+8. **Approve and generate deliverables.** Human approval is a distinct gate after computation and validation. Generate GeoJSON, GIS-ready layers, route schedule/report, map outputs and a provenance/limitations appendix. Keep every generated version linked to its source documents, acquisitions, decisions and Foundry Runs.
+
+## Workflow states
+
+The project-level workflow is:
+
+`draft → specification_ready → sources_ready → candidates_ready → review_required → reconstruction_ready → reconstructed → validation_required → validated → awaiting_approval → approved → published`
+
+A job may instead be `blocked`, `needs_more_evidence` or `rejected`. A transition requires evidence for the preceding gate. Do not advance merely because a computation returned HTTP 200.
+
+Candidate-level review decisions are `pending`, `select`, `reject` and `needs_more_evidence`. Selection is exclusive per instruction. A selected candidate is not a validated route. The route cannot be marked approved until independent validation passes and a named human approves the deliverable.
+
+The initial Foundry implementation at `tessellatum_foundry.planning.route_review` builds an ordered, direction-specific review queue, records attributable decisions, and exposes a readiness summary. It deliberately does not generate geometry or certify network/legal validity.
+
+## Foundry job and result contract
+
+The future integration API should be asynchronous for document-to-network jobs:
+
+- `POST /v1/route-reconstructions`: submit source Artifact refs, parsed specification ref, AOI, temporal target, network source policy and route constraints; return `job_id`.
+- `GET /v1/route-reconstructions/{job_id}`: report stage, status, progress, blockers and artifact refs.
+- `GET /v1/route-reconstructions/{job_id}/review`: return ordered instructions, candidates, source snippets, map features, match rationale and unresolved issues.
+- `POST /v1/route-reconstructions/{job_id}/decisions`: record reviewer selections/rejections/requests for evidence with actor, time and rationale.
+- `POST /v1/route-reconstructions/{job_id}/reconstruct`: execute only when required instruction decisions and anchors are resolved.
+- `GET /v1/route-reconstructions/{job_id}/deliverables`: return report, route GeoJSON, segment schedule, validation report and provenance package.
+
+These are target contracts, not claims that the endpoints currently exist. The current `POST /v1/network/routes` API is a point-to-point provider routing capability; it is not sufficient by itself to reconstruct a Gazette route from road instructions. Do not misuse it as a substitute for source-network graph reconstruction.
+
+## Minimum deliverable package
+
+- Gazette transcription and exact page/column/source spans.
+- Route metadata and independently specified outbound/return directions.
+- Ordered road/edge schedule with source feature identifiers and orientation.
+- Route geometry and junction/turn sequence.
+- Candidate and analyst-decision log.
+- Source acquisition manifests, licence/attribution and timestamps.
+- Independent validation report with unresolved/unknown items.
+- Human approval record and export version.
+
+## Safety and correctness boundaries
+
+- OSM is a useful open network source, not legal authority for bus operation or Gazette conformity.
+- Current OSM supports present-day reconstruction; a historical route-state question needs appropriately dated source data.
+- Missing tags and missing restrictions are unknown, not permission or proof of absence.
+- Never invent missing route stages, coordinates, connections or access rules.
+- Preserve rejected candidates and analyst rationale; do not silently overwrite decisions.
+- Do not publish a route with unresolved required instructions as a complete approved route.
+- Large source datasets belong in configured object storage, not Git history or the application database.
