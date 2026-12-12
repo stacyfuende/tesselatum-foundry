@@ -280,7 +280,9 @@ def build_overpass_way_ids_query(osm_way_ids: list[int]) -> str:
         f"way(id:{joined})->.routeways;\\n"
         ".routeways out meta geom;\\n"
         "rel(bw.routeways)->.restrictions;\\n"
-        ".restrictions out meta geom;"
+        ".restrictions out meta geom;\\n"
+        "way(r.restrictions)->.restrictionways;\\n"
+        ".restrictionways out meta geom;"
     )
 
 
@@ -387,8 +389,8 @@ def acquire_current_ways(
         "attribution_url": "https://www.openstreetmap.org/copyright",
         "collector": "Tessellatum Foundry route-scoped Overpass way-ID adapter",
         "coverage_notes": [
-            "Only explicitly requested OSM way IDs and restriction relations referencing those ways were queried.",
-            "Restriction relations may reference additional ways not included in the requested route-way set.",
+            "Explicit route way IDs, restriction relations referencing them, and all way members of those returned relations were queried.",
+            "Restriction-member ways are acquired as supporting evidence and are not automatically treated as route geometry.",
             "Missing requested way IDs are reported and are not silently substituted.",
             "A missing restriction relation is not proof that no restriction exists; OSM relation completeness is not guaranteed.",
             "OSM describes the database at acquisition time, not verified real-world or legal bus access.",
