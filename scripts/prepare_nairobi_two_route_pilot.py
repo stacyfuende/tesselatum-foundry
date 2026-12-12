@@ -31,7 +31,7 @@ CORRIDOR_BUFFER_M = 300.0
 
 def read_csv(zf: zipfile.ZipFile, name: str) -> list[dict[str, str]]:
     with zf.open(name) as raw:
-        return list(csv.DictReader((line.decode("utf-8-sig") for line in raw)))
+        return list(csv.DictReader(line.decode("utf-8-sig") for line in raw))
 
 
 def safe_id(value: str) -> str:
