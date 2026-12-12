@@ -167,30 +167,77 @@ def create_server(
 
 
         def _execute_buffer(self, request: dict[str, Any]) -> None:
-            allowed = {"features", "input_crs", "distance", "unit"}
-            required = {"features", "input_crs", "distance"}
-            if required - set(request) or set(request) - allowed:
-                self._json(400, {"error": {"code": "invalid_request", "message": "Request requires features, input_crs and distance; unit is optional."}})
+            allowed = {"features", "input_artifact", "input_crs", "distance", "unit"}
+            if set(request) - allowed or "distance" not in request:
+                self._json(400, {"error": {"code": "invalid_request", "message": "Request requires distance and exactly one of features or input_artifact; input_crs is required for inline features and optional for a stored artifact."}})
+                return
+            has_features = "features" in request
+            has_artifact = "input_artifact" in request
+            if has_features == has_artifact:
+                self._json(400, {"error": {"code": "invalid_request", "message": "Supply exactly one input: features or input_artifact."}})
                 return
             try:
-                plan = plan_vector_buffer(request["features"], input_crs=request["input_crs"], distance=request["distance"], unit=request.get("unit", "metres"))
-                features = request["features"]
-                geometry_types = sorted({feature["geometry"]["type"] for feature in features["features"] if isinstance(feature, dict) and isinstance(feature.get("geometry"), dict) and isinstance(feature["geometry"].get("type"), str)})
-                if not geometry_types:
-                    raise SpatialOperationPlanningError("Input contains no supported geometries.")
+                media_type = "application/vnd.tessellatum.spatial-feature-collection+json"
+                if has_artifact:
+                    reference = request["input_artifact"]
+                    if (
+                        not isinstance(reference, dict)
+                        or set(reference) != {"artifact_id", "version"}
+                        or not all(isinstance(reference[key], str) and reference[key].strip() for key in ("artifact_id", "version"))
+                    ):
+                        raise SpatialOperationPlanningError("input_artifact must contain only a non-empty artifact_id and version.")
+                    source_artifact = foundry.get_artifact(reference["artifact_id"], reference["version"])
+                    if source_artifact.get("media_type") != media_type:
+                        raise SpatialOperationPlanningError("Referenced artifact is not a Foundry spatial FeatureCollection.")
+                    spatial = source_artifact.get("spatial")
+                    if not isinstance(spatial, dict) or spatial.get("kind") != "vector" or not spatial.get("crs"):
+                        raise SpatialOperationPlanningError("Referenced artifact has no declared vector CRS metadata.")
+                    artifact_crs = spatial["crs"]
+                    if "input_crs" in request and request["input_crs"] != artifact_crs:
+                        raise SpatialOperationPlanningError("input_crs conflicts with the referenced artifact's immutable CRS metadata.")
+                    input_crs = artifact_crs
+                    features = json.loads(foundry.read_artifact(source_artifact).decode("utf-8"))
+                else:
+                    if "input_crs" not in request:
+                        self._json(400, {"error": {"code": "invalid_request", "message": "input_crs is required when features are supplied inline."}})
+                        return
+                    features = request["features"]
+                    input_crs = request["input_crs"]
+                    geometry_types = sorted({
+                        feature["geometry"]["type"]
+                        for feature in features.get("features", [])
+                        if isinstance(feature, dict)
+                        and isinstance(feature.get("geometry"), dict)
+                        and isinstance(feature["geometry"].get("type"), str)
+                    }) if isinstance(features, dict) else []
+                    if not geometry_types:
+                        raise SpatialOperationPlanningError("Input contains no supported geometries.")
+                    source_artifact = None
+
+                plan = plan_vector_buffer(features, input_crs=input_crs, distance=request["distance"], unit=request.get("unit", "metres"))
+                if has_artifact:
+                    geometry_types = sorted({
+                        feature["geometry"]["type"]
+                        for feature in features["features"]
+                        if isinstance(feature, dict)
+                        and isinstance(feature.get("geometry"), dict)
+                        and isinstance(feature["geometry"].get("type"), str)
+                    })
+                    if not geometry_types:
+                        raise SpatialOperationPlanningError("Referenced artifact contains no supported geometries.")
                 source_crs = plan["input_crs"]
                 measurement_crs = plan["measurement_crs"]
-                media_type = "application/vnd.tessellatum.spatial-feature-collection+json"
-                source_artifact = foundry.store_artifact(
-                    artifact_id=f"conversation.input.{uuid.uuid4().hex}",
-                    version="1.0.0",
-                    content=json.dumps(features, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"),
-                    created_by="foundry-api-service",
-                    media_type=media_type,
-                    format_name="Foundry Spatial Feature Collection JSON",
-                    spatial={"kind": "vector", "crs": source_crs, "geometry_types": geometry_types},
-                    metadata={"ingest": "conversational_spatial_operation", "requested_operation": "vector.buffer"},
-                )
+                if source_artifact is None:
+                    source_artifact = foundry.store_artifact(
+                        artifact_id=f"conversation.input.{uuid.uuid4().hex}",
+                        version="1.0.0",
+                        content=json.dumps(features, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"),
+                        created_by="foundry-api-service",
+                        media_type=media_type,
+                        format_name="Foundry Spatial Feature Collection JSON",
+                        spatial={"kind": "vector", "crs": source_crs, "geometry_types": geometry_types},
+                        metadata={"ingest": "conversational_spatial_operation", "requested_operation": "vector.buffer"},
+                    )
                 nodes = []
                 edges = []
                 previous = None
