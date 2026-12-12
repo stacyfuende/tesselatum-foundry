@@ -99,15 +99,11 @@ class _BoundedHTTPServer(ThreadingHTTPServer):
         if not self._slots.acquire(blocking=False):
             try:
                 request.sendall(
-                    b"HTTP/1.1 503 Service Unavailable\r
-"
-                    b"Connection: close\r
-"
-                    b"Retry-After: 2\r
-"
-                    b"Content-Length: 0\r
-\r
-"
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Connection: close\r\n"
+                    b"Retry-After: 2\r\n"
+                    b"Content-Length: 0\r\n\r\n"
+                )
                 )
             except OSError:
                 pass
