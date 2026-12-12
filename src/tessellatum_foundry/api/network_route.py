@@ -55,7 +55,7 @@ from tessellatum_foundry.sources.openstreetmap import (
     acquire_current_roads,
 )
 from tessellatum_foundry.sources.openstreetmap_archive import OpenStreetMapArtifactArchive
-from tessellatum_foundry.planning.spatial_operations import (
+from tessellatum_foundry.planning.route_review import (\n    build_direction_review_queues,\n    record_candidate_decision,\n    route_review_readiness,\n)\nfrom tessellatum_foundry.planning.spatial_operations import (
     SpatialOperationPlanningError,
     plan_vector_buffer,
 )
@@ -600,7 +600,7 @@ def create_server(
                     "health": "/healthz",
                     "endpoints": {
                         "gazette_parse": {"method": "POST", "path": "/v1/network/gazette/parse", "authentication": "Bearer token required"},
-                        "gazette_reconstruct": {"method": "POST", "path": "/v1/network/gazette/reconstruct", "authentication": "Bearer token required"},
+                        "gazette_reconstruct": {"method": "POST", "path": "/v1/network/gazette/reconstruct", "authentication": "Bearer token required"},\n                        "gazette_review_create": {"method": "POST", "path": "/v1/network/gazette/reviews/create", "authentication": "Bearer token required"},\n                        "gazette_review_decision": {"method": "POST", "path": "/v1/network/gazette/reviews/decisions", "authentication": "Bearer token required"},
                         "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
                         "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
@@ -652,7 +652,7 @@ def create_server(
                 "/v1/network/designs/preview",
                 "/v1/network/designs/prepare",
                 "/v1/network/gazette/parse",
-                "/v1/network/gazette/reconstruct",
+                "/v1/network/gazette/reconstruct",\n                "/v1/network/gazette/reviews/create",\n                "/v1/network/gazette/reviews/decisions",
                 "/v1/network/gazette/waypoints/reconstruct",
                 "/v1/network/gazette/waypoints/instructions/reconstruct",
                 "/v1/spatial/operations/plan",
@@ -828,6 +828,160 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/network/gazette/reviews/create":
+                if (
+                    not isinstance(request, dict)
+                    or set(request) != {"parsed_route", "roads_artifact"}
+                ):
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain parsed_route and roads_artifact."}})
+                    return
+                reference = request.get("roads_artifact")
+                if (
+                    not isinstance(reference, dict)
+                    or set(reference) != {"artifact_id", "version"}
+                    or not all(isinstance(reference[key], str) and reference[key].strip() for key in ("artifact_id", "version"))
+                ):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "roads_artifact must contain artifact_id and version."}})
+                    return
+                try:
+                    roads_artifact = foundry.get_artifact(reference["artifact_id"], reference["version"])
+                    roads_metadata = roads_artifact.get("metadata", {})
+                    if (
+                        roads_artifact.get("media_type") != _ROUTE_MEDIA
+                        or roads_artifact.get("spatial", {}).get("kind") != "vector"
+                        or roads_artifact.get("spatial", {}).get("crs") != _WGS84
+                        or roads_metadata.get("artifact_role") != "derived_road_network"
+                    ):
+                        raise ValueError("roads_artifact must be a checksum-valid WGS84 Foundry OSM road network Artifact.")
+                    network = json.loads(foundry.read_artifact(roads_artifact).decode("utf-8"))
+                    resolved = resolve_road_names(request["parsed_route"], network, preserve_existing=True)
+                    queues = build_direction_review_queues(resolved)
+                    stored = []
+                    for queue in queues:
+                        payload = json.dumps(queue, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                        artifact = foundry.store_artifact(
+                            artifact_id=f"gazette.review.{uuid.uuid4().hex}",
+                            version="1.0.0",
+                            content=payload,
+                            created_by="foundry-api-service",
+                            media_type="application/json",
+                            format_name="Foundry Gazette Route Review Queue JSON",
+                            rights=roads_artifact.get("rights"),
+                            metadata={
+                                "artifact_role": "gazette_route_review_queue",
+                                "route_id": queue["route_id"],
+                                "direction": queue["direction"],
+                                "review_status": queue["status"],
+                                "source_roads_artifact": {
+                                    "artifact_id": roads_artifact["artifact_id"],
+                                    "version": roads_artifact["version"],
+                                    "checksum": roads_artifact["checksum"]["value"],
+                                },
+                                "source_acquisition_id": roads_metadata.get("acquisition_id"),
+                            },
+                        )
+                        stored.append({
+                            "artifact": artifact,
+                            "readiness": route_review_readiness(queue),
+                            "queue": queue,
+                        })
+                    self._json(201, {
+                        "status": "review_queues_created",
+                        "route_id": resolved["route"]["route_id"],
+                        "road_name_resolution": resolved.get("resolution_summary", {}),
+                        "directions": stored,
+                        "source_roads_artifact": {
+                            "artifact_id": roads_artifact["artifact_id"],
+                            "version": roads_artifact["version"],
+                            "checksum": roads_artifact["checksum"]["value"],
+                        },
+                        "limitations": [
+                            "Each supplied direction has an independent queue; absent directions are not created.",
+                            "Road-name candidates are not selected automatically.",
+                            "Non-road instructions remain unresolved pending a suitable place/turn review workflow.",
+                            "Queue creation does not construct geometry or approve a route.",
+                        ],
+                    })
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "roads_artifact_not_found", "message": "The referenced roads Artifact does not exist."}})
+                except (ArtifactIntegrityError, UnicodeDecodeError, json.JSONDecodeError, GazetteRouteError, ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "gazette_review_queue_rejected", "message": str(error)}})
+                return
+            if endpoint == "/v1/network/gazette/reviews/decisions":
+                if (
+                    not isinstance(request, dict)
+                    or set(request) != {"queue_artifact", "instruction_id", "source_id", "decision", "reviewer", "reviewed_at", "rationale"}
+                ):
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain queue_artifact, instruction_id, source_id, decision, reviewer, reviewed_at and rationale."}})
+                    return
+                reference = request.get("queue_artifact")
+                if (
+                    not isinstance(reference, dict)
+                    or set(reference) != {"artifact_id", "version"}
+                    or not all(isinstance(reference[key], str) and reference[key].strip() for key in ("artifact_id", "version"))
+                ):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "queue_artifact must contain artifact_id and version."}})
+                    return
+                try:
+                    previous = foundry.get_artifact(reference["artifact_id"], reference["version"])
+                    metadata = previous.get("metadata", {})
+                    if previous.get("media_type") != "application/json" or metadata.get("artifact_role") != "gazette_route_review_queue":
+                        raise ValueError("queue_artifact is not a Foundry Gazette route review queue.")
+                    queue = json.loads(foundry.read_artifact(previous).decode("utf-8"))
+                    updated = record_candidate_decision(
+                        queue,
+                        instruction_id=request["instruction_id"],
+                        source_id=request["source_id"],
+                        decision=request["decision"],
+                        reviewer=request["reviewer"],
+                        reviewed_at=request["reviewed_at"],
+                        rationale=request["rationale"],
+                    )
+                    revision = int(metadata.get("review_revision", 0)) + 1
+                    payload = json.dumps(updated, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                    artifact = foundry.store_artifact(
+                        artifact_id=f"gazette.review.snapshot.{uuid.uuid4().hex}",
+                        version="1.0.0",
+                        content=payload,
+                        created_by="foundry-api-service",
+                        media_type="application/json",
+                        format_name="Foundry Gazette Route Review Queue JSON",
+                        rights=previous.get("rights"),
+                        metadata={
+                            **{key: value for key, value in metadata.items() if key not in {"review_status", "review_revision"}},
+                            "artifact_role": "gazette_route_review_queue",
+                            "review_status": updated["status"],
+                            "review_revision": revision,
+                            "parent_queue_artifact": {
+                                "artifact_id": previous["artifact_id"],
+                                "version": previous["version"],
+                                "checksum": previous["checksum"]["value"],
+                            },
+                            "last_decision": {
+                                "instruction_id": request["instruction_id"],
+                                "source_id": request["source_id"],
+                                "decision": request["decision"],
+                                "reviewer": request["reviewer"],
+                                "reviewed_at": request["reviewed_at"],
+                            },
+                        },
+                    )
+                    self._json(201, {
+                        "status": "decision_recorded",
+                        "artifact": artifact,
+                        "readiness": route_review_readiness(updated),
+                        "queue": updated,
+                        "limitations": [
+                            "This decision snapshot is immutable and links to its parent queue Artifact.",
+                            "Reviewer identity must be supplied by the trusted application from its authenticated session; do not accept an untrusted browser-supplied identity.",
+                            "Instruction selection is not network validation or route approval.",
+                        ],
+                    })
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "review_queue_not_found", "message": "The referenced review queue Artifact does not exist."}})
+                except (ArtifactIntegrityError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "gazette_review_decision_rejected", "message": str(error)}})
                 return
             if endpoint == "/v1/sources/openstreetmap/acquisitions":
                 if not isinstance(request, dict) or set(request) != {"bbox"} or not isinstance(request.get("bbox"), dict) or set(request["bbox"]) != {"west", "south", "east", "north"}:
