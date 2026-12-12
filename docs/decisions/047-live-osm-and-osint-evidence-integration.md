@@ -100,10 +100,10 @@ Every change event must identify its before/after observations, comparison metho
 
 ## Initial implementation sequence
 
-1. Add a current OSM acquisition adapter for bounded Overpass queries and a PBF import path. Record retrieval time, query/area, provider, source timestamp when available, checksum and licence.
+1. Implemented: current OSM acquisition adapter for bounded Overpass queries, with query/area, retrieval/source timestamps, checksums and licence. Immutable local Artifact archival now retains raw response, roads, restriction relations and acquisition manifest. Regional PBF ingestion remains outstanding.
 2. Preserve the TUMI April 2025 extract only as a historical comparison source. Do not make it the current network baseline.
 3. Extend road-network auditing to consume current OSM tags and relation data, retaining unknown access/direction/restrictions as unknown.
-4. Introduce source/acquisition/observation/claim/assessment contracts before implementing a generic OSINT collector framework.
+4. Implemented initial source-neutral evidence-record schema and immutable local store for source/acquisition/observation/claim/assessment/change-event records. Entity/place linking semantics, source-specific collectors, corroboration rules and external object storage remain outstanding.
 5. Build the first vertical workflow around Gazette route reconstruction: Gazette text + current OSM + separately sourced terminal/landmark evidence + analyst-reviewed anchors + reproducible network reconstruction.
 6. Add one change-detection workflow and one cross-source corroboration workflow before expanding into many collectors.
 
