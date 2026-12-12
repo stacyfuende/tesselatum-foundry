@@ -1495,6 +1495,10 @@ def test_gazette_reconstruction_consumes_paired_immutable_osm_artifacts(tmp_path
     assert result["network_source_lineage"]["acquisition_id"] == acquisition["acquisition"]["acquisition_id"]
     assert result["network_source_lineage"]["roads"]["checksum"]
     assert result["network_source_lineage"]["restrictions"]["checksum"]
+    assert validation_status == 200
+    assert validation["validation"]["passed"] is True
+    assert validation["validation_report_artifact"]["metadata"]["artifact_role"] == "gazette_route_validation_report"
+    assert validation["validation_report_artifact"]["metadata"]["route_approval_status"] == "not_approved"
     assert result["network_source_lineage"]["licence"] == "ODbL-1.0"
     assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 0
     assert result["turn_restriction_diagnostics"]["source_relation_count"] == 1
@@ -1936,6 +1940,13 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
             "version": decided["artifact"]["version"],
         }
         status, result = post_endpoint(base_url, "/v1/network/gazette/reviews/reconstruct", request)
+        assert status == 200
+        candidate_ref = result["candidate_geometry_artifact"]
+        validation_status, validation = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/validate",
+            {"candidate_artifact": {"artifact_id": candidate_ref["artifact_id"], "version": candidate_ref["version"]}},
+        )
     finally:
         server.shutdown()
         server.server_close()
