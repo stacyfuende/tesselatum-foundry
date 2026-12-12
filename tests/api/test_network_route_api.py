@@ -285,7 +285,7 @@ def test_source_backed_route_chains_through_gazette_review_and_validation(tmp_pa
     assert result["source_acquisition"]["status"] == "acquired_not_network_approved"
     assert any("not a Gazette-conforming" in item for item in result["source_acquisition"]["limitations"])
     assert decision_status == 201
-    assert reconstruction["status"] == "connected_road_sequence_candidate_needs_review"
+    assert reconstruction["status"] == "candidate_needs_review"
     assert validation_status == 200, validation
     assert validation["validation"]["status"] == "passed_structural_source_checks"
     assert validation["validation_report_artifact"]["metadata"]["route_approval_status"] == "not_approved"
