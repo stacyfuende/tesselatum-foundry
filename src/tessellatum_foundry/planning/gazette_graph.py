@@ -295,24 +295,34 @@ def _shortest_paths(adjacency, start_node, allowed_feature_ids=None, allow_unnam
     return distances, paths
 
 
-def _multi_source_paths(adjacency, previous_states, allowed_feature_ids=None, allow_unnamed_connectors=False):
-    """Find paths restricted to the next named stage and explicit unnamed links."""
+def _multi_source_paths(adjacency, previous_states, allowed_feature_ids=None, allow_unnamed_connectors=False, turn_restrictions=None, vehicle_profile="bus"):
+    """Find shortest paths while retaining incoming-road identity at each node.
+
+    The expanded state is (node, previous source feature), because turn legality
+    depends on the road used to enter a junction, not only on the junction itself.
+    """
     distances = {}
     paths = {}
     anchor_paths = {}
     queue = []
+    serial = 0
     for state in previous_states:
-        node = state["edge"]["end"]
+        previous_edge = state["edge"]
+        node = previous_edge["end"]
+        state_key = (node, previous_edge["source_feature_id"])
         cost = state["cost"]
-        if cost < distances.get(node, math.inf):
-            distances[node] = cost
-            paths[node] = state["path"]
-            anchor_paths[node] = state["anchors"]
-            heapq.heappush(queue, (cost, node))
+        if cost < distances.get(state_key, math.inf):
+            distances[state_key] = cost
+            paths[state_key] = state["path"]
+            anchor_paths[state_key] = state["anchors"]
+            heapq.heappush(queue, (cost, serial, state_key))
+            serial += 1
     while queue:
-        cost, node = heapq.heappop(queue)
-        if cost > distances.get(node, math.inf):
+        cost, _, state_key = heapq.heappop(queue)
+        if cost > distances.get(state_key, math.inf):
             continue
+        node = state_key[0]
+        path = paths[state_key]
         for edge in adjacency.get(node, ()):
             if edge.get("bus_access_status") == "restricted":
                 continue
@@ -321,15 +331,18 @@ def _multi_source_paths(adjacency, previous_states, allowed_feature_ids=None, al
                 and not (allow_unnamed_connectors and not edge.get("is_named_feature", False))
             ):
                 continue
+            candidate_path = path + (edge,)
+            if turn_restrictions and _turn_restriction_violations(candidate_path, turn_restrictions, vehicle_profile):
+                continue
             candidate = cost + edge["length_m"]
-            target = edge["end"]
-            if candidate < distances.get(target, math.inf):
-                distances[target] = candidate
-                paths[target] = paths[node] + (edge,)
-                anchor_paths[target] = anchor_paths[node]
-                heapq.heappush(queue, (candidate, target))
+            target_key = (edge["end"], edge["source_feature_id"])
+            if candidate < distances.get(target_key, math.inf):
+                distances[target_key] = candidate
+                paths[target_key] = candidate_path
+                anchor_paths[target_key] = anchor_paths[state_key]
+                heapq.heappush(queue, (candidate, serial, target_key))
+                serial += 1
     return distances, paths, anchor_paths
-
 
 
 def _turn_restriction_violations(path_edges, restrictions, vehicle_profile="bus"):
@@ -501,15 +514,19 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                     },),
                 } for edge in candidates]
         else:
-            distances, paths, anchor_paths = _multi_source_paths(adjacency, states, set(feature_ids), allow_unnamed_connectors=True)
+            distances, paths, anchor_paths = _multi_source_paths(
+                adjacency, states, set(feature_ids), allow_unnamed_connectors=True,
+                turn_restrictions=turn_restrictions or []
+            )
             next_states = []
             for edge in candidates:
-                if edge["start"] in distances:
-                    next_states.append({
+                for state_key, distance in distances.items():
+                    if state_key[0] == edge["start"]:
+                        next_states.append({
                         "edge": edge,
-                        "cost": distances[edge["start"]] + edge["length_m"],
-                        "path": paths[edge["start"]] + (edge,),
-                        "anchors": anchor_paths[edge["start"]] + ({
+                        "cost": distance + edge["length_m"],
+                        "path": paths[state_key] + (edge,),
+                        "anchors": anchor_paths[state_key] + ({
                             "instruction_sequence": instruction.get("sequence"),
                             "source_text": instruction.get("source_text"),
                             "candidate_feature_ids": feature_ids,
@@ -539,9 +556,11 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
     if destination_node is not None:
         final_feature_ids = {str(match["feature_id"]) for match in road_instructions[-1]["matches"]}
         terminal_distances, terminal_paths, terminal_anchor_paths = _multi_source_paths(
-            adjacency, states, final_feature_ids, allow_unnamed_connectors=True
+            adjacency, states, final_feature_ids, allow_unnamed_connectors=True,
+            turn_restrictions=turn_restrictions or []
         )
-        if destination_node not in terminal_distances:
+        destination_states = [key for key in terminal_distances if key[0] == destination_node]
+        if not destination_states:
             return {
                 "direction": direction.get("direction"),
                 "status": "last_road_to_terminal_disconnected",
@@ -553,12 +572,13 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                 }],
                 "unresolved_instructions": [],
             }
-        path_edges = terminal_paths[destination_node]
+        destination_state = min(destination_states, key=lambda key: terminal_distances[key])
+        path_edges = terminal_paths[destination_state]
         best = {
             **best,
             "path": path_edges,
-            "cost": terminal_distances[destination_node],
-            "anchors": terminal_anchor_paths[destination_node],
+            "cost": terminal_distances[destination_state],
+            "anchors": terminal_anchor_paths[destination_state],
         }
     turn_violations = _turn_restriction_violations(path_edges, turn_restrictions or [])
     if turn_violations:
@@ -570,8 +590,8 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "unresolved_instructions": [],
             "turn_restriction_violations": turn_violations,
             "limitations": [
-                "The selected shortest candidate traverses a prohibited turn.",
-                "This evaluator rejects violating candidates but does not search alternate paths; no geometry is emitted.",
+                "No compliant path was found through the supplied turn-restriction-aware search.",
+                "Turn restrictions are enforced during path expansion; no geometry is emitted when every candidate violates a restriction.",
             ],
         }
     coordinates = []
@@ -614,7 +634,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "Terminal coordinates are used only when explicitly supplied as route.origin_anchor and route.destination_anchor; otherwise the candidate starts and ends at selected road-edge anchors.",
             "Landmark and junction instructions are retained in the parsed record but are not geocoded or used as anchors.",
             "Graph nodes use explicit layer, bridge, and tunnel tags to separate different vertical levels; missing or inconsistent source tags can still create false connections and require review.",
-            "Turn restrictions are checked against the selected path using sourced via coordinates; alternate compliant paths are not searched.",
+            "Sourced turn restrictions are enforced during path expansion; the incoming source-road identity is retained at junctions.",
             "Unknown one-way metadata is treated as bidirectional for candidate generation and is flagged as unverified.",
             "Traversal is constrained to the current Gazette-named road stage plus unnamed network features as explicit connectors; unrelated named roads are excluded.",
             "Unnamed connector features are source-network geometry, not Gazette instructions; their suitability requires analyst review.",
