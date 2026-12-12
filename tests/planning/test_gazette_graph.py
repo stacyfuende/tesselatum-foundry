@@ -502,3 +502,94 @@ def test_bus_exception_exempts_bus_profile_from_turn_restriction():
 
     assert direction["status"] == "connected_road_sequence_candidate_needs_review"
     assert direction["geometry"] is not None
+
+
+def test_approved_intermediate_place_anchor_is_visited_between_gazette_road_stages():
+    network = _network()
+    parsed = _parsed("Alpha Road, GPO, Beta Road", network)
+    parsed["directions"][0]["instruction_anchors"] = [{
+        "sequence": 1,
+        "source_id": "place-gpo",
+        "coordinates": [36.815, -1.3],
+        "max_snap_distance_m": 30,
+        "role": "landmark",
+    }]
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "connected_road_sequence_candidate_needs_review"
+    assert direction["geometry"] is not None
+    assert direction["intermediate_place_anchors"][0]["source_id"] == "place-gpo"
+    assert direction["intermediate_place_anchors"][0]["snap_diagnostic"]["status"] == "snapped"
+    assert direction["ordered_source_feature_ids"] == ["road-a", "connector", "road-b"]
+
+
+def test_intermediate_place_anchor_outside_snap_tolerance_blocks_geometry():
+    network = _network()
+    parsed = _parsed("Alpha Road, GPO, Beta Road", network)
+    parsed["directions"][0]["instruction_anchors"] = [{
+        "sequence": 1,
+        "source_id": "distant-gpo",
+        "coordinates": [36.815, -1.29],
+        "max_snap_distance_m": 10,
+    }]
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "intermediate_anchor_requires_review"
+    assert direction["geometry"] is None
+
+
+def test_intermediate_place_anchor_must_match_a_nonroad_gazette_instruction():
+    network = _network()
+    parsed = _parsed("Alpha Road, Beta Road", network)
+    parsed["directions"][0]["instruction_anchors"] = [{
+        "sequence": 1,
+        "source_id": "not-a-place-instruction",
+        "coordinates": [36.815, -1.3],
+        "max_snap_distance_m": 30,
+    }]
+
+    try:
+        reconstruct_gazette_route(parsed, network)
+    except ValueError as error:
+        assert "does not identify a place instruction" in str(error)
+    else:
+        raise AssertionError("An anchor cannot be attached to a road instruction or nonexistent stage.")
+
+
+def test_turn_restriction_is_enforced_when_intermediate_anchor_is_at_restricted_junction():
+    network = _restricted_direct_network()
+    parsed = _parsed("Alpha Road, GPO, Beta Road", network)
+    parsed["directions"][0]["instruction_anchors"] = [{
+        "sequence": 1,
+        "source_id": "junction-gpo",
+        "coordinates": [36.81, -1.3],
+        "max_snap_distance_m": 10,
+        "role": "junction",
+    }]
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "blocked_by_turn_restriction"
+    assert direction["geometry"] is None
+    assert direction["turn_restriction_violations"][0]["restriction"] == "no_straight_on"
+
+
+def test_out_of_order_intermediate_anchor_before_first_road_fails_closed():
+    network = _network()
+    parsed = _parsed("GPO, Alpha Road, Beta Road", network)
+    parsed["directions"][0]["instruction_anchors"] = [{
+        "sequence": 0,
+        "source_id": "place-gpo",
+        "coordinates": [36.805, -1.3],
+        "max_snap_distance_m": 30,
+    }]
+
+    result = reconstruct_gazette_route(parsed, network)
+
+    assert result["directions"][0]["status"] == "intermediate_anchor_precedes_first_road"
+    assert result["directions"][0]["geometry"] is None
