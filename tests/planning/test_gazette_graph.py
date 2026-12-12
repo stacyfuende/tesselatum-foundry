@@ -6,6 +6,7 @@ from tessellatum_foundry.planning.gazette_graph import (
 from tessellatum_foundry.planning.gazette_route import (
     parse_gazette_route,
     resolve_road_names,
+    resolve_place_references,
 )
 
 
