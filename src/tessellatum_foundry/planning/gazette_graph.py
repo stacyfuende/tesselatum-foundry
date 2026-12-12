@@ -331,7 +331,57 @@ def _multi_source_paths(adjacency, previous_states, allowed_feature_ids=None, al
     return distances, paths, anchor_paths
 
 
-def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, terminal_nodes=None, terminal_diagnostics=None) -> dict[str, Any]:
+
+def _turn_restriction_violations(path_edges, restrictions, vehicle_profile="bus"):
+    """Reject candidate paths that traverse a supplied, sourced turn restriction."""
+    if not isinstance(restrictions, list) or len(restrictions) > 500:
+        raise GazetteGraphError("network.turn_restrictions must be a list of at most 500 records.")
+    supported = {"no_left_turn", "no_right_turn", "no_straight_on", "no_u_turn",
+                 "no_entry", "no_exit", "only_straight_on", "only_right_turn",
+                 "only_left_turn", "only_u_turn"}
+    violations = []
+    for index, rule in enumerate(restrictions):
+        if not isinstance(rule, dict):
+            raise GazetteGraphError(f"Turn restriction {index} must be an object.")
+        if any(key not in rule for key in ("from_feature_id", "to_feature_id", "via_coordinates", "restriction")):
+            raise GazetteGraphError(f"Turn restriction {index} needs from_feature_id, to_feature_id, via_coordinates and restriction.")
+        kind = rule["restriction"]
+        if kind not in supported:
+            raise GazetteGraphError(f"Turn restriction {index} has unsupported restriction type.")
+        via = rule["via_coordinates"]
+        if (not isinstance(via, (list, tuple)) or len(via) < 2
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in via[:2])
+                or not -180 <= float(via[0]) <= 180 or not -90 <= float(via[1]) <= 90):
+            raise GazetteGraphError(f"Turn restriction {index} via_coordinates must be WGS84 [longitude, latitude].")
+        exceptions = rule.get("except", [])
+        if not isinstance(exceptions, list) or any(not isinstance(v, str) for v in exceptions):
+            raise GazetteGraphError(f"Turn restriction {index} except must be a list.")
+        if vehicle_profile in exceptions:
+            continue
+        from_id, to_id = str(rule["from_feature_id"]), str(rule["to_feature_id"])
+        via_point = (float(via[0]), float(via[1]))
+        tolerance = rule.get("via_tolerance_m", 20.0)
+        if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or not 0 < tolerance <= 100:
+            raise GazetteGraphError(f"Turn restriction {index} via_tolerance_m must be in (0, 100].")
+        for previous, following in zip(path_edges, path_edges[1:]):
+            if previous["source_feature_id"] != from_id:
+                continue
+            junction = previous["coordinates"][-1]
+            if abs(_GEOD.inv(junction[0], junction[1], *via_point)[2]) > tolerance:
+                continue
+            actual = following["source_feature_id"]
+            prohibited = actual == to_id if kind.startswith("no_") else actual != to_id
+            if prohibited:
+                violations.append({
+                    "restriction_id": rule.get("id"), "source_id": rule.get("source_id"),
+                    "from_feature_id": from_id, "to_feature_id": to_id,
+                    "actual_to_feature_id": actual, "restriction": kind,
+                    "via_coordinates": list(via_point),
+                })
+    return violations
+
+
+def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, terminal_nodes=None, terminal_diagnostics=None, turn_restrictions=None) -> dict[str, Any]:
     if not isinstance(direction, dict):
         raise GazetteGraphError("Each parsed direction must be an object.")
     instructions = direction.get("instructions")
@@ -510,6 +560,20 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "cost": terminal_distances[destination_node],
             "anchors": terminal_anchor_paths[destination_node],
         }
+    turn_violations = _turn_restriction_violations(path_edges, turn_restrictions or [])
+    if turn_violations:
+        return {
+            "direction": direction.get("direction"),
+            "status": "blocked_by_turn_restriction",
+            "geometry": None,
+            "gaps": [],
+            "unresolved_instructions": [],
+            "turn_restriction_violations": turn_violations,
+            "limitations": [
+                "The selected shortest candidate traverses a prohibited turn.",
+                "This evaluator rejects violating candidates but does not search alternate paths; no geometry is emitted.",
+            ],
+        }
     coordinates = []
     for edge in path_edges:
         for coordinate in edge["coordinates"]:
@@ -550,7 +614,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "Terminal coordinates are used only when explicitly supplied as route.origin_anchor and route.destination_anchor; otherwise the candidate starts and ends at selected road-edge anchors.",
             "Landmark and junction instructions are retained in the parsed record but are not geocoded or used as anchors.",
             "Graph nodes use explicit layer, bridge, and tunnel tags to separate different vertical levels; missing or inconsistent source tags can still create false connections and require review.",
-            "Turn restrictions and legal or mode-specific access restrictions are not yet evaluated.",
+            "Turn restrictions are checked against the selected path using sourced via coordinates; alternate compliant paths are not searched.",
             "Unknown one-way metadata is treated as bidirectional for candidate generation and is flagged as unverified.",
             "Traversal is constrained to the current Gazette-named road stage plus unnamed network features as explicit connectors; unrelated named roads are excluded.",
             "Unnamed connector features are source-network geometry, not Gazette instructions; their suitability requires analyst review.",
@@ -618,7 +682,8 @@ def reconstruct_gazette_route(
                 "destination": anchor_diagnostics[last],
             }
         results.append(_direction_candidate(
-            direction, adjacency, by_feature, direction_nodes, direction_diagnostics
+            direction, adjacency, by_feature, direction_nodes, direction_diagnostics,
+            network.get("turn_restrictions", [])
         ))
     features = []
     for result in results:
