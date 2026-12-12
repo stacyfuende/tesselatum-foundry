@@ -120,6 +120,7 @@ def test_explicit_terminal_anchors_constrain_candidate_start_and_end():
 
     result = reconstruct_gazette_route(parsed, network)
     direction = result["directions"][0]
+    assert direction["status"] == "connected_road_sequence_candidate_needs_review", direction
     coordinates = direction["geometry"]["coordinates"]
 
     assert direction["status"] == "connected_road_sequence_candidate_needs_review"
