@@ -68,6 +68,21 @@ These are target contracts, not claims that the endpoints currently exist. The c
 - Large source datasets belong in configured object storage, not Git history or the application database.
 
 
+## Route-first OSM acquisition (preferred)
+
+Do not download a metropolitan or country-wide road extract to reconstruct an individual route. The preferred sequence is:
+
+1. Resolve Gazette road instructions, termini, junctions and landmarks into ordered, reviewable waypoints. Preserve unresolved or incomplete instructions; do not invent coordinates.
+2. Request a candidate route from OpenRouteService using those ordered waypoints. The Foundry adapter requests the route's OSM way IDs through the Directions `extra_info: ["osmid"]` response and records the deduplicated IDs in route provenance. The returned route is a candidate, not proof of Gazette conformity.
+3. Submit those IDs to the authenticated `POST /v1/sources/openstreetmap/route-ways` endpoint as `{"osm_way_ids":[...]}`. The adapter queries only the requested OSM ways and restriction relations that reference those ways. It archives the raw response, derived road FeatureCollection, restriction relations and manifest as immutable Artifacts.
+4. Compare the acquired OSM way tags/names and geometry with the Gazette instructions and ORS candidate. Missing requested ways are explicitly reported. Restrictions referencing additional ways outside the selected ID set may require a follow-up targeted query.
+5. Expand the source query only when evidence shows it is necessary: a small corridor around a disconnected junction, a named place that cannot be resolved, or a missing turn-restriction member. Record why the expansion was required and its exact AOI.
+6. Keep ORS route geometry, ORS way-ID evidence and OSM source geometry as distinct linked evidence. Never overwrite one with another or treat an ORS shortest/fastest path as the Gazette route.
+
+The existing bounded bbox acquisition endpoint remains available for a tightly defined local gap or small AOI. It is not the default acquisition method. The route-scoped endpoint is capped at 500 unique way IDs per request and does not accept provider URLs or arbitrary Overpass queries. If ORS returns no OSM way IDs, do not silently fall back to a city-wide download; ask for a bounded, justified AOI or another source.
+
+This is a selective acquisition strategy, not a claim that the returned restriction set is complete. OSM may omit restriction relations, and a relation can refer to ways beyond the ORS-selected route. A targeted expansion is required when those members are needed for a specific turn check. Missing tags or relations remain unknown. Preserve ODbL attribution and assess share-alike obligations.
+
 ## Reconstructing from immutable OSM acquisition Artifacts
 
 The authenticated `POST /v1/network/gazette/reconstruct` endpoint accepts either the existing inline `network` FeatureCollection or a pair of immutable Foundry Artifact references. The Artifact form is preferred for repeatable, source-backed work:
