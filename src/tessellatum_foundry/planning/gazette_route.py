@@ -165,12 +165,7 @@ def resolve_road_names(
                 index.setdefault(normalized, []).append({
                     "feature_id": str(stable_id),
                     "matched_name": name.strip(),
-                    "match_attribute": next(
-                        key for key in ("name", "name:en", "official_name", "alt_name", "ref")
-                        if properties.get(key) == name
-                        or isinstance(properties.get(key), list) and name in properties[key]
-                        or isinstance(properties.get(key), str) and name in re.split(r"[;|]", properties[key])
-                    ),
+                    "match_attribute": key,
                 })
 
     resolved = 0
@@ -201,7 +196,8 @@ def resolve_road_names(
             if item.get("instruction_type") == "road"
         ]
         direction["status"] = (
-            "matched_needs_review" if road_states and all(s == "matched" for s in road_states)
+            "no_road_references" if not road_states
+            else "matched_needs_review" if all(s == "matched" for s in road_states)
             else "contains_ambiguous_matches" if "ambiguous" in road_states
             else "contains_unresolved_roads"
         )
