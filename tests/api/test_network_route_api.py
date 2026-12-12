@@ -725,7 +725,8 @@ def test_gazette_reconstruction_rejects_a_prohibited_feature_transition(tmp_path
     assert result["directions"][0]["status"] == "blocked_by_turn_restriction"
     assert result["candidate_geometry"]["features"] == []
     assert result["directions"][0]["turn_restriction_violations"][0]["source_id"] == "osm-relation-123"
-    assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 0
+    assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 1
+    assert result["turn_restriction_diagnostics"]["status"] == "evaluated_supplied_records"
     assert result["turn_restriction_diagnostics"]["source_relation_count"] == 1
     assert result["turn_restriction_diagnostics"]["unresolved_source_relation_count"] == 1
     assert result["turn_restriction_diagnostics"]["status"] == "source_relations_require_manual_review"
@@ -1498,8 +1499,10 @@ def test_gazette_reconstruction_consumes_paired_immutable_osm_artifacts(tmp_path
     assert result["network_source_lineage"]["roads"]["checksum"]
     assert result["network_source_lineage"]["restrictions"]["checksum"]
     assert result["network_source_lineage"]["licence"] == "ODbL-1.0"
-    assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 1
-    assert result["turn_restriction_diagnostics"]["status"] == "evaluated_supplied_records"
+    assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 0
+    assert result["turn_restriction_diagnostics"]["source_relation_count"] == 1
+    assert result["turn_restriction_diagnostics"]["unresolved_source_relation_count"] == 1
+    assert result["turn_restriction_diagnostics"]["status"] == "source_relations_require_manual_review"
     assert result["geometry_is_operationally_verified"] is False
     assert any("bounding box" in item.lower() for item in result["review_requirements"])
 
