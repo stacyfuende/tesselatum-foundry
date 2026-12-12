@@ -155,3 +155,40 @@ def test_place_decision_rejects_unoffered_candidate():
             reviewed_at="2026-12-13T10:00:00Z",
             rationale="No source evidence.",
         )
+
+
+def test_place_anchor_requires_a_separate_explicit_approval():
+    queue = build_place_review_queue(
+        _parsed(), GAZETTEER, gazetteer_artifact=ARTIFACT
+    )
+    with pytest.raises(ValueError, match="Select this place identity"):
+        record_place_candidate_decision(
+            queue, entry_id="terminal-origin", source_id="place-kikuyu",
+            decision="approve_anchor", reviewer="analyst-1",
+            reviewed_at="2026-12-13T10:00:00Z", rationale="Anchor review.",
+        )
+    selected = record_place_candidate_decision(
+        queue, entry_id="terminal-origin", source_id="place-kikuyu",
+        decision="select", reviewer="analyst-1",
+        reviewed_at="2026-12-13T10:00:00Z", rationale="Identity confirmed.",
+    )
+    approved = record_place_candidate_decision(
+        selected, entry_id="terminal-origin", source_id="place-kikuyu",
+        decision="approve_anchor", reviewer="analyst-1",
+        reviewed_at="2026-12-13T10:05:00Z", rationale="Point is suitable as terminal anchor.",
+        max_snap_distance_m=35,
+    )
+    readiness = place_review_readiness(approved)
+    assert readiness["approved_anchor_entry_ids"] == ["terminal-origin"]
+    assert readiness["unapproved_anchor_entry_ids"] == []
+    assert readiness["ready_for_geometry_constraints"] is False
+    candidate = approved["entries"][0]["candidates"][0]
+    assert candidate["anchor_approved"] is True
+    assert candidate["max_snap_distance_m"] == 35.0
+    rejected = record_place_candidate_decision(
+        approved, entry_id="terminal-origin", source_id="place-kikuyu",
+        decision="reject", reviewer="analyst-1",
+        reviewed_at="2026-12-13T10:10:00Z", rationale="New evidence invalidated the anchor.",
+    )
+    assert rejected["entries"][0]["selected_source_id"] is None
+    assert rejected["entries"][0]["candidates"][0]["anchor_approved"] is False
