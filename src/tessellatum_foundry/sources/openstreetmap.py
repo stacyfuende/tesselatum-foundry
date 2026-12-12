@@ -10,9 +10,10 @@ import hashlib
 import json
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any
 
 DEFAULT_OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter"
 DEFAULT_USER_AGENT = "TessellatumFoundry/0.1 (https://github.com/Tessellatum-Inc)"
@@ -116,6 +117,9 @@ def build_overpass_query(bbox: BoundingBox) -> str:
 def _as_feature(element: dict[str, Any]) -> dict[str, Any] | None:
     if element.get("type") != "way":
         return None
+    osm_id = element.get("id")
+    if isinstance(osm_id, bool) or not isinstance(osm_id, int) or osm_id <= 0:
+        return None
     geometry = element.get("geometry")
     if not isinstance(geometry, list) or len(geometry) < 2:
         return None
@@ -137,7 +141,7 @@ def _as_feature(element: dict[str, Any]) -> dict[str, Any] | None:
     properties = dict(tags)
     properties.update({
         "osm_type": "way",
-        "osm_id": element.get("id"),
+        "osm_id": osm_id,
         "osm_version": element.get("version"),
         "osm_timestamp": element.get("timestamp"),
         "osm_changeset": element.get("changeset"),
@@ -146,7 +150,7 @@ def _as_feature(element: dict[str, Any]) -> dict[str, Any] | None:
     })
     return {
         "type": "Feature",
-        "id": f"way/{element.get('id')}",
+        "id": f"way/{osm_id}",
         "geometry": {"type": "LineString", "coordinates": coordinates},
         "properties": properties,
     }
@@ -205,7 +209,8 @@ def acquire_current_roads(
     relations = [
         element for element in elements
         if isinstance(element, dict) and element.get("type") == "relation"
-        and element.get("tags", {}).get("type") == "restriction"
+        and isinstance(element.get("tags"), dict)
+        and element["tags"].get("type") == "restriction"
     ]
     retrieved = retrieved_at or datetime.now(timezone.utc)
     if retrieved.tzinfo is None:
