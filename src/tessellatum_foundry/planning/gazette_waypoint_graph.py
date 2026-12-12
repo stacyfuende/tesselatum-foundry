@@ -126,7 +126,7 @@ def reconstruct_instruction_waypoint_segments(
     Each route.instruction_anchors item must include road_instruction_sequence,
     linking the point to a matched road instruction in the selected direction.
     """
-    from tessellatum_foundry.planning.gazette_graph import _multi_source_paths
+    from tessellatum_foundry.planning.gazette_graph import _multi_source_paths, _shortest_paths
 
     if not isinstance(parsed_route, dict) or not isinstance(parsed_route.get("route"), dict):
         raise ValueError("parsed_route must contain route metadata.")
@@ -250,16 +250,22 @@ def reconstruct_instruction_waypoint_segments(
                 )
                 next_states = [
                     {"edge": edge, "cost": distances[edge["start"]] + edge["length_m"],
-                     "path": paths[edge["start"]] + (edge,)}
+                     "path": paths[edge["start"]] + (edge,),
+                     "anchors": ({"instruction_sequence": instruction.get("sequence"),
+                                  "selected_feature_id": edge["source_feature_id"]},)}
                     for edge in candidates if edge["start"] in distances
                 ]
             else:
-                distances, paths, _ = _multi_source_paths(
+                distances, paths, anchor_paths = _multi_source_paths(
                     adjacency, states, allowed_ids, allow_unnamed_connectors=True
                 )
                 next_states = [
                     {"edge": edge, "cost": distances[edge["start"]] + edge["length_m"],
-                     "path": paths[edge["start"]] + (edge,)}
+                     "path": paths[edge["start"]] + (edge,),
+                     "anchors": anchor_paths[edge["start"]] + ({
+                         "instruction_sequence": instruction.get("sequence"),
+                         "selected_feature_id": edge["source_feature_id"],
+                     },)}
                     for edge in candidates if edge["start"] in distances
                 ]
             states = next_states
