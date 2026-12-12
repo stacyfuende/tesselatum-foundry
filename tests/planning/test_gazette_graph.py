@@ -314,3 +314,38 @@ def test_same_grade_intersection_remains_connected():
     result = reconstruct_gazette_route(parsed, network)
 
     assert result["directions"][0]["status"] == "connected_road_sequence_candidate_needs_review"
+
+
+
+def test_explicit_bus_access_prohibition_blocks_route_traversal():
+    network = _network()
+    network["features"][1]["properties"]["bus"] = "no"
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+
+    assert result["directions"][0]["geometry"] is None
+    assert result["network_diagnostics"]["bus_access_restricted_feature_ids"] == ["beta"]
+
+
+def test_specific_bus_permission_overrides_general_access_prohibition():
+    network = _network()
+    network["features"][1]["properties"].update({"access": "no", "bus": "yes"})
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+
+    assert result["directions"][0]["geometry"] is not None
+    assert "beta" not in result["network_diagnostics"]["bus_access_restricted_feature_ids"]
+
+
+def test_conditional_bus_access_is_retained_as_unverified_not_silently_approved():
+    network = _network()
+    network["features"][1]["properties"]["bus"] = "destination"
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+
+    assert result["directions"][0]["geometry"] is not None
+    assert "beta" in result["directions"][0]["unverified_bus_access_feature_ids"]
+    assert "beta" in result["network_diagnostics"]["bus_access_unverified_feature_ids"]
