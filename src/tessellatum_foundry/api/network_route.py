@@ -959,7 +959,7 @@ def create_server(
                 return
             if endpoint == "/v1/network/gazette/places/reviews/decisions":
                 required = {"queue_artifact", "entry_id", "source_id", "decision", "reviewer", "reviewed_at", "rationale"}
-                if not isinstance(request, dict) or set(request) != required:
+                if not isinstance(request, dict) or not required.issubset(request) or set(request) - required - {"max_snap_distance_m"}:
                     self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain queue_artifact, entry_id, source_id, decision, reviewer, reviewed_at and rationale."}})
                     return
                 reference = request.get("queue_artifact")
@@ -976,6 +976,7 @@ def create_server(
                         queue, entry_id=request["entry_id"], source_id=request["source_id"],
                         decision=request["decision"], reviewer=request["reviewer"],
                         reviewed_at=request["reviewed_at"], rationale=request["rationale"],
+                        max_snap_distance_m=request.get("max_snap_distance_m", 50.0),
                     )
                     revision = int(metadata.get("review_revision", 0)) + 1
                     payload = json.dumps(updated, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -1003,6 +1004,7 @@ def create_server(
                         "queue": updated, "readiness": place_review_readiness(updated),
                         "limitations": [
                             "Decision snapshot is immutable and linked to its parent queue Artifact.",
+                            "A selected identity becomes a geometry anchor only after a separate approve_anchor decision.",
                             "Reviewer identity must be derived by the trusted application from its authenticated session.",
                             "Place identity selection does not constrain geometry or approve the route.",
                         ]})
