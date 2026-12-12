@@ -394,3 +394,83 @@ def test_gazette_endpoint_requires_service_authentication(tmp_path):
         thread.join(timeout=2)
     assert status == 401
     assert result["error"]["code"] == "unauthorized"
+
+
+def post_gazette_reconstruct(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/gazette/reconstruct",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_gazette_reconstruct_endpoint_returns_candidate_geometry_without_provider_call(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    network = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature", "id": "road-a",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {"name": "Alpha Road"},
+            },
+            {
+                "type": "Feature", "id": "connector",
+                "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [36.82, -1.3]]},
+                "properties": {},
+            },
+            {
+                "type": "Feature", "id": "road-b",
+                "geometry": {"type": "LineString", "coordinates": [[36.82, -1.3], [36.83, -1.3]]},
+                "properties": {"name": "Beta Road"},
+            },
+        ],
+    }
+    parsed_route = {
+        "route": {"route_id": "pilot-1"},
+        "directions": [{
+            "direction": "outbound",
+            "instructions": [
+                {"sequence": 0, "instruction_type": "road", "source_text": "Alpha Road",
+                 "resolution_status": "matched", "matches": [{"feature_id": "road-a"}]},
+                {"sequence": 1, "instruction_type": "road", "source_text": "Beta Road",
+                 "resolution_status": "matched", "matches": [{"feature_id": "road-b"}]},
+            ],
+        }],
+    }
+    try:
+        status, result = post_gazette_reconstruct(base_url, {
+            "parsed_route": parsed_route, "network": network
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "candidate_needs_review"
+    assert result["candidate_geometry"]["features"][0]["geometry"]["type"] == "LineString"
+    assert result["geometry_is_operationally_verified"] is False
+
+
+def test_gazette_reconstruct_endpoint_requires_service_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_gazette_reconstruct(
+            base_url, {"parsed_route": {}, "network": {}}, token="invalid"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
