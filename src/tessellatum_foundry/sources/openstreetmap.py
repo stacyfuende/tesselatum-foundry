@@ -206,6 +206,7 @@ def acquire_current_roads(
         if isinstance(element, dict)
         if (feature := _as_feature(element)) is not None
     ]
+    requested_ids = set(ids)
     relations = [
         element for element in elements
         if isinstance(element, dict) and element.get("type") == "relation"
@@ -368,6 +369,12 @@ def acquire_current_ways(
         and not isinstance(member.get("ref"), bool)
         and member["ref"] > 0
     })
+    restriction_support_ids = set(restriction_member_way_ids) - requested_ids
+    for feature in features:
+        properties = feature["properties"]
+        osm_id = properties["osm_id"]
+        properties["route_way_requested"] = osm_id in requested_ids
+        properties["restriction_member_support"] = osm_id in restriction_support_ids
     retrieved = retrieved_at or datetime.now(UTC)
     if retrieved.tzinfo is None:
         raise ValueError("retrieved_at must be timezone-aware.")
