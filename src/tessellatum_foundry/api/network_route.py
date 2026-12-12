@@ -1095,9 +1095,10 @@ def create_server(
             if endpoint == "/v1/network/gazette/reviews/reconstruct":
                 if (
                     not isinstance(request, dict)
-                    or set(request) != {"queue_artifact", "network_artifacts"}
+                    or not {"queue_artifact", "network_artifacts"}.issubset(request)
+                    or set(request) - {"queue_artifact", "network_artifacts", "place_review_artifact"}
                 ):
-                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain queue_artifact and network_artifacts."}})
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain queue_artifact and network_artifacts, with optional place_review_artifact."}})
                     return
                 try:
                     queue_ref = request["queue_artifact"]
@@ -1182,6 +1183,77 @@ def create_server(
                     route_spec = queue.get("route_specification")
                     if not isinstance(route_spec, dict) or not isinstance(route_spec.get("direction"), dict):
                         raise ValueError("Review queue is missing its preserved route direction specification.")
+                    place_anchor_lineage = None
+                    approved_terminal_anchors = {}
+                    if "place_review_artifact" in request:
+                        place_ref = request["place_review_artifact"]
+                        if (
+                            not isinstance(place_ref, dict) or set(place_ref) != {"artifact_id", "version"}
+                            or not all(isinstance(place_ref.get(key), str) and place_ref[key].strip() for key in ("artifact_id", "version"))
+                        ):
+                            raise ValueError("place_review_artifact must contain artifact_id and version.")
+                        place_artifact = foundry.get_artifact(place_ref["artifact_id"], place_ref["version"])
+                        place_metadata = place_artifact.get("metadata", {})
+                        if place_artifact.get("media_type") != "application/json" or place_metadata.get("artifact_role") != "gazette_place_review_queue":
+                            raise ValueError("place_review_artifact is not a Gazette place review queue Artifact.")
+                        place_queue = json.loads(foundry.read_artifact(place_artifact).decode("utf-8"))
+                        if place_queue.get("route_id") != queue.get("route_id"):
+                            raise ValueError("Place review queue belongs to a different Gazette route.")
+                        gazetteer_ref = place_metadata.get("source_gazetteer_artifact", {})
+                        gazetteer_artifact = foundry.get_artifact(gazetteer_ref.get("artifact_id", ""), gazetteer_ref.get("version", ""))
+                        if (
+                            gazetteer_artifact.get("checksum", {}).get("value") != gazetteer_ref.get("checksum")
+                            or gazetteer_artifact.get("metadata", {}).get("artifact_role") != "place_gazetteer"
+                            or gazetteer_artifact.get("spatial", {}).get("crs") != _WGS84
+                        ):
+                            raise ValueError("Place review queue gazetteer lineage is missing or no longer checksum-valid.")
+                        for role in ("origin", "destination"):
+                            entry = next((item for item in place_queue.get("entries", []) if item.get("entry_id") == f"terminal-{role}"), None)
+                            if not isinstance(entry, dict) or not entry.get("selected_source_id"):
+                                raise ValueError(f"Place review needs a selected {role} identity before terminal-constrained reconstruction.")
+                            candidate = next((item for item in entry.get("candidates", []) if item.get("source_id") == entry["selected_source_id"]), None)
+                            if not isinstance(candidate, dict) or candidate.get("anchor_approved") is not True:
+                                raise ValueError(f"The selected {role} identity requires a separate approve_anchor decision.")
+                            coordinates = candidate.get("coordinates")
+                            tolerance = candidate.get("max_snap_distance_m")
+                            if (
+                                not isinstance(coordinates, list) or len(coordinates) != 2
+                                or any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in coordinates)
+                                or not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool) or not 0 < tolerance <= 1000
+                            ):
+                                raise ValueError(f"Approved {role} anchor has invalid coordinates or snap tolerance.")
+                            review = candidate.get("review") or {}
+                            approved_terminal_anchors[role] = {
+                                "coordinates": coordinates, "source_id": candidate["source_id"],
+                                "max_snap_distance_m": tolerance,
+                                "review": review,
+                            }
+                        intermediate_anchors = [
+                            item["entry_id"] for item in place_queue.get("entries", [])
+                            if item.get("role") not in {"origin", "destination"}
+                            and any(candidate.get("anchor_approved") is True for candidate in item.get("candidates", []))
+                        ]
+                        if intermediate_anchors:
+                            raise ValueError(
+                                "Intermediate place anchors are not yet supported by this route-sequence reconstruction method; "
+                                "remove those approvals or use terminal-only anchors. Entries: " + ", ".join(intermediate_anchors)
+                            )
+                        place_anchor_lineage = {
+                            "artifact_id": place_artifact["artifact_id"],
+                            "version": place_artifact["version"],
+                            "checksum": place_artifact["checksum"]["value"],
+                            "gazetteer_artifact": gazetteer_ref,
+                            "approved_terminal_anchors": {
+                                role: {
+                                    "source_id": item["source_id"],
+                                    "coordinates": item["coordinates"],
+                                    "max_snap_distance_m": item["max_snap_distance_m"],
+                                    "review": item["review"],
+                                }
+                                for role, item in approved_terminal_anchors.items()
+                            },
+                            "constraint_scope": "origin_and_destination_only",
+                        }
                     direction = json.loads(json.dumps(route_spec["direction"]))
                     selected_by_id = {
                         item["instruction_id"]: item["selected_source_id"]
@@ -1201,7 +1273,12 @@ def create_server(
                         "route": route_spec.get("route", {}),
                         "directions": [direction],
                     }
+                    if approved_terminal_anchors:
+                        parsed_route["route"]["origin_anchor"] = approved_terminal_anchors["origin"]
+                        parsed_route["route"]["destination_anchor"] = approved_terminal_anchors["destination"]
                     result = reconstruct_gazette_route(parsed_route, network)
+                    if place_anchor_lineage:
+                        result["place_anchor_constraints"] = place_anchor_lineage
                     result["review_readiness"] = readiness
                     result["review_queue_lineage"] = {
                         "artifact_id": queue_artifact["artifact_id"],
@@ -1251,6 +1328,7 @@ def create_server(
                             "route_id": queue["route_id"],
                             "direction": queue["direction"],
                             "review_queue_artifact": result["review_queue_lineage"],
+                            **({"place_anchor_constraints": place_anchor_lineage} if place_anchor_lineage else {}),
                             "roads_artifact": result["network_source_lineage"]["roads"],
                             "restrictions_artifact": result["network_source_lineage"]["restrictions"],
                             "candidate_status": result["status"],
