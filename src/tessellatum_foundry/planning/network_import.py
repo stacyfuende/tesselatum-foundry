@@ -11,7 +11,7 @@ from collections import defaultdict
 from typing import Any
 
 from pyproj import CRS, Geod, Transformer
-from shapely.geometry import LineString, MultiPoint, Point
+from shapely.geometry import LineString, Point
 from shapely.ops import substring, transform, unary_union
 
 
