@@ -58,6 +58,12 @@ The raw response bytes are exposed for archival; callers must persist them and
 the derived output in durable storage before treating the acquisition as a
 reproducible input.
 
+## Immutable Artifact archival and evidence records
+
+Use `OpenStreetMapArtifactArchive` with Foundry's existing `FileSystemArtifactStore` to persist four immutable Artifact versions for each acquisition: the exact raw Overpass JSON response, derived road GeoJSON, separately retained restriction relations, and a machine-readable acquisition manifest. The derived artifacts link back to the raw Artifact; all carry ODbL attribution and acquisition lineage. The content-addressed store verifies checksums when bytes are read. This filesystem adapter is suitable for local development and controlled tests; production-scale source bytes still need a configured durable object-storage backend and backup/retention policy.
+
+The source-neutral `evidence-record.schema.json` and `EvidenceRecordStore` define immutable records for Source, Acquisition, Observation, Claim, Assessment and Change Event. Acquisitions reference Sources and Artifacts; observations reference both their Source and exact Acquisition; claims retain separate supporting and contradicting observation references; assessments carry rationale and review state rather than a universal numeric truth score; change events preserve before/after references and distinguish database/source changes from inferred real-world changes. The record store is a local filesystem implementation and does not yet provide distributed concurrency, multi-tenant authorization or remote replication.
+
 This is an acquisition primitive, not a complete Nairobi road-network import.
 The adapter does not tile large areas, follow replication diffs, retry or
 rotate public endpoints, or establish full relation-member coverage when
