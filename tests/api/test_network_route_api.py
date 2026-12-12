@@ -976,7 +976,7 @@ def test_spatial_execution_can_be_retrieved_after_execute_response(tmp_path):
     assert retrieved["execution_id"] == executed["execution_id"]
     assert retrieved["status"] == "succeeded"
     assert len(retrieved["runs"]) == 1
-    assert len(retrieved["validation_reports"]) == 1
+    assert len(retrieved["validation_reports"]) == 3
     assert len(retrieved["artifacts"]) == 1
     assert retrieved["result"]["features"][0]["properties"]["name"] == "Nairobi"
 
