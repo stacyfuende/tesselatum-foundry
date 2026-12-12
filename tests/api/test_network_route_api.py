@@ -245,8 +245,14 @@ def test_source_backed_route_chains_through_gazette_review_and_validation(tmp_pa
                     "version": decision["artifact"]["version"],
                 },
                 "network_artifacts": {
-                    "roads": artifacts["roads"],
-                    "restrictions": artifacts["restrictions"],
+                    "roads": {
+                        "artifact_id": artifacts["roads"]["artifact_id"],
+                        "version": artifacts["roads"]["version"],
+                    },
+                    "restrictions": {
+                        "artifact_id": artifacts["restrictions"]["artifact_id"],
+                        "version": artifacts["restrictions"]["version"],
+                    },
                 },
             },
         )
