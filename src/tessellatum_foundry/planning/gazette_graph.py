@@ -14,9 +14,6 @@ from pyproj import CRS, Transformer
 from shapely.geometry import LineString, MultiPoint, Point
 from shapely.ops import split, transform, unary_union
 
-from tessellatum_foundry.planning.gazette_route import GazetteRouteError
-
-
 class GazetteGraphError(ValueError):
     """Invalid network or unsupported gazette graph reconstruction input."""
 
@@ -300,6 +297,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
         "geometry": {"type": "LineString", "coordinates": coordinates},
         "distance_m": round(best["cost"], 2),
         "ordered_source_feature_ids": source_ids,
+        "ordered_source_edge_ids": [edge["edge_id"] for edge in path_edges],
         "selected_road_anchors": list(best["anchors"]),
         "unverified_direction_feature_ids": unknown_direction_edges,
         "gaps": [],
@@ -343,6 +341,7 @@ def reconstruct_gazette_route(
                     "direction": result.get("direction"),
                     "status": result["status"],
                     "source_feature_ids": result.get("ordered_source_feature_ids", []),
+                    "source_edge_ids": result.get("ordered_source_edge_ids", []),
                     "distance_m": result.get("distance_m"),
                 },
             })
