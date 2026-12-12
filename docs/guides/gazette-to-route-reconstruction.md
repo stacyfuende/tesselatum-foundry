@@ -74,7 +74,7 @@ The authenticated `POST /v1/network/gazette/parse` endpoint now provides the fir
 
 ## First implementation: authenticated API
 
-Send a structured transcription to `POST /v1/network/gazette/parse` with the service bearer token. A network FeatureCollection is optional; when supplied, only exact normalized matches against `name`, `name:en`, `official_name`, `alt_name`, and `ref` are considered. Ambiguous and missing matches remain explicit.
+A first transcription of Route 1 from Gazette Notice 16879 is stored at `examples/gazette/kenya-gazette-16879-route-1.json`. It preserves the outbound and return columns separately. Send that JSON payload to `POST /v1/network/gazette/parse` with the service bearer token. A network FeatureCollection is optional; when supplied, only exact normalized matches against `name`, `name:en`, `official_name`, `alt_name`, and `ref` are considered. Common abbreviations such as St./Street and Rd./Road are normalized. Ambiguous and missing matches remain explicit.
 
 ```json
 {
