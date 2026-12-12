@@ -87,3 +87,8 @@ The API verifies both Artifact checksums on read, requires the canonical Foundry
 The endpoint does not auto-approve candidate geometry. The response remains `candidate_needs_review` where a candidate can be constructed, and `geometry_is_operationally_verified` remains false. Restriction coverage is bounded by the original acquisition AOI; an empty or absent restriction set is not evidence that no restriction exists. OSM access tags are not legal authority for bus access. Gazette source transcription, route direction, geometry, junctions, access and data licensing still require human review.
 
 The inline `network` form remains supported for controlled tests and small, already-reviewed inputs. Do not treat inline JSON as equivalent to a durable, independently traceable acquisition unless its provenance is separately recorded.
+
+
+## Source-backed Gazette road-name resolution
+
+When reconstruction is submitted with immutable OSM road Artifacts, Foundry resolves Gazette road instructions against the acquired road features before candidate generation. The current resolver uses exact normalized name matches across `name`, `name:en`, `official_name`, `alt_name` and `ref`; it reports each instruction as matched, ambiguous or unresolved and returns the resolved route specification and a count summary. This is evidence-backed matching, not fuzzy proof that a road is the intended Gazette segment: matching candidates remain subject to analyst review and network/topology validation. Existing analyst-supplied `matched` or `ambiguous` decisions with valid feature references are preserved during this source-backed pass rather than silently replaced. A match does not itself authorize geometry approval, and unmatched instructions remain unresolved.
