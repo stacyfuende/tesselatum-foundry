@@ -1655,6 +1655,9 @@ def test_gazette_reconstruction_consumes_paired_immutable_osm_artifacts(tmp_path
     assert result["network_source_lineage"]["acquisition_id"] == acquisition["acquisition"]["acquisition_id"]
     assert result["network_source_lineage"]["roads"]["checksum"]
     assert result["network_source_lineage"]["restrictions"]["checksum"]
+    assert result["place_anchor_constraints"]["constraint_scope"] == "origin_and_destination_only"
+    assert result["directions"][0]["terminal_anchors"]["used"] is True
+    assert result["candidate_geometry_artifact"]["metadata"]["place_anchor_constraints"]["checksum"]
     assert result["network_source_lineage"]["licence"] == "ODbL-1.0"
     assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 0
     assert result["turn_restriction_diagnostics"]["source_relation_count"] == 1
