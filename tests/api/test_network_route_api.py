@@ -436,6 +436,11 @@ def test_gazette_reconstruct_endpoint_returns_candidate_geometry_without_provide
         ],
     }
     parsed_route = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
         "route": {"route_id": "pilot-1"},
         "directions": [{
             "direction": "outbound",
@@ -459,6 +464,8 @@ def test_gazette_reconstruct_endpoint_returns_candidate_geometry_without_provide
     assert status == 200
     assert result["status"] == "candidate_needs_review"
     assert result["candidate_geometry"]["features"][0]["geometry"]["type"] == "LineString"
+    assert result["source"]["notice_number"] == "16879"
+    assert result["candidate_geometry"]["features"][0]["properties"]["gazette_notice_number"] == "16879"
     assert result["geometry_is_operationally_verified"] is False
 
 
