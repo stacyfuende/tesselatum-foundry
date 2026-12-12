@@ -69,6 +69,8 @@ class FakeRouteWorker:
                 "provider_profile": "driving-car",
                 "foundry_run_id": request_id,
                 "provider_response_request_id": "test-provider-response",
+                "osm_way_ids": [100, 200],
+                "osm_way_id_count": 2,
             },
             duration_ms=5,
         )
@@ -160,6 +162,68 @@ def post(base_url, payload, token=TOKEN):
             return response.status, json.loads(response.read())
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read())
+
+
+def post_source_backed_route(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/network/routes/source-backed",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_source_backed_route_chains_ors_way_ids_into_immutable_osm_acquisition(tmp_path):
+    calls = []
+
+    def transport(endpoint, payload, timeout, user_agent):
+        calls.append(payload.decode("utf-8"))
+        return _osm_overpass_response()
+
+    server, thread, base_url = start_server(tmp_path, osm_transport=transport)
+    try:
+        status, result = post_source_backed_route(
+            base_url, {"stops": STOPS, "travel_profile": "car"}
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 201, result
+    assert result["status"] == "route_and_source_acquired"
+    assert result["provenance"]["osm_way_ids"] == [100, 200]
+    assert len(calls) == 1
+    assert "way(id:100,200)" in calls[0]
+    assert result["source_acquisition"]["acquisition"]["requested_osm_way_ids"] == [100, 200]
+    assert result["source_acquisition"]["acquisition"]["missing_osm_way_ids"] == [200]
+    assert set(result["source_acquisition"]["artifacts"]) == {
+        "raw", "roads", "restrictions", "manifest"
+    }
+    assert result["source_acquisition"]["status"] == "acquired_not_network_approved"
+    assert any("not a Gazette-conforming" in item for item in result["source_acquisition"]["limitations"])
+
+
+def test_source_backed_route_requires_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_source_backed_route(
+            base_url, {"stops": STOPS}, token="invalid"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
 
 
 def test_route_api_returns_run_artifacts_and_provider_provenance(tmp_path):
