@@ -29,9 +29,9 @@ The project-level workflow is:
 
 A job may instead be `blocked`, `needs_more_evidence` or `rejected`. A transition requires evidence for the preceding gate. Do not advance merely because a computation returned HTTP 200.
 
-Candidate-level review decisions are `pending`, `select`, `reject` and `needs_more_evidence`. Selection is exclusive per instruction. A selected candidate is not a validated route. The route cannot be marked approved until independent validation passes and a named human approves the deliverable.
+Candidate-level road review decisions are `pending`, `select`, `reject` and `needs_more_evidence`. Selection is exclusive per instruction. Place identity review is separate: an analyst must `select` a gazetteer candidate and then explicitly `approve_anchor` before its coordinates can constrain geometry. A selected or approved candidate is not a validated or approved route.
 
-The initial Foundry implementation at `tessellatum_foundry.planning.route_review` builds an ordered, direction-specific review queue, records attributable decisions, and exposes a readiness summary. It deliberately does not generate geometry or certify network/legal validity.
+The current Foundry implementation combines `tessellatum_foundry.planning.route_review` and `tessellatum_foundry.planning.place_review` with authenticated synchronous API workflows. Road and place decisions are stored as immutable snapshots with source lineage. Reconstruction consumes selected road features and only those place anchors recovered from a checksum-verified place-review Artifact. It supports terminal anchors and intermediate place anchors in Gazette instruction order while preserving turn-restriction-aware graph search. Anchors that cannot be snapped or reached, or that precede the first named-road stage, fail closed. Candidate geometry remains unapproved.
 
 ## Foundry job and result contract
 
