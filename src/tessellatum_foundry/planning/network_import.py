@@ -95,6 +95,8 @@ def prepare_stop_graph(
         if not isinstance(feature, dict) or feature.get("type") != "Feature":
             raise NetworkImportError(f"network.features[{index}] must be a GeoJSON Feature.")
         geometry = feature.get("geometry") or {}
+        if not isinstance(geometry, dict):
+            raise NetworkImportError(f"network.features[{index}].geometry must be an object.")
         kind = geometry.get("type")
         if kind == "LineString":
             lines = [geometry.get("coordinates")]
@@ -103,6 +105,8 @@ def prepare_stop_graph(
         else:
             raise NetworkImportError(f"network.features[{index}] must be LineString or MultiLineString.")
         properties = feature.get("properties") or {}
+        if not isinstance(properties, dict):
+            raise NetworkImportError(f"network.features[{index}].properties must be an object.")
         one_way = properties.get("one_way", False)
         if not isinstance(one_way, bool):
             raise NetworkImportError(f"network.features[{index}].properties.one_way must be boolean.")
@@ -132,7 +136,7 @@ def prepare_stop_graph(
         if not isinstance(feature, dict) or feature.get("type") != "Feature":
             raise NetworkImportError(f"stops.features[{index}] must be a GeoJSON Feature.")
         geometry = feature.get("geometry") or {}
-        if geometry.get("type") != "Point":
+        if not isinstance(geometry, dict) or geometry.get("type") != "Point":
             raise NetworkImportError(f"stops.features[{index}] must have Point geometry.")
         stop_id = _feature_id(feature, index)
         if stop_id in seen_ids:
@@ -145,9 +149,15 @@ def prepare_stop_graph(
             raise NetworkImportError(
                 f"Stop {stop_id} is {snap_distance:.1f} m from the network, beyond snap tolerance."
             )
+        properties = feature.get("properties") or {}
+        if not isinstance(properties, dict):
+            raise NetworkImportError(f"stops.features[{index}].properties must be an object.")
+        name = properties.get("name", stop_id)
+        if not isinstance(name, str) or not name.strip():
+            raise NetworkImportError(f"stops.features[{index}].properties.name must be a non-empty string.")
         parsed_stops.append({
             "stop_id": stop_id,
-            "name": (feature.get("properties") or {}).get("name", stop_id),
+            "name": name.strip(),
             "snapped_coordinate": [nearest[0], nearest[1]],
             "snap_distance_m": round(snap_distance, 3),
             "vertex": nearest,
