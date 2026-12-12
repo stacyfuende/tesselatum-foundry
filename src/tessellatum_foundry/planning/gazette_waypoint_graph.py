@@ -249,20 +249,20 @@ def reconstruct_instruction_waypoint_segments(
                     adjacency, nodes[start_key], allowed_ids, allow_unnamed_connectors=True
                 )
                 next_states = [
-                    {"edge": edge, "cost": distances[edge["start"]] + edge["length_m"],
-                     "path": paths[edge["start"]] + (edge,),
+                    {"edge": edge, "cost": distances[state_key] + edge["length_m"],
+                     "path": paths[state_key] + (edge,),
                      "anchors": ({"instruction_sequence": instruction.get("sequence"),
                                   "selected_feature_id": edge["source_feature_id"]},)}
-                    for edge in candidates if edge["start"] in distances
+                    for edge in candidates for state_key in distances if state_key[0] == edge["start"]
                 ]
             else:
                 distances, paths, anchor_paths = _multi_source_paths(
                     adjacency, states, allowed_ids, allow_unnamed_connectors=True
                 )
                 next_states = [
-                    {"edge": edge, "cost": distances[edge["start"]] + edge["length_m"],
-                     "path": paths[edge["start"]] + (edge,),
-                     "anchors": anchor_paths[edge["start"]] + ({
+                    {"edge": edge, "cost": distances[state_key] + edge["length_m"],
+                     "path": paths[state_key] + (edge,),
+                     "anchors": anchor_paths[state_key] + ({
                          "instruction_sequence": instruction.get("sequence"),
                          "selected_feature_id": edge["source_feature_id"],
                      },)}
@@ -285,7 +285,8 @@ def reconstruct_instruction_waypoint_segments(
             adjacency, states, final_ids, allow_unnamed_connectors=True
         )
         target = nodes[end_key]
-        if target not in distances:
+        target_states = [key for key in distances if key[0] == target]
+        if not target_states:
             segments.append({
                 "from_sequence": start["instruction_sequence"],
                 "to_sequence": end["instruction_sequence"],
@@ -294,7 +295,8 @@ def reconstruct_instruction_waypoint_segments(
                 "gaps": [{"road_instruction_sequence": end_seq, "to_source_id": end["source_id"]}],
             })
             continue
-        path = paths[target]
+        target_state = min(target_states, key=lambda key: distances[key])
+        path = paths[target_state]
         coordinates = []
         for edge in path:
             for coordinate in edge["coordinates"]:
@@ -315,7 +317,7 @@ def reconstruct_instruction_waypoint_segments(
             "to_road_instruction_sequence": end_seq,
             "status": "ordered_gazette_waypoint_segment_candidate_needs_review",
             "geometry": {"type": "LineString", "coordinates": coordinates},
-            "distance_m": round(distances[target], 2),
+            "distance_m": round(distances[target_state], 2),
             "ordered_source_feature_ids": source_ids,
             "connector_source_feature_ids": connectors,
             "ordered_derived_edge_ids": [edge["edge_id"] for edge in path],
