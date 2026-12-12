@@ -183,10 +183,23 @@ def record_place_candidate_decision(
         "reviewed_at": reviewed_at,
         "rationale": rationale,
     }
+    all_selected = all(item["status"] == "selected" for item in updated["entries"])
+    all_anchors_approved = all(
+        any(
+            candidate.get("source_id") == item.get("selected_source_id")
+            and candidate.get("anchor_approved") is True
+            for candidate in item.get("candidates", [])
+        )
+        for item in updated["entries"]
+    )
     updated["status"] = (
-        "place_identities_selected"
-        if all(item["status"] == "selected" for item in updated["entries"])
+        "place_anchors_approved" if all_selected and all_anchors_approved
+        else "place_identities_selected" if all_selected
         else "review_required"
+    )
+    updated["geometry_constraint_status"] = (
+        "approved" if all_selected and all_anchors_approved
+        else "requires_explicit_anchor_approval"
     )
     return updated
 
