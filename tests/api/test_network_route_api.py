@@ -1504,6 +1504,105 @@ def test_gazette_reconstruction_consumes_paired_immutable_osm_artifacts(tmp_path
     assert any("bounding box" in item.lower() for item in result["review_requirements"])
 
 
+def test_gazette_reconstruction_enforces_resolved_osm_turn_restriction_from_artifacts(tmp_path):
+    document = {
+        "version": 0.6,
+        "generator": "Overpass API",
+        "osm3s": {"timestamp_osm_base": "2026-12-12T10:00:00Z"},
+        "elements": [
+            {
+                "type": "way", "id": 100, "version": 1,
+                "timestamp": "2026-12-12T09:00:00Z",
+                "tags": {"highway": "primary", "name": "Alpha Road"},
+                "geometry": [
+                    {"lat": -1.30, "lon": 36.80},
+                    {"lat": -1.30, "lon": 36.81},
+                ],
+            },
+            {
+                "type": "way", "id": 101, "version": 1,
+                "timestamp": "2026-12-12T09:00:00Z",
+                "tags": {"highway": "primary", "name": "Beta Road"},
+                "geometry": [
+                    {"lat": -1.30, "lon": 36.81},
+                    {"lat": -1.30, "lon": 36.82},
+                ],
+            },
+            {
+                "type": "relation", "id": 200,
+                "tags": {"type": "restriction", "restriction": "no_straight_on"},
+                "members": [
+                    {"type": "way", "ref": 100, "role": "from"},
+                    {"type": "node", "ref": 300, "role": "via", "lon": 36.81, "lat": -1.30},
+                    {"type": "way", "ref": 101, "role": "to"},
+                ],
+            },
+        ],
+    }
+    server, thread, base_url = start_server(
+        tmp_path,
+        osm_transport=lambda *_: json.dumps(document).encode("utf-8"),
+    )
+    parsed_route = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {"route_id": "resolved-turn-test"},
+        "directions": [{
+            "direction": "outbound",
+            "instructions": [
+                {
+                    "sequence": 0, "instruction_type": "road",
+                    "source_text": "Alpha Road", "resolution_status": "matched",
+                    "matches": [{"feature_id": "way/100"}],
+                },
+                {
+                    "sequence": 1, "instruction_type": "road",
+                    "source_text": "Beta Road", "resolution_status": "matched",
+                    "matches": [{"feature_id": "way/101"}],
+                },
+            ],
+        }],
+    }
+    try:
+        acquisition_status, acquisition = post_osm_acquisition(base_url, {
+            "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
+        })
+        assert acquisition_status == 201, acquisition
+        status, result = post_gazette_reconstruct(base_url, {
+            "parsed_route": parsed_route,
+            "network_artifacts": {
+                "roads": {
+                    "artifact_id": acquisition["artifacts"]["roads"]["artifact_id"],
+                    "version": acquisition["artifacts"]["roads"]["version"],
+                },
+                "restrictions": {
+                    "artifact_id": acquisition["artifacts"]["restrictions"]["artifact_id"],
+                    "version": acquisition["artifacts"]["restrictions"]["version"],
+                },
+            },
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200, result
+    assert result["status"] == "no_complete_candidate"
+    assert result["directions"][0]["status"] == "blocked_by_turn_restriction"
+    assert result["directions"][0]["geometry"] is None
+    assert result["directions"][0]["turn_restriction_violations"][0]["source_id"] == "relation/200"
+    assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 1
+    assert result["turn_restriction_diagnostics"]["source_relation_count"] == 1
+    assert result["turn_restriction_diagnostics"]["unresolved_source_relation_count"] == 0
+    assert result["turn_restriction_diagnostics"]["status"] == "evaluated_supplied_records"
+    assert result["network_source_lineage"]["roads"]["checksum"]
+    assert result["network_source_lineage"]["restrictions"]["checksum"]
+    assert result["geometry_is_operationally_verified"] is False
+
+
 def test_gazette_reconstruction_rejects_mismatched_osm_artifact_acquisitions(tmp_path):
     responses = [_osm_overpass_response(), _osm_overpass_response().replace(b"Example Road", b"Other Road")]
     def transport(*_):
