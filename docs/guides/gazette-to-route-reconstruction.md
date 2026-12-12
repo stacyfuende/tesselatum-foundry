@@ -70,11 +70,35 @@ Confidence must be component-level (source transcription, place-name resolution,
 - `network.designs.preview` can assemble candidate stop sequences through supplied graph links.
 - `network.route` can request provider-derived route geometry and leg metrics for an already specified stop sequence.
 
-These components do not yet parse gazette prose, resolve named roads/places, map-match ordered text instructions, or prove legal bus access. Gazette-to-route reconstruction is therefore a proposed next capability, not a feature currently available through the API.
+The authenticated `POST /v1/network/gazette/parse` endpoint now provides the first text-to-structure and exact road-name resolution slice. It preserves the supplied source citation and exact outbound/return text, proposes ordered instruction tokens, and can resolve road-name tokens against explicit GeoJSON name attributes. It does not yet map-match road features into a continuous route geometry or prove legal bus access.
 
-## Safe first implementation
+## First implementation: authenticated API
 
-Start with a human-reviewed structured transcription for one gazetted route and its return direction. Resolve the named roads against a dated Nairobi street network, then construct candidate graph paths between consecutive road/stage instructions. Keep all unresolved or competing matches visible. Only after the analyst accepts the corridor should a provider be used, if needed, to enrich the accepted geometry or calculate leg metrics.
+Send a structured transcription to `POST /v1/network/gazette/parse` with the service bearer token. A network FeatureCollection is optional; when supplied, only exact normalized matches against `name`, `name:en`, `official_name`, `alt_name`, and `ref` are considered. Ambiguous and missing matches remain explicit.
+
+```json
+{
+  "source": {
+    "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+    "notice_number": "16879",
+    "publication_date": "2024-12-20",
+    "page": "6279"
+  },
+  "route": {
+    "route_id": "1",
+    "origin": "Kikuyu Town",
+    "destination": "Eastleigh Section 3"
+  },
+  "outbound_text": "Kikuyu Road–Waithaka, Naivasha Road – Kawangware, Ngong Road",
+  "return_text": "Race Course –St. Peters, Clavers Church, Uyoma St."
+}
+```
+
+This operation makes no routing-provider call. It returns ordered instruction records and, when a network is supplied, exact road-name candidates. The result remains `needs_review`; it does not construct geometry.
+
+## Next implementation step
+
+Map-match accepted road instructions to ordered source edges, preserve the road-name sequence, and find graph paths only between consecutive accepted anchors. Keep unresolved or competing matches visible. Only after an analyst accepts the corridor should a provider be used, if needed, to enrich accepted geometry or calculate leg metrics.
 
 ## Acceptance tests
 
