@@ -304,7 +304,8 @@ def create_server(
                         "status": (
                             "no_records_supplied"
                             if "turn_restrictions" not in network
-                            else "empty_input_requires_source_completeness_review"
+                            else ("evaluated_supplied_records" if turn_restrictions
+                                  else "empty_input_requires_source_completeness_review")
                         ),
                     }
                     self._json(200, result)
