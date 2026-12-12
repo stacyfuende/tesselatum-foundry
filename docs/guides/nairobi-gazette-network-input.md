@@ -18,10 +18,11 @@ The archive is a harmonised city extract, not an official Nairobi County road re
 ## Acquisition and storage
 
 1. Download the ZIP resource from the dataset record above and retain the original archive unchanged.
-2. Store the archive and extracted layers outside the Git repository and outside the Foundry application database. Do not commit the full GeoJSON.
-3. Extract `Streets/street_edges.geojson` and retain the archive filename, retrieval date, file size and SHA-256 checksum in the project data manifest.
-4. Keep the source metadata note and extraction log beside the local data copy. Do not replace the stated April 2025 reference period with the portal's later catalogue-update date.
-5. For a refreshed comparison, use a separately versioned current OSM extract (for example, Geofabrik's public Kenya PBF: https://download.geofabrik.de/africa/kenya/). Do not silently mix it with the TUMI snapshot.
+2. The portal's public application code shows that dataset search returns CKAN resource records and that the resource API link is built from each resource ID using `/api/action/resource_show?id=<resource-id>`. The public catalogue lists this Nairobi record with ZIP format, but the resource ID and direct archive URL have not yet been retrieved in this environment.
+3. Store the archive and extracted layers outside the Git repository and outside the Foundry application database. Do not commit the full GeoJSON.
+4. Extract `Streets/street_edges.geojson` and retain the archive filename, retrieval date, file size and SHA-256 checksum in the project data manifest.
+5. Keep the source metadata note and extraction log beside the local data copy. Do not replace the stated April 2025 reference period with the portal's later catalogue-update date.
+6. For a refreshed comparison, use a separately versioned current OSM extract (for example, Geofabrik's public Kenya PBF: https://download.geofabrik.de/africa/kenya/). Do not silently mix it with the TUMI snapshot.
 
 ## Required source audit before reconstruction
 
@@ -40,13 +41,14 @@ Missing tags mean **unknown**, not permitted. An empty turn-restriction collecti
 ## Gazette pilot workflow
 
 1. Parse each Gazette direction independently from the transcription fixture. Preserve exact source text and transcription-review status.
-2. Resolve road names against the TUMI street layer using exact normalized names and declared aliases. Keep duplicates ambiguous and absent names unresolved.
-3. Resolve termini, junctions and landmarks against a separately sourced point gazetteer. A unique place-name candidate is not an approved coordinate.
-4. Have an analyst approve each point reference and its road snap. Record source ID, source version, coordinates, reviewer and decision.
-5. Add approved `instruction_anchors` to the parsed direction. Each anchor must reference the exact road-instruction sequence it constrains.
-6. Call `POST /v1/network/gazette/waypoints/instructions/reconstruct` with that selected direction and the same road-network snapshot used for name resolution.
-7. Review ordered road-edge lineage, unnamed connectors, direction/access uncertainty, grade separation and gaps. Keep outbound and return separate.
-8. Export only after review, retaining the Gazette citation and the network archive checksum/licence with every accepted route.
+2. Resolve road names against the TUMI street layer using the conservative exact matcher in `tessellatum_foundry.planning.road_name_resolution.resolve_road_instruction_name`. It normalizes Unicode, case, punctuation and whitespace, but does not perform fuzzy, phonetic, abbreviation or spatial matching.
+3. Keep multiple matching features ambiguous and absent names unresolved. A single exact feature match is only a candidate requiring analyst approval; multiple aliases on one feature remain one candidate.
+4. Resolve termini, junctions and landmarks against a separately sourced point gazetteer. A unique place-name candidate is not an approved coordinate.
+5. Have an analyst approve each point reference and its road snap. Record source ID, source version, coordinates, reviewer and decision.
+6. Add approved `instruction_anchors` to the parsed direction. Each anchor must reference the exact road-instruction sequence it constrains.
+7. Call `POST /v1/network/gazette/waypoints/instructions/reconstruct` with that selected direction and the same road-network snapshot used for name resolution.
+8. Review ordered road-edge lineage, unnamed connectors, direction/access uncertainty, grade separation and gaps. Keep outbound and return separate.
+9. Export only after review, retaining the Gazette citation and the network archive checksum/licence with every accepted route.
 
 ## Pilot boundaries
 
