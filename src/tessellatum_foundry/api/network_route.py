@@ -49,6 +49,12 @@ from tessellatum_foundry.planning.gazette_waypoint_graph import (
     reconstruct_waypoint_segments,
     reconstruct_instruction_waypoint_segments,
 )
+from tessellatum_foundry.sources.openstreetmap import (
+    BoundingBox,
+    OpenStreetMapAcquisitionError,
+    acquire_current_roads,
+)
+from tessellatum_foundry.sources.openstreetmap_archive import OpenStreetMapArtifactArchive
 from tessellatum_foundry.planning.spatial_operations import (
     SpatialOperationPlanningError,
     plan_vector_buffer,
@@ -148,12 +154,15 @@ def create_server(
     network_route_worker: Any | None = None,
     vector_buffer_worker: Any | None = None,
     vector_reproject_worker: Any | None = None,
+    osm_transport: Any | None = None,
+    overpass_endpoint: str = "https://overpass-api.de/api/interpreter",
 ) -> ThreadingHTTPServer:
     """Create the application-facing route API with an injected provider adapter."""
     if not isinstance(api_token, str) or len(api_token) < 32:
         raise ValueError("FOUNDRY_API_TOKEN must contain at least 32 characters.")
     worker = network_route_worker or OpenRouteServiceAdapter(api_key=provider_api_key)
     foundry = LocalFoundry(Path(data_dir), worker=vector_buffer_worker, reproject_worker=vector_reproject_worker, network_route_worker=worker)
+    osm_archive = OpenStreetMapArtifactArchive(foundry.artifacts)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "FoundryRouteAPI/1.0"
@@ -516,6 +525,7 @@ def create_server(
                         "spatial_operation_execute": {"method": "POST", "path": "/v1/spatial/operations/execute", "authentication": "Bearer token required"},
                         "spatial_artifact_upload": {"method": "POST", "path": "/v1/spatial/artifacts", "authentication": "Bearer token required", "max_bytes": _MAX_ARTIFACT_UPLOAD_BYTES},
                         "spatial_artifact_inspect": {"method": "GET", "path": "/v1/spatial/artifacts/{artifact_id}/{version}/inspect", "authentication": "Bearer token required"},
+                        "osm_acquisition": {"method": "POST", "path": "/v1/sources/openstreetmap/acquisitions", "authentication": "Bearer token required", "max_bbox_area_degrees": 0.25, "max_bbox_span_degrees": 0.5},
                     },
                     "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
                 })
@@ -566,6 +576,7 @@ def create_server(
                 "/v1/spatial/operations/plan",
                 "/v1/spatial/operations/execute",
                 "/v1/spatial/artifacts",
+                "/v1/sources/openstreetmap/acquisitions",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -735,6 +746,46 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/sources/openstreetmap/acquisitions":
+                if not isinstance(request, dict) or set(request) != {"bbox"} or not isinstance(request.get("bbox"), dict) or set(request["bbox"]) != {"west", "south", "east", "north"}:
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain only bbox with west, south, east and north WGS84 coordinates."}})
+                    return
+                try:
+                    bbox = BoundingBox(**request["bbox"])
+                    extract = acquire_current_roads(
+                        bbox,
+                        endpoint=overpass_endpoint,
+                        timeout=30.0,
+                        transport=osm_transport,
+                    )
+                    archived = osm_archive.persist(extract, created_by="foundry-api-service")
+                    self._json(201, {
+                        "status": "acquired",
+                        "acquisition": extract.acquisition,
+                        "artifacts": {
+                            key: {"artifact_id": archived[key]["artifact_id"], "version": archived[key]["version"], "checksum": archived[key]["checksum"]}
+                            for key in ("raw", "roads", "restrictions", "manifest")
+                        },
+                        "evidence": {
+                            "source": {"record_id": archived["source_record"]["record_id"], "version": archived["source_record"]["version"]},
+                            "acquisition": {"record_id": archived["acquisition_record"]["record_id"], "version": archived["acquisition_record"]["version"]},
+                        },
+                        "review": {
+                            "status": "source_acquired_not_network_approved",
+                            "warnings": [
+                                "OSM tags and geometry are evidence, not proof of legal or operational access.",
+                                "Bounding-box queries may omit turn-restriction members outside the requested area.",
+                                "Review coverage, topology, positional accuracy and ODbL obligations before downstream use."
+                            ]
+                        }
+                    })
+                except ValueError as error:
+                    self._json(422, {"error": {"code": "invalid_acquisition_area", "message": str(error)}})
+                except OpenStreetMapAcquisitionError:
+                    self._json(502, {"error": {"code": "osm_provider_unavailable_or_incomplete", "message": "The configured Overpass provider did not return a complete, valid response. No acquisition was archived."}})
+                except Exception:
+                    self._json(500, {"error": {"code": "osm_archive_failed", "message": "Foundry could not persist the OSM acquisition and evidence records."}})
                 return
             if endpoint == "/v1/spatial/operations/execute":
                 if not isinstance(request, dict):
