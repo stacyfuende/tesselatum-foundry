@@ -38,6 +38,6 @@ prepared = prepare_stop_graph(
 - Link costs are WGS84 geodesic segment distances, not travel times, traffic estimates or verified road costs.
 - Direction is read only from a boolean `one_way` property and follows source coordinate order. Other provider-specific direction conventions are not inferred.
 - No access restrictions, turn restrictions, pedestrian transfer paths, service availability, demand, capacity, or licensing rights are inferred.
-- The importer does not yet emit per-edge source-feature lineage. Keep source dataset identifiers, versions, licences and extraction dates with the submitted project.
+- Each directed stop-to-stop link includes the contributing source feature IDs. Keep dataset-level source identifiers, versions, licences, extraction dates and attribution with the submitted project.
 
 For production transport-network work, prepare authoritative, access-filtered source data and review all snap and topology diagnostics before using candidate corridors for operational decisions.
