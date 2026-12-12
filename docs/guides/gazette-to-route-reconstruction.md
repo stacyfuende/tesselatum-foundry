@@ -70,7 +70,11 @@ Confidence must be component-level (source transcription, place-name resolution,
 - `network.designs.preview` can assemble candidate stop sequences through supplied graph links.
 - `network.route` can request provider-derived route geometry and leg metrics for an already specified stop sequence.
 
-The authenticated `POST /v1/network/gazette/parse` endpoint now provides the first text-to-structure and exact road-name resolution slice. It preserves the supplied source citation and exact outbound/return text, proposes ordered instruction tokens, and can resolve road-name tokens against explicit GeoJSON name attributes. It does not yet map-match road features into a continuous route geometry or prove legal bus access.
+The authenticated `POST /v1/network/gazette/parse` endpoint provides the text-to-structure and exact road-name resolution slice. It preserves the supplied source citation and exact outbound/return text, proposes ordered instruction tokens, and resolves road-name tokens against explicit GeoJSON name attributes.
+
+The authenticated `POST /v1/network/gazette/reconstruct` endpoint now adds an initial graph-constrained corridor candidate. It nodes the supplied regional linework, builds directed source-edge segments, respects explicit `oneway`/`one_way` values (including reverse `-1`), and connects matched road instructions in their gazetted order using shortest graph connectors. It returns a candidate LineString only when the matched road sequence is connected; a missing match or disconnected sequence returns an explicit unresolved state or gap and no complete geometry. Candidate output includes ordered source-feature and source-edge lineage.
+
+This is deliberately an early reconstruction stage, not a finished bus-route inference engine. It selects traversable edge anchors from each matched road feature, but does not yet geocode termini, landmarks, or junctions; it does not determine how far along each named road the service should travel. Unknown one-way metadata is treated as bidirectional for candidate generation and flagged. Geometric crossings are treated as connected, so grade separation, turn restrictions, access restrictions, legal bus access, and present-day service operation remain unverified. Every result requires analyst review.
 
 ## First implementation: authenticated API
 
@@ -96,9 +100,20 @@ A first transcription of Route 1 from Gazette Notice 16879 is stored at `example
 
 This operation makes no routing-provider call. It returns ordered instruction records and, when a network is supplied, exact road-name candidates. The result remains `needs_review`; it does not construct geometry.
 
-## Next implementation step
+## Current graph reconstruction boundary
 
-Map-match accepted road instructions to ordered source edges, preserve the road-name sequence, and find graph paths only between consecutive accepted anchors. Keep unresolved or competing matches visible. Only after an analyst accepts the corridor should a provider be used, if needed, to enrich accepted geometry or calculate leg metrics.
+The first graph-constrained reconstruction is available through `POST /v1/network/gazette/reconstruct`. Supply the complete parsed route returned by the parse endpoint (including its resolved `matches`) and the same GeoJSON network used for name resolution:
+
+```json
+{
+  "parsed_route": { "route": { "route_id": "1" }, "directions": [] },
+  "network": { "type": "FeatureCollection", "features": [] }
+}
+```
+
+Outbound and return directions are processed independently. A connected road sequence produces a candidate GeoJSON FeatureCollection; a disconnected sequence produces a gap record, never a fabricated straight connector. The candidate retains its ordered source feature and edge IDs so the analyst can inspect which network segments produced it. This operation makes no routing-provider call.
+
+The next implementation step is to geocode route termini and named landmarks/junctions, then constrain each named road segment between those anchors. That is necessary to infer where the route enters and leaves long named roads and to avoid treating a single arbitrary edge as the entire gazetted road stage. Add bridge/tunnel level separation and turn/access restrictions before treating graph connectivity as reliable for bus routes. Only after an analyst accepts the corridor should a provider be used, if needed, to enrich geometry or calculate leg metrics.
 
 ## Acceptance tests
 
