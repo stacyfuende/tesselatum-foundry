@@ -1343,7 +1343,7 @@ def _osm_overpass_response():
     }).encode()
 
 
-def test_authenticated_osm_acquisition_archives_raw_derived_and_evidence(tmp_path):
+def test_authenticated_osm_acquisition_archives_and_chains_spatial_artifact(tmp_path):
     calls = []
 
     def transport(endpoint, payload, timeout, user_agent):
@@ -1355,6 +1355,18 @@ def test_authenticated_osm_acquisition_archives_raw_derived_and_evidence(tmp_pat
         status, result = post_osm_acquisition(base_url, {
             "bbox": {"west": 36.7, "south": -1.4, "east": 36.9, "north": -1.2}
         })
+        roads_ref = result["artifacts"]["roads"]
+        execute_status, executed = post_spatial_execute(base_url, {
+            "input_artifact": {
+                "artifact_id": roads_ref["artifact_id"],
+                "version": roads_ref["version"],
+            },
+            "distance": 100,
+            "unit": "metres",
+        }) if status == 201 else (None, {})
+        inspect_status, inspected = get_spatial_artifact_inspection(
+            base_url, roads_ref["artifact_id"], roads_ref["version"]
+        ) if status == 201 else (None, {})
     finally:
         server.shutdown()
         server.server_close()
@@ -1372,6 +1384,19 @@ def test_authenticated_osm_acquisition_archives_raw_derived_and_evidence(tmp_pat
     assert "features" not in result
     assert result["acquisition"]["road_feature_count"] == 1
     assert result["acquisition"]["restriction_relation_count"] == 1
+    assert execute_status == 200, executed
+    assert executed["status"] == "succeeded"
+    assert executed["input_artifact"] == {
+        "artifact_id": roads_ref["artifact_id"], "version": roads_ref["version"]
+    }
+    assert executed["result"]["features"][0]["geometry"]["type"] in {"Polygon", "MultiPolygon"}
+    assert inspect_status == 200, inspected
+    assert inspected["vector"]["crs"] == {"authority": "EPSG", "code": 4326}
+    assert inspected["vector"]["feature_count"] == 1
+    assert inspected["vector"]["geometry_types"] == ["LineString"]
+    assert inspected["inspection"] == {
+        "content_checksum_verified": True, "artifact_modified": False
+    }
 
 
 def test_osm_acquisition_requires_authentication_and_exact_bbox_shape(tmp_path):
