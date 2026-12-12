@@ -24,12 +24,12 @@ def test_geographic_nairobi_buffer_selects_utm_and_builds_reproject_buffer_repro
     plan = plan_vector_buffer(
         _nairobi_points(), input_crs="EPSG:4326", distance=500, unit="metres"
     )
-    assert plan["measurement_crs"] == {"authority": "EPSG", "code": "32737"}
+    assert plan["measurement_crs"] == {"authority": "EPSG", "code": 32737}
     assert [step["operation"] for step in plan["execution_steps"]] == [
         "vector.reproject", "vector.buffer", "vector.reproject"
     ]
     assert plan["execution_steps"][1]["parameters"] == {"distance": 500.0, "unit": "metre"}
-    assert plan["output_crs"] == {"authority": "EPSG", "code": "4326"}
+    assert plan["output_crs"] == {"authority": "EPSG", "code": 4326}
     assert plan["execution_status"] == "planned_not_executed"
     assert plan["human_review"]["required_before_execution"] is False
 
