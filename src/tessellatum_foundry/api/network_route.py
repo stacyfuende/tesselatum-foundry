@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pyproj import CRS
+from pyproj.exceptions import CRSError
 from shapely.errors import GEOSException
 from shapely.geometry import shape
 from typing import Any
@@ -690,7 +691,7 @@ def create_server(
                             "content_checksum_recorded": bool(artifact.get("checksum")),
                         },
                     })
-                except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError, GEOSException) as error:
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError, GEOSException, CRSError) as error:
                     self._json(422, {"error": {"code": "spatial_artifact_upload_rejected", "message": str(error)}})
                 return
             if self.headers.get_content_type() != "application/json":
