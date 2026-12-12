@@ -1,4 +1,7 @@
-from tessellatum_foundry.planning.gazette_validation import validate_gazette_candidate
+from tessellatum_foundry.planning.gazette_validation import (
+    build_required_place_anchor_sequence,
+    validate_gazette_candidate,
+)
 
 
 def _roads():
@@ -152,3 +155,41 @@ def test_candidate_validation_rejects_malformed_required_place_anchor_records():
         assert "must be an object" in str(error)
     else:
         raise AssertionError("Malformed required place anchors must be rejected.")
+
+
+def test_required_place_anchor_sequence_reverses_terminals_but_not_return_instruction_order():
+    constraints = {
+        "approved_terminal_anchors": {
+            "origin": {"source_id": "origin", "coordinates": [36.8, -1.3], "max_snap_distance_m": 10},
+            "destination": {"source_id": "destination", "coordinates": [36.82, -1.3], "max_snap_distance_m": 10},
+        },
+        "approved_intermediate_anchors": [
+            {"source_id": "later", "coordinates": [36.815, -1.3], "max_snap_distance_m": 10, "sequence": 5},
+            {"source_id": "earlier", "coordinates": [36.81, -1.3], "max_snap_distance_m": 10, "sequence": 2},
+        ],
+    }
+
+    outbound = build_required_place_anchor_sequence(constraints, "outbound")
+    returning = build_required_place_anchor_sequence(constraints, "return")
+
+    assert [item["source_id"] for item in outbound] == ["origin", "earlier", "later", "destination"]
+    assert [item["source_id"] for item in returning] == ["destination", "earlier", "later", "origin"]
+
+
+def test_required_place_anchor_sequence_rejects_duplicate_instruction_sequences():
+    constraints = {
+        "approved_terminal_anchors": {
+            "origin": {"source_id": "origin"},
+            "destination": {"source_id": "destination"},
+        },
+        "approved_intermediate_anchors": [
+            {"source_id": "one", "sequence": 1},
+            {"source_id": "two", "sequence": 1},
+        ],
+    }
+    try:
+        build_required_place_anchor_sequence(constraints, "outbound")
+    except ValueError as error:
+        assert "unique integer" in str(error)
+    else:
+        raise AssertionError("Duplicate Gazette instruction anchors must be rejected.")
