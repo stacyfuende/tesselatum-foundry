@@ -1456,6 +1456,8 @@ def create_server(
                     report_document = json.loads(json.dumps(result))
                     report_document.pop("candidate_geometry", None)
                     report_document["candidate_geometry_artifact"] = candidate_reference
+                    report_document["route_id"] = queue["route_id"]
+                    report_document["direction"] = queue["direction"]
                     report_document["report_type"] = "gazette_route_reconstruction"
                     report_document["report_version"] = "1.0.0"
                     report_document["route_approval_status"] = "not_approved"
