@@ -668,3 +668,89 @@ def test_gazette_reconstruction_rejects_a_prohibited_feature_transition(tmp_path
     assert result["turn_restriction_diagnostics"]["restriction_record_count"] == 1
     assert result["turn_restriction_diagnostics"]["status"] == "evaluated_supplied_records"
     assert result["geometry_is_operationally_verified"] is False
+
+
+def post_spatial_plan(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/spatial/operations/plan",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_spatial_buffer_plan_api_returns_professional_crs_defaults(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [36.8219, -1.2921]},
+            "properties": {"name": "Nairobi"},
+        }],
+    }
+    try:
+        status, result = post_spatial_plan(base_url, {
+            "operation": "vector.buffer",
+            "features": features,
+            "input_crs": "EPSG:4326",
+            "distance": 500,
+            "unit": "metres",
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "planned"
+    assert result["plan"]["measurement_crs"] == {"authority": "EPSG", "code": 32737}
+    assert [step["operation"] for step in result["plan"]["execution_steps"]] == [
+        "vector.reproject", "vector.buffer", "vector.reproject"
+    ]
+    assert result["plan"]["execution_status"] == "planned_not_executed"
+
+
+def test_spatial_buffer_plan_api_requires_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_spatial_plan(base_url, {}, token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+
+def test_spatial_buffer_plan_api_rejects_ambiguous_multi_zone_extent(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": [[35.0, -1.0], [42.0, -1.0]]},
+            "properties": {},
+        }],
+    }
+    try:
+        status, result = post_spatial_plan(base_url, {
+            "operation": "vector.buffer",
+            "features": features,
+            "input_crs": "EPSG:4326",
+            "distance": 500,
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 422
+    assert result["error"]["code"] == "spatial_operation_not_plannable"
