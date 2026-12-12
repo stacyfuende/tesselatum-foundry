@@ -66,6 +66,8 @@ def test_reconstructs_connected_ordered_road_sequence_with_lineage():
     assert direction["selected_road_anchors"][0]["selected_feature_id"] == "road-a"
     assert direction["selected_road_anchors"][1]["selected_feature_id"] == "road-b"
     assert "connector" in direction["ordered_source_feature_ids"]
+    assert direction["connector_source_feature_ids"] == ["connector"]
+    assert direction["ordered_source_feature_ids"].index("road-a") < direction["ordered_source_feature_ids"].index("road-b")
     assert direction["ordered_derived_edge_ids"]
     assert result["candidate_geometry"]["features"][0]["properties"]["derived_edge_ids"]
     assert result["geometry_is_operationally_verified"] is False
@@ -254,3 +256,27 @@ def test_place_gazetteer_unresolved_name_is_explicit():
     assert result["route"]["place_resolution"]["origin"]["status"] == "unresolved"
     instruction = result["directions"][0]["instructions"][0]
     assert instruction["place_resolution_status"] == "unresolved"
+
+
+
+def test_unrelated_named_road_cannot_be_used_as_an_implicit_connector():
+    network = _network()
+    network["features"][1]["properties"] = {"name": "Shortcut Road"}
+    parsed = _parsed("Alpha Road, Beta Road", network)
+
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["status"] == "disconnected_road_sequence"
+    assert direction["geometry"] is None
+    assert direction["gaps"][0]["instruction_sequence"] == 1
+
+
+def test_unnamed_explicit_network_connector_is_reported_separately():
+    network = _network()
+    parsed = _parsed("Alpha Road, Beta Road", network)
+    result = reconstruct_gazette_route(parsed, network)
+    direction = result["directions"][0]
+
+    assert direction["connector_source_feature_ids"] == ["connector"]
+    assert direction["ordered_source_feature_ids"] == ["road-a", "connector", "road-b"]
