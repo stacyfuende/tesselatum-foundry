@@ -125,6 +125,8 @@ def parse_gazette_route(
 def resolve_road_names(
     parsed_route: dict[str, Any],
     network: dict[str, Any],
+    *,
+    preserve_existing: bool = False,
 ) -> dict[str, Any]:
     """Attach exact name-match candidates to road instructions.
 
@@ -175,6 +177,24 @@ def resolve_road_names(
         for instruction in direction.get("instructions", []):
             if instruction.get("instruction_type") != "road":
                 instruction["resolution_status"] = "not_a_road_reference"
+                continue
+            existing = instruction.get("matches")
+            if (
+                preserve_existing
+                and instruction.get("resolution_status") in {"matched", "ambiguous"}
+                and isinstance(existing, list)
+                and existing
+                and all(
+                    isinstance(match, dict)
+                    and isinstance(match.get("feature_id"), (str, int))
+                    and not isinstance(match.get("feature_id"), bool)
+                    for match in existing
+                )
+            ):
+                if instruction["resolution_status"] == "matched":
+                    resolved += 1
+                else:
+                    ambiguous += 1
                 continue
             candidates = index.get(instruction.get("normalized_text", ""), [])
             # Deduplicate aliases that resolve to the same feature.
