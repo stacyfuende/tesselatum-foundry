@@ -335,35 +335,33 @@ def create_server(
             elif path == "/healthz":
                 self._json(200, {"status": "ok", "service": "foundry-network-route"})
             elif path == "/v1/spatial/operations":
+                operations = []
+                for capability in foundry.capabilities.list(category="vector"):
+                    capability_id = capability["capability_id"]
+                    directly_executable = capability_id == "vector.buffer"
+                    recipe_step = capability_id == "vector.reproject"
+                    operations.append({
+                        "operation": capability_id,
+                        "version": capability["version"],
+                        "name": capability.get("name"),
+                        "description": capability.get("description"),
+                        "status": "available" if directly_executable else (
+                            "available_as_recipe_step" if recipe_step else "registered_capability_only"
+                        ),
+                        "planning": "/v1/spatial/operations/plan" if directly_executable else None,
+                        "execution": "/v1/spatial/operations/execute" if directly_executable else (
+                            "registered Recipe execution" if recipe_step else None
+                        ),
+                        "input_ports": capability.get("input_ports", []),
+                        "parameter_schema": capability.get("parameter_schema", {}),
+                        "output_ports": capability.get("output_ports", []),
+                        "preconditions": capability.get("preconditions", []),
+                        "validation_requirements": capability.get("validation_requirements", []),
+                    })
                 self._json(200, {
-                    "operations": [
-                        {
-                            "operation": "vector.buffer",
-                            "version": "1.0.0",
-                            "status": "available",
-                            "planning": "/v1/spatial/operations/plan",
-                            "execution": "/v1/spatial/operations/execute",
-                            "input": "GeoJSON FeatureCollection with declared CRS",
-                            "output": "GeoJSON FeatureCollection with preserved input CRS",
-                            "defaults": {
-                                "cap_style": "round",
-                                "join_style": "round",
-                                "quad_segs": 8,
-                                "single_sided": False,
-                            },
-                            "notes": "Automatic local UTM measurement CRS is used only when one zone safely covers the input extent.",
-                        },
-                        {
-                            "operation": "vector.reproject",
-                            "version": "1.0.0",
-                            "status": "available_as_recipe_step",
-                            "planning": None,
-                            "execution": "registered Recipe execution",
-                            "input": "Vector Artifact with declared CRS",
-                            "output": "Vector Artifact in declared target CRS",
-                        },
-                    ],
-                    "discovery_version": "1.0.0",
+                    "operations": operations,
+                    "discovery_version": "1.1.0",
+                    "catalog_source": "canonical_registered_capability_contracts",
                 })
             else:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
