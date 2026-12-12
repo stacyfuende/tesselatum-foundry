@@ -949,6 +949,75 @@ def get_spatial_execution(base_url, execution_id, token=TOKEN):
         return error.code, json.loads(error.read())
 
 
+def test_spatial_buffer_can_chain_from_an_immutable_artifact_reference(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "id": "nairobi-point",
+            "geometry": {"type": "Point", "coordinates": [320000, 9850000]},
+            "properties": {"name": "Nairobi"},
+        }],
+    }
+    try:
+        first_status, first = post_spatial_execute(base_url, {
+            "features": features, "input_crs": "EPSG:32737",
+            "distance": 500, "unit": "metres",
+        })
+        assert first_status == 200, first
+        second_status, second = post_spatial_execute(base_url, {
+            "input_artifact": {
+                "artifact_id": first["artifact"]["artifact_id"],
+                "version": first["artifact"]["version"],
+            },
+            "distance": 250,
+            "unit": "metres",
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert second_status == 200, second
+    assert second["status"] == "succeeded"
+    assert second["plan"]["input_crs"] == first["artifact"]["spatial"]["crs"]
+    assert second["result"]["features"][0]["geometry"]["type"] in {"Polygon", "MultiPolygon"}
+    assert second["artifact"]["artifact_id"] != first["artifact"]["artifact_id"]
+
+
+def test_spatial_buffer_rejects_conflicting_artifact_crs(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [320000, 9850000]},
+            "properties": {},
+        }],
+    }
+    try:
+        first_status, first = post_spatial_execute(base_url, {
+            "features": features, "input_crs": "EPSG:32737", "distance": 100,
+        })
+        assert first_status == 200, first
+        status, result = post_spatial_execute(base_url, {
+            "input_artifact": {
+                "artifact_id": first["artifact"]["artifact_id"],
+                "version": first["artifact"]["version"],
+            },
+            "input_crs": "EPSG:4326",
+            "distance": 100,
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 422
+    assert "conflicts" in result["error"]["message"]
+
+
 def test_spatial_execution_can_be_retrieved_after_execute_response(tmp_path):
     server, thread, base_url = start_server(tmp_path)
     features = {
