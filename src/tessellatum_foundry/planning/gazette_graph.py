@@ -160,6 +160,7 @@ def _multi_source_paths(adjacency, previous_states):
     """Shortest connector paths seeded by the best paths ending at prior anchors."""
     distances = {}
     paths = {}
+    anchor_paths = {}
     queue = []
     for state in previous_states:
         node = state["edge"]["end"]
@@ -167,6 +168,7 @@ def _multi_source_paths(adjacency, previous_states):
         if cost < distances.get(node, math.inf):
             distances[node] = cost
             paths[node] = state["path"]
+            anchor_paths[node] = state["anchors"]
             heapq.heappush(queue, (cost, node))
     while queue:
         cost, node = heapq.heappop(queue)
@@ -178,8 +180,9 @@ def _multi_source_paths(adjacency, previous_states):
             if candidate < distances.get(target, math.inf):
                 distances[target] = candidate
                 paths[target] = paths[node] + (edge,)
+                anchor_paths[target] = anchor_paths[node]
                 heapq.heappush(queue, (candidate, target))
-    return distances, paths
+    return distances, paths, anchor_paths
 
 
 def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> dict[str, Any]:
@@ -211,8 +214,6 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
         }
 
     states = []
-    chosen_anchor_edges = []
-    instruction_alternatives = []
     for layer_index, instruction in enumerate(road_instructions):
         feature_ids = list(dict.fromkeys(str(m["feature_id"]) for m in instruction["matches"]))
         candidates = []
@@ -235,10 +236,20 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
             }
 
         if layer_index == 0:
-            states = [{"edge": edge, "cost": edge["length_m"], "path": (edge,)}
-                      for edge in candidates]
+            states = [{
+                "edge": edge, "cost": edge["length_m"], "path": (edge,),
+                "anchors": ({
+                    "instruction_sequence": instruction.get("sequence"),
+                    "source_text": instruction.get("source_text"),
+                    "candidate_feature_ids": feature_ids,
+                    "selected_feature_id": edge["source_feature_id"],
+                    "selected_edge_id": edge["edge_id"],
+                    "candidate_feature_count": len(feature_ids),
+                    "ambiguous_match": len(feature_ids) > 1,
+                },),
+            } for edge in candidates]
         else:
-            distances, paths = _multi_source_paths(adjacency, states)
+            distances, paths, anchor_paths = _multi_source_paths(adjacency, states)
             next_states = []
             for edge in candidates:
                 if edge["start"] in distances:
@@ -246,6 +257,15 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
                         "edge": edge,
                         "cost": distances[edge["start"]] + edge["length_m"],
                         "path": paths[edge["start"]] + (edge,),
+                        "anchors": anchor_paths[edge["start"]] + ({
+                            "instruction_sequence": instruction.get("sequence"),
+                            "source_text": instruction.get("source_text"),
+                            "candidate_feature_ids": feature_ids,
+                            "selected_feature_id": edge["source_feature_id"],
+                            "selected_edge_id": edge["edge_id"],
+                            "candidate_feature_count": len(feature_ids),
+                            "ambiguous_match": len(feature_ids) > 1,
+                        },),
                     })
             if not next_states:
                 return {
@@ -261,22 +281,6 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
                     "unresolved_instructions": [],
                 }
             states = next_states
-        best = min(states, key=lambda state: state["cost"])
-        chosen_anchor_edges.append({
-            "instruction_sequence": instruction.get("sequence"),
-            "source_text": instruction.get("source_text"),
-            "candidate_feature_ids": feature_ids,
-            "selected_feature_id": best["edge"]["source_feature_id"],
-            "selected_edge_id": best["edge"]["edge_id"],
-            "candidate_feature_count": len(feature_ids),
-            "ambiguous_match": len(feature_ids) > 1,
-        })
-        instruction_alternatives.append({
-            "instruction_sequence": instruction.get("sequence"),
-            "candidate_feature_ids": feature_ids,
-            "selected_feature_id": best["edge"]["source_feature_id"],
-        })
-
     best = min(states, key=lambda state: state["cost"])
     path_edges = best["path"]
     coordinates = []
@@ -296,7 +300,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
         "geometry": {"type": "LineString", "coordinates": coordinates},
         "distance_m": round(best["cost"], 2),
         "ordered_source_feature_ids": source_ids,
-        "selected_road_anchors": chosen_anchor_edges,
+        "selected_road_anchors": list(best["anchors"]),
         "unverified_direction_feature_ids": unknown_direction_edges,
         "gaps": [],
         "unresolved_instructions": [],
@@ -352,7 +356,7 @@ def reconstruct_gazette_route(
         },
         "network_diagnostics": {
             "source_feature_count": feature_count,
-            "directed_segment_count": edge_count,
+            "source_segment_count": edge_count,
         },
         "geometry_is_operationally_verified": False,
     }
