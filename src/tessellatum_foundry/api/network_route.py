@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pyproj import CRS
+from shapely.errors import GEOSException
 from shapely.geometry import shape
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -584,6 +585,9 @@ def create_server(
                 if self.headers.get_content_type() != _ROUTE_MEDIA:
                     self._json(415, {"error": {"code": "unsupported_media_type", "message": f"Send {_ROUTE_MEDIA}."}})
                     return
+                if self.headers.get("Transfer-Encoding"):
+                    self._json(400, {"error": {"code": "unsupported_transfer_encoding", "message": "Artifact uploads require a bounded Content-Length and do not accept Transfer-Encoding."}})
+                    return
                 raw_length = self.headers.get("Content-Length")
                 try:
                     length = int(raw_length) if raw_length is not None else -1
@@ -599,6 +603,8 @@ def create_server(
                     return
                 try:
                     payload = self.rfile.read(length)
+                    if len(payload) != length:
+                        raise ValueError("Artifact upload ended before the declared Content-Length.")
                     collection = json.loads(payload.decode("utf-8"))
                     if not isinstance(collection, dict) or collection.get("type") != "FeatureCollection" or not isinstance(collection.get("features"), list) or not collection["features"]:
                         raise ValueError("Upload must be a non-empty GeoJSON FeatureCollection.")
@@ -636,6 +642,8 @@ def create_server(
                         )
                     if not geometry_types:
                         raise ValueError("FeatureCollection contains no non-null geometries.")
+                    if bounds is None:
+                        raise ValueError("FeatureCollection contains no non-empty geometries with usable bounds.")
                     rights = {}
                     source_uri = self.headers.get("X-Foundry-Source-URI", "").strip()
                     if source_uri:
@@ -679,10 +687,10 @@ def create_server(
                             "bounds": list(bounds) if bounds is not None else None,
                             "null_geometry_count": null_count,
                             "invalid_geometry_count": invalid_count,
-                            "content_checksum_verified": True,
+                            "content_checksum_recorded": bool(artifact.get("checksum")),
                         },
                     })
-                except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError) as error:
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError, GEOSException) as error:
                     self._json(422, {"error": {"code": "spatial_artifact_upload_rejected", "message": str(error)}})
                 return
             if self.headers.get_content_type() != "application/json":
