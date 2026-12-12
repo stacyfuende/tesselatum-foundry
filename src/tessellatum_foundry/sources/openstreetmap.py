@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 DEFAULT_OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter"
@@ -212,10 +212,10 @@ def acquire_current_roads(
         and isinstance(element.get("tags"), dict)
         and element["tags"].get("type") == "restriction"
     ]
-    retrieved = retrieved_at or datetime.now(timezone.utc)
+    retrieved = retrieved_at or datetime.now(UTC)
     if retrieved.tzinfo is None:
         raise ValueError("retrieved_at must be timezone-aware.")
-    retrieved_iso = retrieved.astimezone(timezone.utc).isoformat()
+    retrieved_iso = retrieved.astimezone(UTC).isoformat()
     osm3s = document.get("osm3s") if isinstance(document.get("osm3s"), dict) else {}
     timestamps = [
         element["timestamp"] for element in elements
