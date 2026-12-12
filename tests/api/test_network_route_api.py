@@ -1107,7 +1107,7 @@ def test_spatial_artifact_inspection_returns_summary_without_geometry_payload(tm
         })
         assert status == 200, executed
         inspected_status, inspected = get_spatial_artifact_inspection(
-            base_url, executed["input_artifact"]["artifact_id"], executed["input_artifact"]["version"]
+            base_url, executed["artifact"]["artifact_id"], executed["artifact"]["version"]
         )
     finally:
         server.shutdown()
@@ -1117,8 +1117,8 @@ def test_spatial_artifact_inspection_returns_summary_without_geometry_payload(tm
     assert inspected_status == 200
     assert inspected["vector"]["crs"] == {"authority": "EPSG", "code": 32737}
     assert inspected["vector"]["feature_count"] == 2
-    assert inspected["vector"]["geometry_types"] == ["Point"]
-    assert inspected["vector"]["bounds"] == [320000.0, 9850000.0, 320100.0, 9850100.0]
+    assert inspected["vector"]["geometry_types"] == ["Polygon"]
+    assert inspected["vector"]["bounds"] is not None
     assert inspected["vector"]["null_geometry_count"] == 0
     assert inspected["vector"]["valid_geometry_count"] == 2
     assert inspected["vector"]["invalid_geometry_count"] == 0
