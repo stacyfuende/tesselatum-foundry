@@ -609,6 +609,8 @@ def create_server(
                     "status": "available",
                     "health": "/healthz",
                     "endpoints": {
+                        "network_route": {"method": "POST", "path": "/v1/network/routes", "authentication": "Bearer token required"},
+                        "network_route_source_backed": {"method": "POST", "path": "/v1/network/routes/source-backed", "authentication": "Bearer token required", "description": "Calculate an ORS candidate, then selectively acquire its OSM way IDs and restriction-member evidence."},
                         "gazette_parse": {"method": "POST", "path": "/v1/network/gazette/parse", "authentication": "Bearer token required"},
                         "gazette_reconstruct": {"method": "POST", "path": "/v1/network/gazette/reconstruct", "authentication": "Bearer token required"},
                         "gazette_review_create": {
