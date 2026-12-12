@@ -206,7 +206,6 @@ def acquire_current_roads(
         if isinstance(element, dict)
         if (feature := _as_feature(element)) is not None
     ]
-    requested_ids = set(ids)
     relations = [
         element for element in elements
         if isinstance(element, dict) and element.get("type") == "relation"
@@ -349,6 +348,7 @@ def acquire_current_ways(
         if isinstance(element, dict)
         if (feature := _as_feature(element)) is not None
     ]
+    requested_ids = set(ids)
     relations = [
         element for element in elements
         if isinstance(element, dict)
