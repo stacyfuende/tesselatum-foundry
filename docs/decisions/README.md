@@ -48,6 +48,6 @@ This register records decisions that constrain Foundry's architecture. Each deci
 | [042](042-reprojection-operation-evidence.md) | Capture the actual PROJ operation selected by the worker | Accepted |
 | [043](043-reprojection-area-of-use-coverage.md) | Compare geographic input extents with operation area of use | Accepted |
 | [045](045-provider-neutral-network-routing.md) | Define provider-neutral network routing semantics and conformance boundary | Accepted |
-| [039](039-methodological-evidence.md) | Produce operation-specific methodological evidence without a generic quality score | Accepted |
+| [047](047-live-osm-and-osint-evidence-integration.md) | Integrate current OSM and source-neutral OSINT evidence | Accepted |
 
 A decision may be superseded only by a new decision record that explains the change. Do not silently edit an accepted decision to reverse its meaning.
