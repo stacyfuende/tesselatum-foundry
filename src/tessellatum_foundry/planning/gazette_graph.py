@@ -338,8 +338,9 @@ def reconstruct_gazette_route(
         not isinstance(parsed_route, dict)
         or not isinstance(parsed_route.get("directions"), list)
         or not isinstance(parsed_route.get("route"), dict)
+        or not isinstance(parsed_route.get("source", {}), dict)
     ):
-        raise GazetteGraphError("parsed_route must contain route metadata and directions.")
+        raise GazetteGraphError("parsed_route must contain source, route metadata and directions.")
     adjacency, by_feature, feature_count, edge_count = _make_graph(network)
     results = [
         _direction_candidate(direction, adjacency, by_feature)
