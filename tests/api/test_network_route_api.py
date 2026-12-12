@@ -281,7 +281,7 @@ def test_source_backed_route_chains_through_gazette_review_and_validation(tmp_pa
     assert decision_status == 201
     assert reconstruction["status"] == "candidate_needs_review"
     assert validation_status == 200, validation
-    assert validation["validation_report"]["status"] == "passed_structural_source_checks"
+    assert validation["validation"]["status"] == "passed_structural_source_checks"
     assert validation["validation_report_artifact"]["metadata"]["route_approval_status"] == "not_approved"
 
 
