@@ -2162,7 +2162,8 @@ def test_route_scoped_osm_way_acquisition_archives_only_requested_ids(tmp_path):
 
     assert status == 201, result
     assert "way(id:100,200)" in calls[0]
-    assert "rel(bw.routeways)" in decoded_query
+    assert "rel(bw.routeways)" in calls[0]
+    assert "way(r.restrictions)" in calls[0]
     assert result["acquisition"]["requested_osm_way_ids"] == [100, 200]
     assert result["acquisition"]["missing_osm_way_ids"] == [200]
     assert result["review"]["status"] == "route_scoped_source_acquired_not_network_approved"
