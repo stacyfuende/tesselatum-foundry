@@ -74,7 +74,33 @@ The authenticated `POST /v1/network/gazette/parse` endpoint provides the text-to
 
 The authenticated `POST /v1/network/gazette/reconstruct` endpoint now adds an initial graph-constrained corridor candidate. It nodes the supplied regional linework, builds directed source-edge segments, respects explicit `oneway`/`one_way` values (including reverse `-1`), and connects matched road instructions in their gazetted order using shortest graph connectors. It returns a candidate LineString only when the matched road sequence is connected; a missing match or disconnected sequence returns an explicit unresolved state or gap and no complete geometry. Candidate output includes ordered source-feature and derived-edge lineage.
 
-This is deliberately an early reconstruction stage, not a finished bus-route inference engine. It selects traversable edge anchors from each matched road feature, but does not yet geocode termini, landmarks, or junctions; it does not determine how far along each named road the service should travel. Unknown one-way metadata is treated as bidirectional for candidate generation and flagged. Geometric crossings are treated as connected, so grade separation, turn restrictions, access restrictions, legal bus access, and present-day service operation remain unverified. Every result requires analyst review.
+This is deliberately an early reconstruction stage, not a finished bus-route inference engine. The parse API can now propose terminal, landmark and junction candidates from a supplied point gazetteer, but these candidates require analyst approval before use as anchors. The graph stage still does not determine how far along each named road the service should travel. Unknown one-way metadata is treated as bidirectional for candidate generation and flagged. Geometric crossings are treated as connected, so grade separation, turn restrictions, access restrictions, legal bus access, and present-day service operation remain unverified. Every result requires analyst review.
+
+## Point gazetteer candidate resolution
+
+The authenticated `POST /v1/network/gazette/parse` endpoint accepts an optional `gazetteer` GeoJSON FeatureCollection in addition to the optional road `network`. Point features must have stable IDs, a canonical `properties.name`, and may include an `aliases` string array. Recommended provenance properties are `source`, `source_version`, `licence`, and `feature_type`.
+
+The resolver uses exact normalized canonical-name and declared-alias matches only. It returns candidate source IDs, WGS84 coordinates, canonical names, and available provenance metadata for route origin/destination labels and non-road instruction tokens (landmarks, junctions, terminals). A unique result is marked `unique_candidate_needs_review`; duplicates are `ambiguous`; absent names are `unresolved`. No fuzzy matching, external geocoding, or silent nearest-place selection occurs.
+
+**A candidate is not an approved anchor.** The response explicitly sets `anchor_approved: false`. An analyst must inspect the source record and then deliberately copy its coordinates and source ID into `route.origin_anchor` / `route.destination_anchor` before calling reconstruction. This keeps place-name matching separate from the snap-distance and graph-topology checks.
+
+Example gazetteer feature:
+
+```json
+{
+  "type": "Feature",
+  "id": "terminal-kikuyu-001",
+  "geometry": {"type": "Point", "coordinates": [36.663, -1.245]},
+  "properties": {
+    "name": "Kikuyu Town",
+    "aliases": ["Kikuyu"],
+    "source": "authoritative-terminal-register",
+    "source_version": "2026-01",
+    "licence": "CC-BY-4.0",
+    "feature_type": "terminal"
+  }
+}
+```
 
 ## Explicit terminal anchoring
 
