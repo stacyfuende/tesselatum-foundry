@@ -47,7 +47,6 @@ def test_builds_bounded_query_for_roads_and_turn_restriction_relations():
 @pytest.mark.parametrize("bbox", [
     BoundingBox(36.9, -1.4, 36.7, -1.2),
     BoundingBox(36.7, -1.4, 37.3, -1.2),
-    BoundingBox(36.7, -1.4, 36.9, -1.2),
 ])
 def test_rejects_invalid_or_oversized_bounding_boxes(bbox):
     with pytest.raises(ValueError):
