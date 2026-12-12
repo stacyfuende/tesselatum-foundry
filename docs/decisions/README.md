@@ -51,5 +51,6 @@ This register records decisions that constrain Foundry's architecture. Each deci
 | [047](047-live-osm-and-osint-evidence-integration.md) | Integrate current OSM and source-neutral OSINT evidence | Accepted |
 | [048](048-human-in-the-loop-gazette-route-reconstruction.md) | Generate Gazette route networks with analyst review | Accepted |
 | [049](049-conversational-spatial-operations.md) | Invoke spatial capabilities conversationally with professional defaults | Accepted |
+| [050](050-route-first-selective-osm-acquisition.md) | Acquire only OSM ways referenced by candidate routes, with targeted expansion | Accepted |
 
 A decision may be superseded only by a new decision record that explains the change. Do not silently edit an accepted decision to reverse its meaning.
