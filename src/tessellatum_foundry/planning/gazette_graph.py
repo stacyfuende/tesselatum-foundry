@@ -44,7 +44,7 @@ def _oneway(properties: dict[str, Any]) -> tuple[str, bool]:
     return "both", False
 
 
-def _make_graph(network: dict[str, Any]):
+def _make_graph(network: dict[str, Any], terminal_anchors=None):
     if not isinstance(network, dict) or network.get("type") != "FeatureCollection":
         raise GazetteGraphError("network must be a GeoJSON FeatureCollection.")
     features = network.get("features")
@@ -113,6 +113,37 @@ def _make_graph(network: dict[str, Any]):
         for geom in geometries if isinstance(geom, LineString)
         for x, y in geom.coords
     }
+    anchor_nodes = {}
+    anchor_diagnostics = {}
+    for anchor_id, anchor in (terminal_anchors or {}).items():
+        coordinates = anchor.get("coordinates") if isinstance(anchor, dict) else None
+        if (not isinstance(coordinates, (list, tuple)) or len(coordinates) < 2
+                or isinstance(coordinates[0], bool) or isinstance(coordinates[1], bool)
+                or not isinstance(coordinates[0], (int, float))
+                or not isinstance(coordinates[1], (int, float))):
+            raise GazetteGraphError(f"Terminal anchor {anchor_id} needs [longitude, latitude] coordinates.")
+        lon, lat = float(coordinates[0]), float(coordinates[1])
+        if not math.isfinite(lon) or not math.isfinite(lat) or not -180 <= lon <= 180 or not -90 <= lat <= 90:
+            raise GazetteGraphError(f"Terminal anchor {anchor_id} is outside WGS84.")
+        max_snap = anchor.get("max_snap_distance_m", 100.0)
+        if isinstance(max_snap, bool) or not isinstance(max_snap, (int, float)) or not 0 < max_snap <= 1000:
+            raise GazetteGraphError(f"Terminal anchor {anchor_id} max_snap_distance_m must be in (0, 1000].")
+        point = Point(*forward(lon, lat))
+        snap_distance, _, snapped = min(
+            ((line.distance(point), line, line.interpolate(line.project(point)))
+             for _, line, _, _ in projected),
+            key=lambda item: item[0],
+        )
+        anchor_diagnostics[anchor_id] = {
+            "source_id": anchor.get("source_id"),
+            "snap_distance_m": round(float(snap_distance), 2),
+            "max_snap_distance_m": float(max_snap),
+            "status": "snapped" if snap_distance <= max_snap else "outside_snap_tolerance",
+        }
+        if snap_distance <= max_snap:
+            node = (float(snapped.x), float(snapped.y))
+            anchor_nodes[anchor_id] = node
+            noded_vertices.add(node)
 
     adjacency = defaultdict(list)
     by_feature = defaultdict(list)
@@ -153,7 +184,26 @@ def _make_graph(network: dict[str, Any]):
                 edge_count += 1
                 if edge_count > 20000:
                     raise GazetteGraphError("Noded network exceeds 20000 source segments.")
-    return adjacency, by_feature, len(source_lines), edge_count
+    return adjacency, by_feature, len(source_lines), edge_count, anchor_nodes, anchor_diagnostics
+
+
+def _shortest_paths(adjacency, start_node):
+    """Return shortest directed paths from one explicit graph node."""
+    distances = {start_node: 0.0}
+    paths = {start_node: ()}
+    queue = [(0.0, start_node)]
+    while queue:
+        cost, node = heapq.heappop(queue)
+        if cost > distances.get(node, math.inf):
+            continue
+        for edge in adjacency.get(node, ()):
+            candidate = cost + edge["length_m"]
+            target = edge["end"]
+            if candidate < distances.get(target, math.inf):
+                distances[target] = candidate
+                paths[target] = paths[node] + (edge,)
+                heapq.heappush(queue, (candidate, target))
+    return distances, paths
 
 
 def _multi_source_paths(adjacency, previous_states):
@@ -185,7 +235,7 @@ def _multi_source_paths(adjacency, previous_states):
     return distances, paths, anchor_paths
 
 
-def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> dict[str, Any]:
+def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, terminal_nodes=None, terminal_diagnostics=None) -> dict[str, Any]:
     if not isinstance(direction, dict):
         raise GazetteGraphError("Each parsed direction must be an object.")
     instructions = direction.get("instructions")
@@ -246,18 +296,49 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
             }
 
         if layer_index == 0:
-            states = [{
-                "edge": edge, "cost": edge["length_m"], "path": (edge,),
-                "anchors": ({
-                    "instruction_sequence": instruction.get("sequence"),
-                    "source_text": instruction.get("source_text"),
-                    "candidate_feature_ids": feature_ids,
-                    "selected_feature_id": edge["source_feature_id"],
-                    "selected_edge_id": edge["edge_id"],
-                    "candidate_feature_count": len(feature_ids),
-                    "ambiguous_match": len(feature_ids) > 1,
-                },),
-            } for edge in candidates]
+            origin_node = (terminal_nodes or {}).get("origin")
+            if origin_node is not None:
+                origin_distances, origin_paths = _shortest_paths(adjacency, origin_node)
+                states = [{
+                    "edge": edge,
+                    "cost": origin_distances[edge["start"]] + edge["length_m"],
+                    "path": origin_paths[edge["start"]] + (edge,),
+                    "anchors": ({
+                        "instruction_sequence": instruction.get("sequence"),
+                        "source_text": instruction.get("source_text"),
+                        "candidate_feature_ids": feature_ids,
+                        "selected_feature_id": edge["source_feature_id"],
+                        "selected_edge_id": edge["edge_id"],
+                        "candidate_feature_count": len(feature_ids),
+                        "ambiguous_match": len(feature_ids) > 1,
+                    },),
+                } for edge in candidates if edge["start"] in origin_distances]
+                if not states:
+                    return {
+                        "direction": direction.get("direction"),
+                        "status": "terminal_to_first_road_disconnected",
+                        "geometry": None,
+                        "gaps": [{
+                            "terminal": "origin",
+                            "terminal_anchor": (terminal_diagnostics or {}).get("origin"),
+                            "instruction_sequence": instruction.get("sequence"),
+                            "source_text": instruction.get("source_text"),
+                        }],
+                        "unresolved_instructions": [],
+                    }
+            else:
+                states = [{
+                    "edge": edge, "cost": edge["length_m"], "path": (edge,),
+                    "anchors": ({
+                        "instruction_sequence": instruction.get("sequence"),
+                        "source_text": instruction.get("source_text"),
+                        "candidate_feature_ids": feature_ids,
+                        "selected_feature_id": edge["source_feature_id"],
+                        "selected_edge_id": edge["edge_id"],
+                        "candidate_feature_count": len(feature_ids),
+                        "ambiguous_match": len(feature_ids) > 1,
+                    },),
+                } for edge in candidates]
         else:
             distances, paths, anchor_paths = _multi_source_paths(adjacency, states)
             next_states = []
@@ -293,6 +374,23 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
             states = next_states
     best = min(states, key=lambda state: state["cost"])
     path_edges = best["path"]
+    destination_node = (terminal_nodes or {}).get("destination")
+    if destination_node is not None:
+        terminal_distances, terminal_paths, _ = _multi_source_paths(adjacency, states)
+        if destination_node not in terminal_distances:
+            return {
+                "direction": direction.get("direction"),
+                "status": "last_road_to_terminal_disconnected",
+                "geometry": None,
+                "gaps": [{
+                    "terminal": "destination",
+                    "terminal_anchor": (terminal_diagnostics or {}).get("destination"),
+                    "after_instruction_sequence": road_instructions[-1].get("sequence"),
+                }],
+                "unresolved_instructions": [],
+            }
+        path_edges = terminal_paths[destination_node]
+        best = {**best, "path": path_edges, "cost": terminal_distances[destination_node]}
     coordinates = []
     for edge in path_edges:
         for coordinate in edge["coordinates"]:
@@ -313,11 +411,16 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature) -> di
         "ordered_source_feature_ids": source_ids,
         "ordered_derived_edge_ids": [edge["edge_id"] for edge in path_edges],
         "selected_road_anchors": list(best["anchors"]),
+        "terminal_anchors": {
+            "used": bool(terminal_nodes),
+            "origin": (terminal_diagnostics or {}).get("origin"),
+            "destination": (terminal_diagnostics or {}).get("destination"),
+        },
         "unverified_direction_feature_ids": unknown_direction_edges,
         "gaps": [],
         "unresolved_instructions": [],
         "limitations": [
-            "The first and last road-edge positions are not tied to geocoded route terminals.",
+            "Terminal coordinates are used only when explicitly supplied as route.origin_anchor and route.destination_anchor; otherwise the candidate starts and ends at selected road-edge anchors.",
             "Landmark and junction instructions are retained in the parsed record but are not geocoded or used as anchors.",
             "A geometric crossing is treated as connected; bridge, tunnel, level, turn, and access restrictions are not evaluated.",
             "Unknown one-way metadata is treated as bidirectional for candidate generation and is flagged as unverified.",
@@ -345,11 +448,44 @@ def reconstruct_gazette_route(
         or not isinstance(parsed_route.get("source", {}), dict)
     ):
         raise GazetteGraphError("parsed_route must contain source, route metadata and directions.")
-    adjacency, by_feature, feature_count, edge_count = _make_graph(network)
-    results = [
-        _direction_candidate(direction, adjacency, by_feature)
-        for direction in parsed_route["directions"]
-    ]
+    route_metadata = parsed_route["route"]
+    origin_anchor = route_metadata.get("origin_anchor")
+    destination_anchor = route_metadata.get("destination_anchor")
+    supplied_anchors = {"origin": origin_anchor, "destination": destination_anchor}
+    if any(value is not None for value in supplied_anchors.values()) and not all(
+        isinstance(value, dict) for value in supplied_anchors.values()
+    ):
+        raise GazetteGraphError("Supply both route.origin_anchor and route.destination_anchor, or neither.")
+    anchor_input = supplied_anchors if all(isinstance(value, dict) for value in supplied_anchors.values()) else {}
+    adjacency, by_feature, feature_count, edge_count, anchor_nodes, anchor_diagnostics = _make_graph(
+        network, anchor_input
+    )
+    results = []
+    for direction in parsed_route["directions"]:
+        direction_nodes = {}
+        direction_diagnostics = {}
+        if anchor_input:
+            if any(anchor_diagnostics[key]["status"] != "snapped" for key in ("origin", "destination")):
+                results.append({
+                    "direction": direction.get("direction"),
+                    "status": "terminal_anchor_outside_snap_tolerance",
+                    "geometry": None,
+                    "gaps": [{"terminal": key, **anchor_diagnostics[key]}
+                             for key in ("origin", "destination")
+                             if anchor_diagnostics[key]["status"] != "snapped"],
+                    "unresolved_instructions": [],
+                })
+                continue
+            reverse = direction.get("direction") == "return"
+            first, last = ("destination", "origin") if reverse else ("origin", "destination")
+            direction_nodes = {"origin": anchor_nodes[first], "destination": anchor_nodes[last]}
+            direction_diagnostics = {
+                "origin": anchor_diagnostics[first],
+                "destination": anchor_diagnostics[last],
+            }
+        results.append(_direction_candidate(
+            direction, adjacency, by_feature, direction_nodes, direction_diagnostics
+        ))
     features = []
     for result in results:
         if result.get("geometry"):
