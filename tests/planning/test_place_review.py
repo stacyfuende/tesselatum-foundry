@@ -195,7 +195,7 @@ def test_place_anchor_requires_a_separate_explicit_approval():
     assert rejected["entries"][0]["candidates"][0]["anchor_approved"] is False
 
 
-def test_intermediate_place_anchor_is_not_reported_as_geometry_ready():
+def test_intermediate_place_anchor_is_recorded_as_an_ordered_geometry_constraint():
     queue = build_place_review_queue(
         _parsed(), GAZETTEER, gazetteer_artifact=ARTIFACT
     )
@@ -211,5 +211,6 @@ def test_intermediate_place_anchor_is_not_reported_as_geometry_ready():
     )
     readiness = place_review_readiness(approved)
     assert readiness["ready_for_geometry_constraints"] is False
-    assert readiness["unsupported_intermediate_anchor_entry_ids"] == ["outbound-0001"]
-    assert readiness["geometry_constraint_status"] == "unsupported_intermediate_anchors"
+    assert readiness["approved_intermediate_anchor_entry_ids"] == ["outbound-0001"]
+    assert readiness["unsupported_intermediate_anchor_entry_ids"] == []
+    assert readiness["geometry_constraint_status"] == "requires_explicit_anchor_approval"
