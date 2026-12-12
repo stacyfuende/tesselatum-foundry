@@ -269,3 +269,146 @@ def acquire_current_roads(
         restriction_relations=relations,
         raw_response=raw,
     )
+
+
+def build_overpass_way_ids_query(osm_way_ids: list[int]) -> str:
+    """Build a targeted query for exact OSM ways and restrictions referencing them."""
+    ids = _validate_osm_way_ids(osm_way_ids)
+    joined = ",".join(str(value) for value in ids)
+    return (
+        "[out:json][timeout:45];\\n"
+        f"way(id:{joined})->.routeways;\\n"
+        ".routeways out meta geom;\\n"
+        "rel(bw.routeways)->.restrictions;\\n"
+        ".restrictions out meta geom;"
+    )
+
+
+def _validate_osm_way_ids(osm_way_ids: list[int]) -> list[int]:
+    if not isinstance(osm_way_ids, list) or not 1 <= len(osm_way_ids) <= 500:
+        raise ValueError("osm_way_ids must contain between 1 and 500 OSM way IDs.")
+    values: list[int] = []
+    for value in osm_way_ids:
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError("Every OSM way ID must be a positive integer.")
+        if value not in values:
+            values.append(value)
+    if len(values) > 500:
+        raise ValueError("At most 500 unique OSM way IDs may be acquired at once.")
+    return values
+
+
+def acquire_current_ways(
+    osm_way_ids: list[int],
+    *,
+    endpoint: str = DEFAULT_OVERPASS_ENDPOINT,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    user_agent: str = DEFAULT_USER_AGENT,
+    retrieved_at: datetime | None = None,
+    transport: Transport | None = None,
+) -> OSMExtract:
+    """Acquire only specified OSM ways plus restriction relations referencing them.
+
+    This is the preferred route-scoped acquisition path when a routing provider
+    returns OSM way IDs. It does not request a city-wide or corridor-wide extract.
+    """
+    ids = _validate_osm_way_ids(osm_way_ids)
+    if not endpoint.startswith("https://"):
+        raise ValueError("Overpass endpoint must use HTTPS.")
+    if not user_agent.strip() or "TessellatumFoundry" not in user_agent:
+        raise ValueError("A descriptive TessellatumFoundry User-Agent is required.")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+        raise ValueError("timeout must be a positive number.")
+
+    query = build_overpass_way_ids_query(ids)
+    payload = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    requester = transport or _http_transport
+    try:
+        raw = requester(endpoint, payload, float(timeout), user_agent)
+    except Exception as error:
+        raise OpenStreetMapAcquisitionError("Overpass acquisition request failed.") from error
+    if not isinstance(raw, bytes):
+        raise OpenStreetMapAcquisitionError("Overpass transport must return raw response bytes.")
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise OpenStreetMapAcquisitionError("Overpass response exceeds the configured size limit.")
+    try:
+        document = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise OpenStreetMapAcquisitionError("Overpass returned invalid JSON.") from error
+    if not isinstance(document, dict) or not isinstance(document.get("elements"), list):
+        raise OpenStreetMapAcquisitionError("Overpass response has no elements array.")
+    if document.get("remark"):
+        raise OpenStreetMapAcquisitionError("Overpass reported an incomplete or failed query.")
+
+    elements = document["elements"]
+    features = [
+        feature for element in elements
+        if isinstance(element, dict)
+        if (feature := _as_feature(element)) is not None
+    ]
+    relations = [
+        element for element in elements
+        if isinstance(element, dict)
+        and element.get("type") == "relation"
+        and isinstance(element.get("tags"), dict)
+        and element["tags"].get("type") == "restriction"
+    ]
+    acquired_ids = {
+        feature["properties"]["osm_id"] for feature in features
+    }
+    retrieved = retrieved_at or datetime.now(UTC)
+    if retrieved.tzinfo is None:
+        raise ValueError("retrieved_at must be timezone-aware.")
+    retrieved_iso = retrieved.astimezone(UTC).isoformat()
+    osm3s = document.get("osm3s") if isinstance(document.get("osm3s"), dict) else {}
+    raw_hash = hashlib.sha256(raw).hexdigest()
+    query_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()
+    missing_ids = [value for value in ids if value not in acquired_ids]
+    acquisition = {
+        "acquisition_id": f"osm-overpass-ways-{retrieved.strftime('%Y%m%dT%H%M%SZ')}-{raw_hash[:12]}",
+        "source": "OpenStreetMap",
+        "provider": "Overpass API",
+        "endpoint": endpoint,
+        "retrieved_at": retrieved_iso,
+        "source_timestamp": osm3s.get("timestamp_osm_base"),
+        "query": query,
+        "query_sha256": query_hash,
+        "area_of_interest_wgs84": None,
+        "requested_osm_way_ids": ids,
+        "acquired_osm_way_ids": sorted(acquired_ids),
+        "missing_osm_way_ids": missing_ids,
+        "raw_response_sha256": raw_hash,
+        "raw_response_bytes": len(raw),
+        "element_count": len(elements),
+        "road_feature_count": len(features),
+        "restriction_relation_count": len(relations),
+        "licence": "Open Database License (ODbL) 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "attribution_url": "https://www.openstreetmap.org/copyright",
+        "collector": "Tessellatum Foundry route-scoped Overpass way-ID adapter",
+        "coverage_notes": [
+            "Only explicitly requested OSM way IDs and restriction relations referencing those ways were queried.",
+            "Restriction relations may reference additional ways not included in the requested route-way set.",
+            "Missing requested way IDs are reported and are not silently substituted.",
+            "A missing restriction relation is not proof that no restriction exists; OSM relation completeness is not guaranteed.",
+            "OSM describes the database at acquisition time, not verified real-world or legal bus access.",
+        ],
+    }
+    feature_collection = {
+        "type": "FeatureCollection",
+        "name": "osm_route_scoped_roads",
+        "features": features,
+        "source": {
+            "acquisition_id": acquisition["acquisition_id"],
+            "source": "OpenStreetMap",
+            "retrieved_at": retrieved_iso,
+            "source_timestamp": acquisition["source_timestamp"],
+            "coordinate_reference_system": "EPSG:4326",
+        },
+    }
+    return OSMExtract(
+        acquisition=acquisition,
+        feature_collection=feature_collection,
+        restriction_relations=relations,
+        raw_response=raw,
+    )
