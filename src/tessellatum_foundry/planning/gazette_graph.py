@@ -828,12 +828,20 @@ def reconstruct_gazette_route(
         raise GazetteGraphError("Supply both route.origin_anchor and route.destination_anchor, or neither.")
     anchor_input = supplied_anchors if all(isinstance(value, dict) for value in supplied_anchors.values()) else {}
     for direction in parsed_route["directions"]:
+        if not isinstance(direction, dict):
+            raise GazetteGraphError("Each parsed direction must be an object.")
+        direction_label = direction.get("direction")
+        if not isinstance(direction_label, str) or not direction_label.strip():
+            raise GazetteGraphError("Each parsed direction needs a non-empty direction label.")
+        direction_anchors = direction.get("instruction_anchors", [])
+        if not isinstance(direction_anchors, list):
+            raise GazetteGraphError("direction.instruction_anchors must be a list.")
         seen_instruction_anchor_sequences = set()
         direction_instructions = {
             item.get("sequence"): item for item in direction.get("instructions", [])
             if isinstance(item, dict)
         }
-        for anchor in direction.get("instruction_anchors", []):
+        for anchor in direction_anchors:
             if not isinstance(anchor, dict) or isinstance(anchor.get("sequence"), bool) or not isinstance(anchor.get("sequence"), int):
                 raise GazetteGraphError("Each approved instruction anchor needs an integer sequence.")
             sequence = anchor["sequence"]
