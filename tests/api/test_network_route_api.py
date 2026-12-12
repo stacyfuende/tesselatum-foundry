@@ -6,7 +6,8 @@ import urllib.error
 import urllib.request
 
 from tessellatum_foundry.api.network_route import create_server
-from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult
+from tessellatum_foundry.execution.protocol import NetworkRouteWorkerResult, WorkerResult
+from tessellatum_foundry.capabilities.vector_buffer import buffer_feature_collection
 
 TOKEN = "test-service-token-that-is-at-least-32-chars"
 STOPS = {
@@ -71,6 +72,35 @@ class FakeRouteWorker:
         )
 
 
+
+
+class FakeBufferWorker:
+    capability_id = "vector.buffer"
+    capability_version = "1.0.0"
+    implementation_id = "vector-buffer-shapely"
+    implementation_version = "1.0.0"
+    worker_id = "test-buffer-worker"
+    worker_type = "local_docker"
+
+    def image_digest(self):
+        return "sha256:" + "a" * 64
+
+    def execute(self, *, input_bytes, capability_version, input_crs, measurement_crs, parameters, runtime_image_digest=None):
+        output = buffer_feature_collection(
+            json.loads(input_bytes),
+            input_crs=input_crs,
+            measurement_crs=measurement_crs,
+            **parameters,
+        )
+        authority, code = output.crs.to_authority()
+        return WorkerResult(
+            feature_collection=output.feature_collection,
+            crs={"authority": authority, "code": int(code) if code.isdigit() else code},
+            duration_ms=1,
+            runtime_image_digest=runtime_image_digest or self.image_digest(),
+        )
+
+
 def start_server(tmp_path):
     server = create_server(
         data_dir=tmp_path / "data",
@@ -79,6 +109,7 @@ def start_server(tmp_path):
         host="127.0.0.1",
         port=0,
         network_route_worker=FakeRouteWorker(),
+        vector_buffer_worker=FakeBufferWorker(),
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -754,3 +785,67 @@ def test_spatial_buffer_plan_api_rejects_ambiguous_multi_zone_extent(tmp_path):
         thread.join(timeout=2)
     assert status == 422
     assert result["error"]["code"] == "spatial_operation_not_plannable"
+
+
+def post_spatial_execute(base_url, payload, token=TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/spatial/operations/execute",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_spatial_buffer_execute_runs_registered_recipe_and_returns_artifact(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    features = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "id": "nairobi-point",
+            "geometry": {"type": "Point", "coordinates": [320000, 9850000]},
+            "properties": {"name": "Nairobi"},
+        }],
+    }
+    try:
+        status, result = post_spatial_execute(base_url, {
+            "features": features,
+            "input_crs": "EPSG:32737",
+            "distance": 500,
+            "unit": "metres",
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert result["status"] == "succeeded"
+    assert result["plan"]["measurement_crs"] == {"authority": "EPSG", "code": 32737}
+    assert result["result"]["type"] == "FeatureCollection"
+    assert result["result"]["features"][0]["geometry"]["type"] in {"Polygon", "MultiPolygon"}
+    assert result["result"]["features"][0]["properties"]["name"] == "Nairobi"
+    assert result["artifact"]["spatial"]["crs"] == {"authority": "EPSG", "code": 32737}
+    assert len(result["runs"]) == 1
+    assert next(iter(result["runs"].values()))["status"] == "succeeded"
+    assert next(iter(result["validation_reports"].values()))["overall_status"] == "passed"
+
+
+def test_spatial_buffer_execute_requires_authentication(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, result = post_spatial_execute(base_url, {}, token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
