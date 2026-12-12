@@ -1066,11 +1066,13 @@ def create_server(
                     )
                     source_restriction_count = (
                         network.get("metadata", {}).get("source_restriction_relation_count")
-                        if isinstance(network.get("metadata"), dict) else None
+                        if artifact_lineage is not None and isinstance(network.get("metadata"), dict)
+                        else None
                     )
                     unresolved_restriction_count = (
                         network.get("metadata", {}).get("unresolved_turn_restriction_count", 0)
-                        if isinstance(network.get("metadata"), dict) else 0
+                        if artifact_lineage is not None and isinstance(network.get("metadata"), dict)
+                        else 0
                     )
                     result["turn_restriction_diagnostics"] = {
                         "restriction_records_supplied": "turn_restrictions" in network,
