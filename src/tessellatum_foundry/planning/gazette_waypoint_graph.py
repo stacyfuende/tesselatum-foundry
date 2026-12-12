@@ -249,11 +249,11 @@ def reconstruct_instruction_waypoint_segments(
                     adjacency, nodes[start_key], allowed_ids, allow_unnamed_connectors=True
                 )
                 next_states = [
-                    {"edge": edge, "cost": distances[state_key] + edge["length_m"],
-                     "path": paths[state_key] + (edge,),
+                    {"edge": edge, "cost": distances[edge["start"]] + edge["length_m"],
+                     "path": paths[edge["start"]] + (edge,),
                      "anchors": ({"instruction_sequence": instruction.get("sequence"),
                                   "selected_feature_id": edge["source_feature_id"]},)}
-                    for edge in candidates for state_key in distances if state_key[0] == edge["start"]
+                    for edge in candidates if edge["start"] in distances
                 ]
             else:
                 distances, paths, anchor_paths = _multi_source_paths(
