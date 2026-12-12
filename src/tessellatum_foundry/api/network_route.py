@@ -278,6 +278,45 @@ def create_server(
 
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
+            execution_prefix = "/v1/spatial/operations/executions/"
+            if path.startswith(execution_prefix):
+                supplied = self.headers.get("Authorization", "")
+                if not hmac.compare_digest(supplied, f"Bearer {api_token}"):
+                    self._json(401, {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}})
+                    return
+                execution_id = path[len(execution_prefix):]
+                if not execution_id.startswith("recipe-execution:") or len(execution_id) > 128 or "/" in execution_id:
+                    self._json(400, {"error": {"code": "invalid_execution_id", "message": "Supply an exact Recipe execution ID returned by the execute endpoint."}})
+                    return
+                try:
+                    runs = foundry.list_recipe_runs(execution_id)
+                    if not runs:
+                        self._json(404, {"error": {"code": "execution_not_found", "message": "No persisted Runs were found for this execution ID."}})
+                        return
+                    reports = {}
+                    outputs = {}
+                    result = None
+                    for run in runs:
+                        for report_id in run.get("validation_report_ids", []):
+                            reports[report_id] = foundry.get_validation_report(report_id)
+                        for output in run.get("outputs", []):
+                            artifact_ref = output["artifact"]
+                            artifact = foundry.get_artifact(artifact_ref["artifact_id"], artifact_ref["version"])
+                            outputs[f"{run['run_id']}:{output['output_port']}"] = artifact
+                            if run is runs[-1] and artifact.get("media_type") == _ROUTE_MEDIA:
+                                result = json.loads(foundry.read_artifact(artifact).decode("utf-8"))
+                    self._json(200, {
+                        "execution_id": execution_id,
+                        "status": "failed" if any(run["status"] != "succeeded" for run in runs) else "succeeded",
+                        "recipe": runs[0].get("recipe"),
+                        "runs": runs,
+                        "validation_reports": reports,
+                        "artifacts": outputs,
+                        "result": result,
+                    })
+                except (FileNotFoundError, KeyError, ValueError) as error:
+                    self._json(500, {"error": {"code": "execution_record_unavailable", "message": str(error)}})
+                return
             if path == "/":
                 self._json(200, {
                     "service": "tessellatum-foundry-gazette-reconstruction",
