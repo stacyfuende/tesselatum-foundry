@@ -11,8 +11,8 @@ from collections import defaultdict
 from typing import Any
 
 from pyproj import CRS, Geod, Transformer
-from shapely.geometry import LineString, MultiPoint, Point
-from shapely.ops import split, transform, unary_union
+from shapely.geometry import LineString, Point
+from shapely.ops import substring, transform, unary_union
 
 _GEOD = Geod(ellps="WGS84")
 
@@ -153,11 +153,20 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
     by_feature = defaultdict(list)
     edge_count = 0
     for feature_id, line, direction, direction_known in projected:
-        points = [Point(x, y) for x, y in noded_vertices if line.distance(Point(x, y)) <= 0.01]
-        if points:
-            pieces = list(split(line, MultiPoint(points)).geoms)
-        else:
-            pieces = [line]
+        cut_measures = [0.0, float(line.length)]
+        for x, y in noded_vertices:
+            point = Point(x, y)
+            if line.distance(point) <= 0.01:
+                cut_measures.append(float(line.project(point)))
+        ordered_measures = []
+        for measure in sorted(cut_measures):
+            if not ordered_measures or measure - ordered_measures[-1] > 1e-6:
+                ordered_measures.append(measure)
+        pieces = [
+            substring(line, start, end)
+            for start, end in zip(ordered_measures, ordered_measures[1:])
+            if end - start > 1e-6
+        ]
         for piece_index, piece in enumerate(pieces):
             if not isinstance(piece, LineString) or piece.length <= 0:
                 continue
