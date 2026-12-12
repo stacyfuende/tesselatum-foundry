@@ -470,6 +470,47 @@ def create_server(
 
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
+            report_prefix = "/v1/network/gazette/reports/"
+            if path.startswith(report_prefix):
+                supplied = self.headers.get("Authorization", "")
+                if not hmac.compare_digest(supplied, f"Bearer {api_token}"):
+                    self._json(401, {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}})
+                    return
+                parts = path[len(report_prefix):].split("/")
+                if len(parts) != 2 or not all(parts) or any(part in {".", ".."} for part in parts):
+                    self._json(400, {"error": {"code": "invalid_report_reference", "message": "Use an exact report Artifact ID and version."}})
+                    return
+                artifact_id, version = (unquote(part) for part in parts)
+                if (
+                    len(artifact_id) > 255 or len(version) > 128
+                    or any(ch in artifact_id + version for ch in "/\\\\")
+                    or not all(all(ch.isalnum() or ch in "._:-+" for ch in part) for part in (artifact_id, version))
+                ):
+                    self._json(400, {"error": {"code": "invalid_report_reference", "message": "Report Artifact ID or version contains unsupported characters."}})
+                    return
+                try:
+                    artifact = foundry.get_artifact(artifact_id, version)
+                    if artifact.get("media_type") != "application/json" or artifact.get("metadata", {}).get("artifact_role") != "gazette_route_reconstruction_report":
+                        self._json(404, {"error": {"code": "reconstruction_report_not_found", "message": "The requested Artifact is not a Gazette reconstruction report."}})
+                        return
+                    report = json.loads(foundry.read_artifact(artifact).decode("utf-8"))
+                    self._json(200, {
+                        "artifact": {
+                            "artifact_id": artifact["artifact_id"],
+                            "version": artifact["version"],
+                            "checksum": artifact["checksum"]["value"],
+                            "created_at": artifact["created_at"],
+                        },
+                        "report": report,
+                        "route_approval_status": "not_approved",
+                    })
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "reconstruction_report_not_found", "message": "The requested report Artifact version does not exist."}})
+                except ArtifactIntegrityError:
+                    self._json(422, {"error": {"code": "report_integrity_check_failed", "message": "Stored report bytes failed integrity verification; retrieval was stopped."}})
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError):
+                    self._json(422, {"error": {"code": "report_retrieval_failed", "message": "The stored report could not be decoded as valid JSON."}})
+                return
             artifact_prefix = "/v1/spatial/artifacts/"
             if path.startswith(artifact_prefix) and path.endswith("/inspect"):
                 supplied = self.headers.get("Authorization", "")
@@ -635,6 +676,7 @@ def create_server(
                             "authentication": "Bearer token required",
                         },
                         "gazette_review_validate": {"method": "POST", "path": "/v1/network/gazette/reviews/validate", "authentication": "Bearer token required"},
+                        "gazette_reconstruction_report": {"method": "GET", "path": "/v1/network/gazette/reports/{artifact_id}/{version}", "authentication": "Bearer token required"},
                         "gazette_place_review_create": {"method": "POST", "path": "/v1/network/gazette/places/reviews/create", "authentication": "Bearer token required"},
                         "gazette_place_review_decision": {"method": "POST", "path": "/v1/network/gazette/places/reviews/decisions", "authentication": "Bearer token required"},
                         "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
@@ -1406,6 +1448,45 @@ def create_server(
                         },
                     )
                     result["candidate_geometry_artifact"] = candidate_artifact
+                    candidate_reference = {
+                        "artifact_id": candidate_artifact["artifact_id"],
+                        "version": candidate_artifact["version"],
+                        "checksum": candidate_artifact["checksum"]["value"],
+                    }
+                    report_document = json.loads(json.dumps(result))
+                    report_document.pop("candidate_geometry", None)
+                    report_document["candidate_geometry_artifact"] = candidate_reference
+                    report_document["report_type"] = "gazette_route_reconstruction"
+                    report_document["report_version"] = "1.0.0"
+                    report_document["route_approval_status"] = "not_approved"
+                    for direction_result in report_document.get("directions", []):
+                        direction_result.pop("geometry", None)
+                    report_payload = json.dumps(
+                        report_document, ensure_ascii=False, allow_nan=False,
+                        sort_keys=True, separators=(",", ":"),
+                    ).encode("utf-8")
+                    report_artifact = foundry.store_artifact(
+                        artifact_id=f"gazette.reconstruction.report.{uuid.uuid4().hex}",
+                        version="1.0.0",
+                        content=report_payload,
+                        created_by="foundry-api-service",
+                        media_type="application/json",
+                        format_name="Foundry Gazette Route Reconstruction Report JSON",
+                        rights=roads_artifact.get("rights"),
+                        metadata={
+                            "artifact_role": "gazette_route_reconstruction_report",
+                            "route_id": queue["route_id"],
+                            "direction": queue["direction"],
+                            "candidate_artifact": candidate_reference,
+                            "review_queue_artifact": result["review_queue_lineage"],
+                            "roads_artifact": result["network_source_lineage"]["roads"],
+                            "restrictions_artifact": result["network_source_lineage"]["restrictions"],
+                            "place_anchor_constraints": place_anchor_lineage,
+                            "report_status": result["status"],
+                            "route_approval_status": "not_approved",
+                        },
+                    )
+                    result["reconstruction_report_artifact"] = report_artifact
                     self._json(200, result)
                 except FileNotFoundError:
                     self._json(404, {"error": {"code": "review_or_network_artifact_not_found", "message": "A referenced review or network Artifact does not exist."}})
