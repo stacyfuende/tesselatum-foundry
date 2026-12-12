@@ -517,16 +517,6 @@ def create_server(
                         if isinstance(properties, dict):
                             property_fields.update(str(key) for key in properties)
                         geometry = feature.get("geometry")
-                        if artifact_role == "place_gazetteer" and (
-                            not isinstance(feature.get("id"), (str, int))
-                            or isinstance(feature.get("id"), bool)
-                            or not str(feature.get("id")).strip()
-                            or not isinstance(geometry, dict) or geometry.get("type") != "Point"
-                            or not isinstance(feature.get("properties"), dict)
-                            or not isinstance(feature["properties"].get("name"), str)
-                            or not feature["properties"]["name"].strip()
-                        ):
-                            raise ValueError("place_gazetteer features require a stable id, Point geometry and non-empty properties.name.")
                         if geometry is None:
                             null_count += 1
                             continue
@@ -778,6 +768,16 @@ def create_server(
                         if not isinstance(feature, dict) or feature.get("type") != "Feature":
                             raise ValueError("FeatureCollection contains a malformed Feature.")
                         geometry = feature.get("geometry")
+                        if artifact_role == "place_gazetteer" and (
+                            not isinstance(feature.get("id"), (str, int))
+                            or isinstance(feature.get("id"), bool)
+                            or not str(feature.get("id")).strip()
+                            or not isinstance(geometry, dict) or geometry.get("type") != "Point"
+                            or not isinstance(feature.get("properties"), dict)
+                            or not isinstance(feature["properties"].get("name"), str)
+                            or not feature["properties"]["name"].strip()
+                        ):
+                            raise ValueError("place_gazetteer features require a stable id, Point geometry and non-empty properties.name.")
                         if geometry is None:
                             null_count += 1
                             continue
