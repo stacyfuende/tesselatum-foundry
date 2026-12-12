@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from tessellatum_foundry import LocalFoundry
+from tessellatum_foundry.execution.recipes import RecipeExecutionPreconditionError
 from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
 from tessellatum_foundry.planning.network_design import (
     NetworkDesignError,
@@ -137,12 +138,14 @@ def create_server(
     port: int = 8080,
     max_concurrency: int = 4,
     network_route_worker: Any | None = None,
+    vector_buffer_worker: Any | None = None,
+    vector_reproject_worker: Any | None = None,
 ) -> ThreadingHTTPServer:
     """Create the application-facing route API with an injected provider adapter."""
     if not isinstance(api_token, str) or len(api_token) < 32:
         raise ValueError("FOUNDRY_API_TOKEN must contain at least 32 characters.")
     worker = network_route_worker or OpenRouteServiceAdapter(api_key=provider_api_key)
-    foundry = LocalFoundry(Path(data_dir), network_route_worker=worker)
+    foundry = LocalFoundry(Path(data_dir), worker=vector_buffer_worker, reproject_worker=vector_reproject_worker, network_route_worker=worker)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "FoundryRouteAPI/1.0"
@@ -162,6 +165,117 @@ def create_server(
             self.end_headers()
             self.wfile.write(encoded)
 
+
+        def _execute_buffer(self, request: dict[str, Any]) -> None:
+            allowed = {"features", "input_crs", "distance", "unit"}
+            required = {"features", "input_crs", "distance"}
+            if required - set(request) or set(request) - allowed:
+                self._json(400, {"error": {"code": "invalid_request", "message": "Request requires features, input_crs and distance; unit is optional."}})
+                return
+            try:
+                plan = plan_vector_buffer(request["features"], input_crs=request["input_crs"], distance=request["distance"], unit=request.get("unit", "metres"))
+                features = request["features"]
+                geometry_types = sorted({feature["geometry"]["type"] for feature in features["features"] if isinstance(feature, dict) and isinstance(feature.get("geometry"), dict) and isinstance(feature["geometry"].get("type"), str)})
+                if not geometry_types:
+                    raise SpatialOperationPlanningError("Input contains no supported geometries.")
+                source_crs = plan["input_crs"]
+                measurement_crs = plan["measurement_crs"]
+                media_type = "application/vnd.tessellatum.spatial-feature-collection+json"
+                source_artifact = foundry.store_artifact(
+                    artifact_id=f"conversation.input.{uuid.uuid4().hex}",
+                    version="1.0.0",
+                    content=json.dumps(features, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"),
+                    created_by="foundry-api-service",
+                    media_type=media_type,
+                    format_name="Foundry Spatial Feature Collection JSON",
+                    spatial={"kind": "vector", "crs": source_crs, "geometry_types": geometry_types},
+                    metadata={"ingest": "conversational_spatial_operation", "requested_operation": "vector.buffer"},
+                )
+                nodes = []
+                edges = []
+                previous = None
+
+                def add_cell(capability, parameters, output_crs, output_types, binding, label, constraints=None):
+                    cell_id = f"conversation-{uuid.uuid4().hex}"
+                    node_id = f"step-{len(nodes) + 1}"
+                    output_port = capability["output_ports"][0]
+                    cell = {
+                        "cell_id": cell_id,
+                        "version": "1.0.0",
+                        "capability": {"capability_id": capability["capability_id"], "version": capability["version"]},
+                        "inputs": {"features": binding},
+                        "parameters": parameters,
+                        "output_contracts": {"result": {
+                            "data_kind": "vector",
+                            "media_types": output_port.get("media_types") or [media_type],
+                            "crs": output_crs,
+                            "geometry_types": output_types,
+                            "validation_requirements": capability.get("validation_requirements", []),
+                        }},
+                    }
+                    if constraints:
+                        cell["constraints"] = constraints
+                    foundry.register_cell(cell, created_by="foundry-api-service")
+                    nodes.append({"node_id": node_id, "cell": {"cell_id": cell_id, "version": "1.0.0"}, "label": label})
+                    if previous is not None:
+                        edges.append({"from": {"node_id": previous[0], "output_port": "result"}, "to": {"node_id": node_id, "input_port": "features"}})
+                    return (node_id, cell_id)
+
+                if plan["measurement_method"] == "automatic_single_zone_wgs84_utm":
+                    reproject = foundry.capabilities.get("vector.reproject", "1.0.0")
+                    binding = {"source": "artifact", "artifact": {"artifact_id": source_artifact["artifact_id"], "version": source_artifact["version"]}}
+                    previous = add_cell(reproject, {"target_crs": measurement_crs}, measurement_crs, geometry_types, binding, "Reproject to local measurement CRS")
+                buffer_capability = foundry.capabilities.get("vector.buffer", "1.0.0")
+                buffer_step = next(step for step in plan["execution_steps"] if step["operation"] == "vector.buffer")
+                buffer_binding = (
+                    {"source": "cell_output", "cell_id": previous[1], "cell_version": "1.0.0", "output_port": "result"}
+                    if previous else
+                    {"source": "artifact", "artifact": {"artifact_id": source_artifact["artifact_id"], "version": "1.0.0"}}
+                )
+                previous = add_cell(
+                    buffer_capability,
+                    {**buffer_step["parameters"], **plan["defaults"]},
+                    measurement_crs,
+                    ["Polygon", "MultiPolygon"],
+                    buffer_binding,
+                    "Construct buffer",
+                    {"measurement_crs": measurement_crs, "linear_unit": buffer_step["parameters"]["unit"], "required_geometry_validity": True},
+                )
+                if plan["measurement_method"] == "automatic_single_zone_wgs84_utm":
+                    reproject = foundry.capabilities.get("vector.reproject", "1.0.0")
+                    binding = {"source": "cell_output", "cell_id": previous[1], "cell_version": "1.0.0", "output_port": "result"}
+                    previous = add_cell(reproject, {"target_crs": source_crs}, source_crs, ["Polygon", "MultiPolygon"], binding, "Return result to input CRS")
+                recipe_id = f"conversation-buffer-{uuid.uuid4().hex}"
+                recipe = {
+                    "recipe_id": recipe_id,
+                    "version": "1.0.0",
+                    "title": "Conversational vector buffer",
+                    "description": "Registered Foundry reprojection and buffer capabilities composed as an immutable Recipe.",
+                    "nodes": nodes,
+                    "edges": edges,
+                    "declared_outputs": [{"name": "result", "node_id": previous[0], "output_port": "result"}],
+                    "metadata": {"intent": "vector.buffer", "measurement_crs": measurement_crs, "requested_distance": plan["requested_distance"]},
+                }
+                foundry.register_recipe(recipe, created_by="foundry-api-service")
+                execution = foundry.execute_recipe(recipe_id=recipe_id, version="1.0.0", actor_id="foundry-api-service")
+                if execution.status != "succeeded":
+                    self._json(502, {"status": "failed", "execution_id": execution.execution_id, "failed_node_id": execution.failed_node_id, "error": execution.error, "plan": plan, "runs": {node_id: result.run for node_id, result in execution.node_results.items()}})
+                    return
+                artifact = execution.outputs["result"]
+                result = json.loads(foundry.read_artifact(artifact).decode("utf-8"))
+                self._json(200, {
+                    "status": "succeeded",
+                    "execution_id": execution.execution_id,
+                    "recipe": execution.recipe,
+                    "plan": plan,
+                    "result": result,
+                    "artifact": artifact,
+                    "runs": {node_id: item.run for node_id, item in execution.node_results.items()},
+                    "validation_reports": {node_id: item.validation_report for node_id, item in execution.node_results.items()},
+                })
+            except (SpatialOperationPlanningError, RecipeExecutionPreconditionError, ValueError, TypeError, KeyError) as error:
+                self._json(422, {"error": {"code": "spatial_operation_execution_rejected", "message": str(error)}})
+
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
             if path == "/":
@@ -175,6 +289,7 @@ def create_server(
                         "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
                         "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
+                        "spatial_operation_execute": {"method": "POST", "path": "/v1/spatial/operations/execute", "authentication": "Bearer token required"},
                     },
                     "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
                 })
@@ -194,6 +309,7 @@ def create_server(
                 "/v1/network/gazette/waypoints/reconstruct",
                 "/v1/network/gazette/waypoints/instructions/reconstruct",
                 "/v1/spatial/operations/plan",
+                "/v1/spatial/operations/execute",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -251,6 +367,12 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/spatial/operations/execute":
+                if not isinstance(request, dict):
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request body must be an object."}})
+                    return
+                self._execute_buffer(request)
                 return
             if endpoint == "/v1/spatial/operations/plan":
                 allowed = {"operation", "features", "input_crs", "distance", "unit"}
