@@ -43,3 +43,10 @@ No confirmation is needed for routine reversible operations when data, units and
 6. Execute through the normal Foundry Run lifecycle and return the output Artifact/map preview plus provenance and validation.
 
 The example planner currently plans but does not execute or provide a ChatGPT connector. The connector/API and end-to-end remote execution are subsequent integration work.
+
+
+## Implemented authenticated planning endpoint
+
+The existing authenticated Foundry HTTP service now exposes `POST /v1/spatial/operations/plan`. It accepts a structured `vector.buffer` request with a GeoJSON FeatureCollection, explicit input CRS and distance (metres by default), then returns the professional-default plan. The endpoint reuses the same bearer-token authentication, bounded request body, and service boundary as the existing network API.
+
+This endpoint is planning-only. It does not persist the submitted features, create a Run, execute a Recipe, or return a buffered geometry. The next integration step is to translate the returned plan into registered Cells and a Recipe, execute through LocalFoundry's existing Run/Artifact lifecycle, and expose the resulting artifact and validation evidence. A browser or ChatGPT client must call this endpoint through a trusted backend; the service token must not be embedded in client code.
