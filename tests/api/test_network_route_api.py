@@ -1218,7 +1218,7 @@ def test_spatial_artifact_upload_can_be_chained_into_buffer_execution(tmp_path):
     assert uploaded["artifact"]["rights"]["license_id"] == "ODbL-1.0"
     assert uploaded["artifact"]["rights"]["attribution"] == "Example mapping contributors"
     assert uploaded["inspection"]["feature_count"] == 2
-    assert uploaded["inspection"]["content_checksum_verified"] is True
+    assert uploaded["inspection"]["content_checksum_recorded"] is True
     assert execute_status == 200, executed
     assert executed["input_artifact"] == artifact_ref
     assert executed["status"] == "succeeded"
@@ -1262,3 +1262,40 @@ def test_spatial_artifact_upload_rejects_invalid_geojson_and_media_type(tmp_path
     assert invalid["error"]["code"] == "spatial_artifact_upload_rejected"
     assert media_status == 415
     assert media["error"]["code"] == "unsupported_media_type"
+
+
+
+def test_spatial_artifact_upload_rejects_empty_geometries_and_invalid_crs(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    empty_geometry = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": []},
+            "properties": {},
+        }],
+    }
+    valid_geometry = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [320000, 9850000]},
+            "properties": {},
+        }],
+    }
+    try:
+        empty_status, empty_result = post_spatial_artifact(
+            base_url, json.dumps(empty_geometry).encode("utf-8")
+        )
+        crs_status, crs_result = post_spatial_artifact(
+            base_url, json.dumps(valid_geometry).encode("utf-8"), crs="not-a-crs"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert empty_status == 422
+    assert empty_result["error"]["code"] == "spatial_artifact_upload_rejected"
+    assert crs_status == 422
+    assert crs_result["error"]["code"] == "spatial_artifact_upload_rejected"
