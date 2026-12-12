@@ -55,7 +55,12 @@ from tessellatum_foundry.sources.openstreetmap import (
     acquire_current_roads,
 )
 from tessellatum_foundry.sources.openstreetmap_archive import OpenStreetMapArtifactArchive
-from tessellatum_foundry.planning.route_review import (\n    build_direction_review_queues,\n    record_candidate_decision,\n    route_review_readiness,\n)\nfrom tessellatum_foundry.planning.spatial_operations import (
+from tessellatum_foundry.planning.route_review import (
+    build_direction_review_queues,
+    record_candidate_decision,
+    route_review_readiness,
+)
+from tessellatum_foundry.planning.spatial_operations import (
     SpatialOperationPlanningError,
     plan_vector_buffer,
 )
@@ -94,10 +99,15 @@ class _BoundedHTTPServer(ThreadingHTTPServer):
         if not self._slots.acquire(blocking=False):
             try:
                 request.sendall(
-                    b"HTTP/1.1 503 Service Unavailable\r\n"
-                    b"Connection: close\r\n"
-                    b"Retry-After: 2\r\n"
-                    b"Content-Length: 0\r\n\r\n"
+                    b"HTTP/1.1 503 Service Unavailable\r
+"
+                    b"Connection: close\r
+"
+                    b"Retry-After: 2\r
+"
+                    b"Content-Length: 0\r
+\r
+"
                 )
             except OSError:
                 pass
@@ -600,7 +610,17 @@ def create_server(
                     "health": "/healthz",
                     "endpoints": {
                         "gazette_parse": {"method": "POST", "path": "/v1/network/gazette/parse", "authentication": "Bearer token required"},
-                        "gazette_reconstruct": {"method": "POST", "path": "/v1/network/gazette/reconstruct", "authentication": "Bearer token required"},\n                        "gazette_review_create": {"method": "POST", "path": "/v1/network/gazette/reviews/create", "authentication": "Bearer token required"},\n                        "gazette_review_decision": {"method": "POST", "path": "/v1/network/gazette/reviews/decisions", "authentication": "Bearer token required"},
+                        "gazette_reconstruct": {"method": "POST", "path": "/v1/network/gazette/reconstruct", "authentication": "Bearer token required"},
+                        "gazette_review_create": {
+                            "method": "POST",
+                            "path": "/v1/network/gazette/reviews/create",
+                            "authentication": "Bearer token required",
+                        },
+                        "gazette_review_decision": {
+                            "method": "POST",
+                            "path": "/v1/network/gazette/reviews/decisions",
+                            "authentication": "Bearer token required",
+                        },
                         "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
                         "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
@@ -652,7 +672,9 @@ def create_server(
                 "/v1/network/designs/preview",
                 "/v1/network/designs/prepare",
                 "/v1/network/gazette/parse",
-                "/v1/network/gazette/reconstruct",\n                "/v1/network/gazette/reviews/create",\n                "/v1/network/gazette/reviews/decisions",
+                "/v1/network/gazette/reconstruct",
+                "/v1/network/gazette/reviews/create",
+                "/v1/network/gazette/reviews/decisions",
                 "/v1/network/gazette/waypoints/reconstruct",
                 "/v1/network/gazette/waypoints/instructions/reconstruct",
                 "/v1/spatial/operations/plan",
