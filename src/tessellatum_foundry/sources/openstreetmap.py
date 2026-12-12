@@ -221,12 +221,12 @@ def acquire_current_roads(
         element["timestamp"] for element in elements
         if isinstance(element, dict) and isinstance(element.get("timestamp"), str)
     ]
-    source_timestamp = max(timestamps) if timestamps else osm3s.get("timestamp_osm_base")
+    source_timestamp = osm3s.get("timestamp_osm_base") or (max(timestamps) if timestamps else None)
     raw_hash = hashlib.sha256(raw).hexdigest()
     query_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()
 
     acquisition = {
-        "acquisition_id": f"osm-overpass-{raw_hash[:16]}",
+        "acquisition_id": f"osm-overpass-{retrieved.strftime('%Y%m%dT%H%M%SZ')}-{raw_hash[:12]}",
         "source": "OpenStreetMap",
         "provider": "Overpass API",
         "endpoint": endpoint,
