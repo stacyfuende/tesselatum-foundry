@@ -18,7 +18,8 @@ ROUTE = {"route_id": "test-1", "origin": "Origin", "destination": "Destination"}
 
 
 def _network(*, disconnected=False, one_way=False):
-    middle_start = 36.84 if disconnected else 36.81
+    connector_start = 36.82 if disconnected else 36.81
+    middle_start = 36.84 if disconnected else 36.82
     return {
         "type": "FeatureCollection",
         "features": [
@@ -29,7 +30,7 @@ def _network(*, disconnected=False, one_way=False):
             },
             {
                 "type": "Feature", "id": "connector",
-                "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [middle_start, -1.3]]},
+                "geometry": {"type": "LineString", "coordinates": [[connector_start, -1.3], [connector_start + 0.01, -1.3]]},
                 "properties": {},
             },
             {
