@@ -58,6 +58,7 @@ from tessellatum_foundry.sources.openstreetmap import (
 from tessellatum_foundry.sources.openstreetmap_archive import OpenStreetMapArtifactArchive
 from tessellatum_foundry.planning.gazette_validation import (
     GazetteValidationError,
+    build_required_place_anchor_sequence,
     validate_gazette_candidate,
 )
 from tessellatum_foundry.planning.place_review import (
@@ -1452,40 +1453,9 @@ def create_server(
                     required_place_anchors = None
                     place_constraints = candidate_metadata.get("place_anchor_constraints")
                     if place_constraints is not None:
-                        if not isinstance(place_constraints, dict):
-                            raise ValueError("Candidate place-anchor constraints must be an object.")
-                        terminals = place_constraints.get("approved_terminal_anchors")
-                        intermediates = place_constraints.get("approved_intermediate_anchors", [])
-                        direction = candidate_metadata.get("direction")
-                        if (
-                            not isinstance(terminals, dict)
-                            or not all(isinstance(terminals.get(role), dict) for role in ("origin", "destination"))
-                            or not isinstance(intermediates, list)
-                            or any(not isinstance(anchor, dict) for anchor in intermediates)
-                            or direction not in {"outbound", "return"}
-                        ):
-                            raise ValueError("Candidate place-anchor lineage is incomplete or has an invalid direction.")
-                        if any(
-                            isinstance(anchor.get("sequence"), bool)
-                            or not isinstance(anchor.get("sequence"), int)
-                            for anchor in intermediates
-                        ):
-                            raise ValueError("Each approved intermediate place anchor needs an integer Gazette instruction sequence.")
-                        start_role, end_role = (
-                            ("destination", "origin") if direction == "return"
-                            else ("origin", "destination")
+                        required_place_anchors = build_required_place_anchor_sequence(
+                            place_constraints, candidate_metadata.get("direction")
                         )
-                        required_place_anchors = [
-                            {**terminals[start_role], "position": "route_start"},
-                            *[
-                                {**anchor, "position": "intermediate"}
-                                for anchor in sorted(intermediates, key=lambda item: item.get("sequence", -1))
-                                if isinstance(anchor, dict)
-                            ],
-                            {**terminals[end_role], "position": "route_end"},
-                        ]
-                        if len(required_place_anchors) != len(intermediates) + 2:
-                            raise ValueError("Candidate intermediate place-anchor lineage contains an invalid record.")
                     report = validate_gazette_candidate(
                         candidate, roads, required_place_anchors=required_place_anchors
                     )
