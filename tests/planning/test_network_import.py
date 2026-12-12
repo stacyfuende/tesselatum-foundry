@@ -67,6 +67,8 @@ def test_prepares_directed_stop_graph_from_explicit_line_vertices():
     assert ("A", "C") in links
     assert ("C", "A") not in links
     assert all(item["one_way"] is True for item in result["links"])
+    assert links[("A", "B")]["source_feature_ids"] == ["road-1"]
+    assert links[("A", "C")]["source_feature_ids"] == ["road-1", "road-2"]
 
 
 def test_rejects_stops_outside_snap_tolerance():
