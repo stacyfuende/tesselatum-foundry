@@ -38,7 +38,8 @@ def audit_road_network_source(network: dict[str, Any]) -> dict[str, Any]:
     """Audit GeoJSON linework and OSM-style road tags without changing the input.
 
     Missing direction/access/turn data is reported as unknown, never interpreted
-    as permission. The report is a source-quality screen, not route validation.
+    as permission. Endpoint topology uses exact coordinate equality only; it does
+    not snap near-coincident vertices or establish real-world connectivity.
     """
     if not isinstance(network, dict) or network.get("type") != "FeatureCollection":
         raise ValueError("network must be a GeoJSON FeatureCollection.")
@@ -49,12 +50,26 @@ def audit_road_network_source(network: dict[str, Any]) -> dict[str, Any]:
     geometry_counts: Counter[str] = Counter()
     tag_counts: Counter[str] = Counter()
     direction_counts: Counter[str] = Counter()
+    endpoint_degrees: Counter[tuple[float, float]] = Counter()
+    parent: dict[tuple[float, float], tuple[float, float]] = {}
     errors: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     missing_id_count = 0
     vertex_count = 0
+    topology_part_count = 0
     coordinate_bounds = [math.inf, math.inf, -math.inf, -math.inf]
+
+    def find(node: tuple[float, float]) -> tuple[float, float]:
+        parent.setdefault(node, node)
+        if parent[node] != node:
+            parent[node] = find(parent[node])
+        return parent[node]
+
+    def union(left: tuple[float, float], right: tuple[float, float]) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
 
     for index, feature in enumerate(features):
         if not isinstance(feature, dict) or feature.get("type") != "Feature":
@@ -102,6 +117,8 @@ def audit_road_network_source(network: dict[str, Any]) -> dict[str, Any]:
                     "code": "line_part_requires_two_vertices",
                 })
                 continue
+            valid_part = True
+            valid_points: list[tuple[float, float]] = []
             for point_index, point in enumerate(part):
                 if not isinstance(point, (list, tuple)) or len(point) < 2:
                     errors.append({
@@ -110,6 +127,7 @@ def audit_road_network_source(network: dict[str, Any]) -> dict[str, Any]:
                         "point_index": point_index,
                         "code": "invalid_coordinate",
                     })
+                    valid_part = False
                     continue
                 lon, lat = point[0], point[1]
                 if (
@@ -127,12 +145,22 @@ def audit_road_network_source(network: dict[str, Any]) -> dict[str, Any]:
                         "point_index": point_index,
                         "code": "coordinate_outside_wgs84_domain",
                     })
+                    valid_part = False
                     continue
+                point_xy = (float(lon), float(lat))
+                valid_points.append(point_xy)
                 vertex_count += 1
-                coordinate_bounds[0] = min(coordinate_bounds[0], float(lon))
-                coordinate_bounds[1] = min(coordinate_bounds[1], float(lat))
-                coordinate_bounds[2] = max(coordinate_bounds[2], float(lon))
-                coordinate_bounds[3] = max(coordinate_bounds[3], float(lat))
+                coordinate_bounds[0] = min(coordinate_bounds[0], point_xy[0])
+                coordinate_bounds[1] = min(coordinate_bounds[1], point_xy[1])
+                coordinate_bounds[2] = max(coordinate_bounds[2], point_xy[0])
+                coordinate_bounds[3] = max(coordinate_bounds[3], point_xy[1])
+
+            if valid_part and len(valid_points) == len(part):
+                start, end = valid_points[0], valid_points[-1]
+                endpoint_degrees[start] += 1
+                endpoint_degrees[end] += 1
+                union(start, end)
+                topology_part_count += 1
 
         for field in (*_NAME_FIELDS, *_ACCESS_FIELDS, *_GRADE_FIELDS):
             value = properties.get(field)
@@ -162,6 +190,25 @@ def audit_road_network_source(network: dict[str, Any]) -> dict[str, Any]:
             "feature_count": direction_counts["unknown"],
         })
 
+    roots = {find(node) for node in endpoint_degrees}
+    topology = {
+        "valid_line_part_count": topology_part_count,
+        "unique_endpoint_count": len(endpoint_degrees),
+        "degree_one_endpoint_count": sum(
+            1 for degree in endpoint_degrees.values() if degree == 1
+        ),
+        "exact_coordinate_component_count": len(roots),
+        "method": "exact_2d_endpoint_coordinate_equality_no_snapping",
+    }
+    if endpoint_degrees:
+        warnings.append({
+            "code": "endpoint_topology_is_diagnostic_only",
+            "message": (
+                "Exact endpoint matching can miss near-coincident joins and "
+                "cannot detect crossings, grade separation, or legal connectivity."
+            ),
+        })
+
     bounds = None if vertex_count == 0 else {
         "west": coordinate_bounds[0],
         "south": coordinate_bounds[1],
@@ -174,6 +221,7 @@ def audit_road_network_source(network: dict[str, Any]) -> dict[str, Any]:
         "geometry_type_counts": dict(sorted(geometry_counts.items())),
         "vertex_count": vertex_count,
         "coordinate_bounds_wgs84": bounds,
+        "endpoint_topology": topology,
         "stable_source_id_count": len(seen_ids),
         "missing_stable_source_id_count": missing_id_count,
         "tag_coverage_counts": dict(sorted(tag_counts.items())),
@@ -184,6 +232,7 @@ def audit_road_network_source(network: dict[str, Any]) -> dict[str, Any]:
             "This is a structural and tag-coverage audit, not proof of source completeness or positional accuracy.",
             "Unknown access and direction remain unknown; no legal movement permission is inferred.",
             "Turn restrictions are not verified by this GeoJSON feature audit.",
+            "Endpoint topology uses exact 2D coordinate equality without snapping; it is not a routable graph or a connectivity approval.",
             "A valid source snapshot does not establish road state on the Gazette publication date.",
         ],
     }
