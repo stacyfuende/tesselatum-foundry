@@ -37,8 +37,12 @@ It does not invent a missing direction or missing Gazette stages.
 
 Candidates begin as pending. An analyst may select, reject or request more
 evidence. Selection is exclusive within an entry and records reviewer, timestamp
-and rationale. A decision snapshot should be stored as a new immutable Artifact
-linked to its parent queue and source gazetteer Artifact.
+and rationale. Selecting an identity does not yet authorize its coordinates for
+geometry. The analyst must make a separate `approve_anchor` decision, which
+records a maximum road-snap distance (default 50 m; bounded to 1–1000 m). Any
+subsequent rejection or change of selected identity clears the prior anchor
+approval. Every decision is stored as a new immutable Artifact linked to its
+parent queue and source gazetteer Artifact.
 
 An absent candidate remains unresolved. Multiple exact matches remain ambiguous
 until an analyst selects one. A selected identity is not automatically promoted
@@ -46,15 +50,17 @@ to a route anchor.
 
 ## Geometry boundary
 
-The queue reports place-identity review readiness separately from geometry
-readiness. `ready_for_geometry_constraints` remains false because the current
-road-sequence reconstruction path does not yet enforce selected mid-route place
-coordinates as graph constraints.
+The queue reports place-identity selection and explicit anchor approval
+separately. `ready_for_geometry_constraints` is true only when every candidate
+entry has been selected and separately approved as an anchor. This is an
+eligibility signal, not evidence that the reconstruction API has consumed the
+anchor: terminal and intermediate point constraints still require the next
+integration step into direction-specific graph reconstruction.
 
 In particular:
 
 - Do not copy gazetteer coordinates into origin/destination anchors without an
-  explicit reviewed integration step.
+  explicit `approve_anchor` decision.
 - Do not claim that a selected landmark or junction constrains the route.
 - Do not use a selected place to fill a missing Gazette instruction.
 - Do not interpret place identity review as network validation or route approval.
@@ -81,8 +87,11 @@ The workflow is exposed through the Foundry service API:
 Both review endpoints require the service bearer token. The reviewer field is
 not independently authenticated by this single-service-token API: a trusted
 application backend must derive it from the authenticated user's session and
-must not forward an arbitrary browser-supplied reviewer identity.
+must not forward an arbitrary browser-supplied reviewer identity. The decision
+endpoint accepts `decision: approve_anchor` after `select`, with optional
+`max_snap_distance_m` (default 50).
 
-The endpoint integration and end-to-end tests are now present. Place identity
-selection remains deliberately disconnected from route geometry constraints;
-that is the next engineering boundary, not an implicit consequence of review.
+The endpoint integration and end-to-end tests cover identity selection and
+separate anchor approval. Route graph reconstruction has not yet been wired to
+consume these approved anchors; until that integration is complete, the queue
+must not be interpreted as proof that a candidate geometry used them.
