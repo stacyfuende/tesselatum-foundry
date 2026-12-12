@@ -2073,6 +2073,51 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
             "queue_artifact": {"artifact_id": queue_artifact["artifact_id"], "version": queue_artifact["version"]},
             "network_artifacts": {"roads": roads_ref, "restrictions": restrictions_ref},
         }
+        gazetteer = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "id": "origin-point", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {"name": "Origin"}},
+            {"type": "Feature", "id": "destination-point", "geometry": {"type": "Point", "coordinates": [36.81, -1.3]}, "properties": {"name": "Destination"}},
+        ]}
+        upload_status, uploaded = post_spatial_artifact(
+            base_url, json.dumps(gazetteer).encode(), crs="EPSG:4326",
+            extra_headers={
+                "X-Foundry-Artifact-Role": "place_gazetteer",
+                "X-Foundry-Source-URI": "https://example.org/test-places.geojson",
+                "X-Foundry-License": "CC-BY-4.0",
+                "X-Foundry-Attribution": "Test place gazetteer",
+            },
+        )
+        assert upload_status == 201, uploaded
+        place_status, place_created = post_endpoint(
+            base_url, "/v1/network/gazette/places/reviews/create",
+            {"parsed_route": parsed, "gazetteer_artifact": {
+                "artifact_id": uploaded["artifact"]["artifact_id"],
+                "version": uploaded["artifact"]["version"],
+            }},
+        )
+        assert place_status == 201, place_created
+        place_ref = {
+            "artifact_id": place_created["artifact"]["artifact_id"],
+            "version": place_created["artifact"]["version"],
+        }
+        for entry_id, source_id in (("terminal-origin", "origin-point"), ("terminal-destination", "destination-point")):
+            for decision in ("select", "approve_anchor"):
+                place_status, place_decision = post_endpoint(
+                    base_url, "/v1/network/gazette/places/reviews/decisions",
+                    {
+                        "queue_artifact": place_ref, "entry_id": entry_id,
+                        "source_id": source_id, "decision": decision,
+                        "reviewer": "trusted-user-42",
+                        "reviewed_at": "2026-12-13T12:00:00Z",
+                        "rationale": "Test analyst confirmed terminal identity and anchor suitability.",
+                        "max_snap_distance_m": 40,
+                    },
+                )
+                assert place_status == 201, place_decision
+                place_ref = {
+                    "artifact_id": place_decision["artifact"]["artifact_id"],
+                    "version": place_decision["artifact"]["version"],
+                }
+        request["place_review_artifact"] = place_ref
         status, blocked = post_endpoint(base_url, "/v1/network/gazette/reviews/reconstruct", request)
         assert status == 409
         assert blocked["error"]["code"] == "review_incomplete"
