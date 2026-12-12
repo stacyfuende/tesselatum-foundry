@@ -1678,14 +1678,25 @@ def create_server(
                     },
                 )
                 return
-            if "parsed_route" in request and not isinstance(request["parsed_route"], dict):
-                self._json(400, {
-                    "error": {
-                        "code": "invalid_parsed_route",
-                        "message": "parsed_route must be a parsed Gazette route object.",
-                    }
-                })
-                return
+            if "parsed_route" in request:
+                if not isinstance(request["parsed_route"], dict):
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_parsed_route",
+                            "message": "parsed_route must be a parsed Gazette route object.",
+                        }
+                    })
+                    return
+                try:
+                    build_direction_review_queues(request["parsed_route"])
+                except (ValueError, TypeError, KeyError) as error:
+                    self._json(400, {
+                        "error": {
+                            "code": "invalid_parsed_route",
+                            "message": str(error),
+                        }
+                    })
+                    return
             stops = request.get("stops")
             if not isinstance(stops, dict):
                 self._json(
