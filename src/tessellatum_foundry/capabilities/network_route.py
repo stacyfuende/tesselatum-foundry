@@ -241,6 +241,7 @@ class OpenRouteServiceAdapter:
             "units": "m",
             "instructions": True,
             "geometry": True,
+            "extra_info": ["osmid"],
         }
         headers = {
             "Authorization": self._api_key,
@@ -398,6 +399,8 @@ class OpenRouteServiceAdapter:
                 "provider_response_timestamp": metadata.get("timestamp"),
                 "travel_profile": profile,
                 "objective": objective,
+                "osm_way_ids": osm_way_ids,
+                "osm_way_id_count": len(osm_way_ids),
             },
             duration_ms=max(0, int((time.monotonic() - started_at) * 1000)),
         )
