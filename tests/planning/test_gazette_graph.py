@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from tessellatum_foundry.planning.gazette_graph import (
     reconstruct_gazette_route,
 )
@@ -349,3 +352,36 @@ def test_conditional_bus_access_is_retained_as_unverified_not_silently_approved(
     assert result["directions"][0]["geometry"] is not None
     assert "road-b" in result["directions"][0]["unverified_bus_access_feature_ids"]
     assert "road-b" in result["network_diagnostics"]["bus_access_unverified_feature_ids"]
+
+
+
+def test_notice_16879_two_pilot_route_fixtures_parse_outbound_and_return():
+    fixture_path = (
+        Path(__file__).parents[1]
+        / "fixtures"
+        / "gazette_routes"
+        / "notice-16879-pilot-routes.json"
+    )
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert fixture["source"]["notice_number"] == "16879"
+    assert fixture["source"]["action"].startswith("Gazette Notice 4479")
+
+    assert [route["route_id"] for route in fixture["pilot_routes"]] == [
+        "GN16879-01", "GN16879-02"
+    ]
+    for route in fixture["pilot_routes"]:
+        parsed = parse_gazette_route(
+            source=fixture["source"],
+            route={
+                "route_id": route["route_id"],
+                "origin": route["start"],
+                "destination": route["end"],
+            },
+            outbound_text=route["outbound_text"],
+            return_text=route["return_text"],
+        )
+        assert [item["direction"] for item in parsed["directions"]] == [
+            "outbound", "return"
+        ]
+        assert parsed["route"]["route_id"] == route["route_id"]
+        assert all(direction["instructions"] for direction in parsed["directions"])
