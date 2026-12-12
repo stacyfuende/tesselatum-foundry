@@ -129,7 +129,7 @@ When terminal anchors are omitted, the earlier road-edge-anchor behavior remains
 
 ## First implementation: authenticated API
 
-A first transcription of Route 1 from Gazette Notice 16879 is stored at `examples/gazette/kenya-gazette-16879-route-1.json`. It preserves the outbound and return columns separately. Send that JSON payload to `POST /v1/network/gazette/parse` with the service bearer token. A network FeatureCollection is optional; when supplied, only exact normalized matches against `name`, `name:en`, `official_name`, `alt_name`, and `ref` are considered. Common abbreviations such as St./Street and Rd./Road are normalized. Ambiguous and missing matches remain explicit.
+Two pilot transcriptions from Gazette Notice 16879 are now stored separately: Route 1 (`examples/gazette/kenya-gazette-16879-route-1.json`, Kikuyu Town–Eastleigh Section 3) and Route 2 (`examples/gazette/kenya-gazette-16879-route-2.json`, Dandora–Kibera–Olympic). Route 2 preserves the return column as a partial text record; it does not invent a reverse route or omitted terminal. It preserves the outbound and return columns separately. Send that JSON payload to `POST /v1/network/gazette/parse` with the service bearer token. A network FeatureCollection is optional; when supplied, only exact normalized matches against `name`, `name:en`, `official_name`, `alt_name`, and `ref` are considered. Common abbreviations such as St./Street and Rd./Road are normalized. Ambiguous and missing matches remain explicit.
 
 ```json
 {
