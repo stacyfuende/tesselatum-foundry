@@ -1300,6 +1300,9 @@ def create_server(
                             ),
                         }
                     direction = json.loads(json.dumps(route_spec["direction"]))
+                    # Anchor coordinates are trusted only when derived from the
+                    # checksum-verified place-review Artifact and explicit decisions.
+                    direction.pop("instruction_anchors", None)
                     if approved_intermediate_anchors:
                         direction["instruction_anchors"] = approved_intermediate_anchors
                     selected_by_id = {
@@ -1315,9 +1318,12 @@ def create_server(
                             raise ValueError("A required road instruction has no analyst-selected source feature.")
                         instruction["matches"] = [{"feature_id": selected}]
                         instruction["resolution_status"] = "matched"
+                    route_metadata = json.loads(json.dumps(route_spec.get("route", {})))
+                    for untrusted_anchor_field in ("origin_anchor", "destination_anchor", "instruction_anchors"):
+                        route_metadata.pop(untrusted_anchor_field, None)
                     parsed_route = {
                         "source": route_spec.get("source", {}),
-                        "route": route_spec.get("route", {}),
+                        "route": route_metadata,
                         "directions": [direction],
                     }
                     if approved_terminal_anchors:
