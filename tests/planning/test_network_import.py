@@ -76,7 +76,7 @@ def test_rejects_stops_outside_snap_tolerance():
         prepare_stop_graph(network, stops, snap_tolerance_m=50)
 
 
-def test_does_not_infer_a_connection_at_a_geometric_crossing():
+def test_nodes_geometric_crossings_and_connects_crossing_linework():
     network, stops = fixtures()
     network["features"] = [
         {
@@ -95,8 +95,9 @@ def test_does_not_infer_a_connection_at_a_geometric_crossing():
         {"type": "Feature", "id": "B", "geometry": {"type": "Point", "coordinates": [36.82, -1.3]}, "properties": {}},
     ]
     result = prepare_stop_graph(network, stops, snap_tolerance_m=100)
-    assert result["links"] == []
-    assert result["diagnostics"]["unreachable_stop_pairs"] == 2
+    assert len(result["links"]) == 2
+    assert result["diagnostics"]["unreachable_stop_pairs"] == 0
+    assert result["diagnostics"]["noded_vertex_count"] == 5
 
 
 def test_rejects_invalid_line_direction_metadata():
@@ -121,4 +122,27 @@ def test_rejects_invalid_or_oversized_geometry():
     network, stops = fixtures()
     network["features"][0]["geometry"]["coordinates"] = [[0, 0]] * 5001
     with pytest.raises(NetworkImportError, match="5000 explicit vertices"):
+        prepare_stop_graph(network, stops)
+
+
+def test_snaps_stop_to_segment_interior_and_splits_the_graph():
+    network, _ = fixtures()
+    stops = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "id": "A", "geometry": {"type": "Point", "coordinates": [36.805, -1.2999]}, "properties": {}},
+            {"type": "Feature", "id": "B", "geometry": {"type": "Point", "coordinates": [36.82, -1.3]}, "properties": {}},
+        ],
+    }
+    result = prepare_stop_graph(network, stops, snap_tolerance_m=50)
+    assert result["diagnostics"]["snapped_stop_count"] == 2
+    assert result["stops"][0]["snapped_coordinate"][0] == pytest.approx(36.805, abs=1e-5)
+    assert result["stops"][0]["snap_distance_m"] < 20
+    assert len(result["links"]) == 2
+
+
+def test_rejects_networks_too_large_for_local_projection():
+    network, stops = fixtures()
+    network["features"][0]["geometry"]["coordinates"] = [[0, 0], [6, 0]]
+    with pytest.raises(NetworkImportError, match="more than 5 degrees"):
         prepare_stop_graph(network, stops)
