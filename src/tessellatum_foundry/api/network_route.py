@@ -892,6 +892,125 @@ def create_server(
                     },
                 )
                 return
+            if endpoint == "/v1/network/gazette/places/reviews/create":
+                if not isinstance(request, dict) or set(request) != {"parsed_route", "gazetteer_artifact"}:
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain parsed_route and gazetteer_artifact."}})
+                    return
+                reference = request.get("gazetteer_artifact")
+                if not isinstance(reference, dict) or set(reference) != {"artifact_id", "version"} or not all(isinstance(reference.get(key), str) and reference[key].strip() for key in ("artifact_id", "version")):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "gazetteer_artifact must contain artifact_id and version."}})
+                    return
+                try:
+                    source_artifact = foundry.get_artifact(reference["artifact_id"], reference["version"])
+                    rights = source_artifact.get("rights") or {}
+                    if (
+                        source_artifact.get("media_type") != _ROUTE_MEDIA
+                        or source_artifact.get("spatial", {}).get("kind") != "vector"
+                        or source_artifact.get("spatial", {}).get("crs") != _WGS84
+                        or source_artifact.get("metadata", {}).get("artifact_role") != "place_gazetteer"
+                        or not all(isinstance(rights.get(key), str) and rights[key].strip() for key in ("source_uri", "license_id", "attribution"))
+                    ):
+                        raise ValueError("gazetteer_artifact must be a rights-complete WGS84 place_gazetteer Artifact.")
+                    collection = json.loads(foundry.read_artifact(source_artifact).decode("utf-8"))
+                    if not isinstance(collection, dict) or collection.get("type") != "FeatureCollection" or not isinstance(collection.get("features"), list) or not collection["features"]:
+                        raise ValueError("Gazetteer Artifact must contain a non-empty FeatureCollection.")
+                    for feature in collection["features"]:
+                        if (
+                            not isinstance(feature, dict) or not isinstance(feature.get("id"), (str, int))
+                            or isinstance(feature.get("id"), bool) or not str(feature["id"]).strip()
+                            or not isinstance(feature.get("geometry"), dict) or feature["geometry"].get("type") != "Point"
+                            or not isinstance(feature.get("properties"), dict)
+                            or not isinstance(feature["properties"].get("name"), str)
+                            or not feature["properties"]["name"].strip()
+                        ):
+                            raise ValueError("Every gazetteer feature requires a stable id, Point geometry and non-empty properties.name.")
+                    queue = build_place_review_queue(
+                        request["parsed_route"], collection,
+                        gazetteer_artifact={
+                            "artifact_id": source_artifact["artifact_id"],
+                            "version": source_artifact["version"],
+                            "checksum": source_artifact["checksum"]["value"],
+                            "artifact_role": "place_gazetteer", "crs": _WGS84,
+                        },
+                    )
+                    payload = json.dumps(queue, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                    artifact = foundry.store_artifact(
+                        artifact_id=f"gazette.place.review.{uuid.uuid4().hex}",
+                        version="1.0.0", content=payload, created_by="foundry-api-service",
+                        media_type="application/json", format_name="Foundry Gazette Place Review Queue JSON",
+                        rights=source_artifact.get("rights"),
+                        metadata={
+                            "artifact_role": "gazette_place_review_queue",
+                            "route_id": queue.get("route_id"),
+                            "source_gazetteer_artifact": {
+                                "artifact_id": source_artifact["artifact_id"],
+                                "version": source_artifact["version"],
+                                "checksum": source_artifact["checksum"]["value"],
+                            },
+                        },
+                    )
+                    self._json(201, {"status": "place_review_queue_created", "artifact": artifact,
+                        "queue": queue, "readiness": place_review_readiness(queue),
+                        "limitations": queue["limitations"]})
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "gazetteer_artifact_not_found", "message": "The referenced gazetteer Artifact does not exist."}})
+                except (ArtifactIntegrityError, UnicodeDecodeError, json.JSONDecodeError, GazetteRouteError, ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "gazette_place_review_rejected", "message": str(error)}})
+                return
+            if endpoint == "/v1/network/gazette/places/reviews/decisions":
+                required = {"queue_artifact", "entry_id", "source_id", "decision", "reviewer", "reviewed_at", "rationale"}
+                if not isinstance(request, dict) or set(request) != required:
+                    self._json(400, {"error": {"code": "invalid_request", "message": "Request must contain queue_artifact, entry_id, source_id, decision, reviewer, reviewed_at and rationale."}})
+                    return
+                reference = request.get("queue_artifact")
+                if not isinstance(reference, dict) or set(reference) != {"artifact_id", "version"} or not all(isinstance(reference.get(key), str) and reference[key].strip() for key in ("artifact_id", "version")):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "queue_artifact must contain artifact_id and version."}})
+                    return
+                try:
+                    previous = foundry.get_artifact(reference["artifact_id"], reference["version"])
+                    metadata = previous.get("metadata", {})
+                    if previous.get("media_type") != "application/json" or metadata.get("artifact_role") != "gazette_place_review_queue":
+                        raise ValueError("queue_artifact is not a Gazette place identity review queue.")
+                    queue = json.loads(foundry.read_artifact(previous).decode("utf-8"))
+                    updated = record_place_candidate_decision(
+                        queue, entry_id=request["entry_id"], source_id=request["source_id"],
+                        decision=request["decision"], reviewer=request["reviewer"],
+                        reviewed_at=request["reviewed_at"], rationale=request["rationale"],
+                    )
+                    revision = int(metadata.get("review_revision", 0)) + 1
+                    payload = json.dumps(updated, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                    artifact = foundry.store_artifact(
+                        artifact_id=f"gazette.place.review.snapshot.{uuid.uuid4().hex}",
+                        version="1.0.0", content=payload, created_by="foundry-api-service",
+                        media_type="application/json", format_name="Foundry Gazette Place Review Queue JSON",
+                        rights=previous.get("rights"),
+                        metadata={
+                            **{key: value for key, value in metadata.items() if key not in {"review_status", "review_revision"}},
+                            "artifact_role": "gazette_place_review_queue",
+                            "review_status": updated["status"], "review_revision": revision,
+                            "parent_queue_artifact": {
+                                "artifact_id": previous["artifact_id"], "version": previous["version"],
+                                "checksum": previous["checksum"]["value"],
+                            },
+                            "last_decision": {
+                                "entry_id": request["entry_id"], "source_id": request["source_id"],
+                                "decision": request["decision"], "reviewer": request["reviewer"],
+                                "reviewed_at": request["reviewed_at"],
+                            },
+                        },
+                    )
+                    self._json(201, {"status": "decision_recorded", "artifact": artifact,
+                        "queue": updated, "readiness": place_review_readiness(updated),
+                        "limitations": [
+                            "Decision snapshot is immutable and linked to its parent queue Artifact.",
+                            "Reviewer identity must be derived by the trusted application from its authenticated session.",
+                            "Place identity selection does not constrain geometry or approve the route.",
+                        ]})
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "place_review_queue_not_found", "message": "The referenced place review queue Artifact does not exist."}})
+                except (ArtifactIntegrityError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "gazette_place_review_decision_rejected", "message": str(error)}})
+                return
             if endpoint == "/v1/network/gazette/reviews/create":
                 if (
                     not isinstance(request, dict)
