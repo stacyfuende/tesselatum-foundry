@@ -279,15 +279,6 @@ def _shortest_paths(adjacency, start_node, allowed_feature_ids=None, allow_unnam
         if cost > distances.get(node, math.inf):
             continue
         for edge in adjacency.get(node, ()):
-            # Do not let the search satisfy a prohibited turn by walking a
-            # dead-end connector out and immediately reversing along it.
-            # Continuing along another edge of the same source feature remains
-            # valid; only the exact reversal to the prior node is excluded.
-            previous_edge = path[-1] if path else None
-            if (previous_edge is not None
-                    and edge["source_feature_id"] == previous_edge["source_feature_id"]
-                    and edge["end"] == previous_edge["start"]):
-                continue
             if edge.get("bus_access_status") == "restricted":
                 continue
             if allowed_feature_ids is not None and (
@@ -333,6 +324,14 @@ def _multi_source_paths(adjacency, previous_states, allowed_feature_ids=None, al
         node = state_key[0]
         path = paths[state_key]
         for edge in adjacency.get(node, ()):
+            # Do not satisfy a prohibited turn by walking a dead-end connector
+            # out and immediately reversing along the same source feature.
+            # Continuing along another segment of that feature remains valid.
+            previous_edge = path[-1] if path else None
+            if (previous_edge is not None
+                    and edge["source_feature_id"] == previous_edge["source_feature_id"]
+                    and edge["end"] == previous_edge["start"]):
+                continue
             if edge.get("bus_access_status") == "restricted":
                 continue
             if allowed_feature_ids is not None and (
