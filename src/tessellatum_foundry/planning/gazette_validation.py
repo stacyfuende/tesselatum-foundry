@@ -33,12 +33,14 @@ def validate_gazette_candidate(
     if required_place_anchors is not None:
         if not isinstance(required_place_anchors, list) or len(required_place_anchors) > 102:
             raise GazetteValidationError("required_place_anchors must be a list of at most 102 records.")
+        if any(not isinstance(item, dict) for item in required_place_anchors):
+            raise GazetteValidationError("Every required place anchor must be an object.")
         if required_place_anchors:
             if (
                 required_place_anchors[0].get("position") != "route_start"
                 or required_place_anchors[-1].get("position") != "route_end"
-                or sum(item.get("position") == "route_start" for item in required_place_anchors if isinstance(item, dict)) != 1
-                or sum(item.get("position") == "route_end" for item in required_place_anchors if isinstance(item, dict)) != 1
+                or sum(item.get("position") == "route_start" for item in required_place_anchors) != 1
+                or sum(item.get("position") == "route_end" for item in required_place_anchors) != 1
             ):
                 raise GazetteValidationError("Place anchor sequence must begin with one route_start and end with one route_end.")
         previous_sequence = None
