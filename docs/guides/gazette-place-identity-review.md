@@ -59,8 +59,30 @@ In particular:
 - Do not use a selected place to fill a missing Gazette instruction.
 - Do not interpret place identity review as network validation or route approval.
 
-## Next integration step
+## Authenticated API
 
-The pure review contract and unit tests are in place. The authenticated HTTP
-Artifact-ingestion and review endpoints still need to be wired to this contract
-and exercised end-to-end before the workflow is available to a client.
+The workflow is exposed through the Foundry service API:
+
+1. Upload a GeoJSON FeatureCollection to `POST /v1/spatial/artifacts` with
+   `X-Foundry-Artifact-Role: place_gazetteer`,
+   `X-Foundry-CRS: EPSG:4326`, and all three rights headers:
+   `X-Foundry-Source-URI`, `X-Foundry-License`, and
+   `X-Foundry-Attribution`.
+2. Each feature must have a stable GeoJSON `id`, Point geometry and a
+   non-empty `properties.name`. The upload is bounded by the existing 20 MiB
+   limit and stored as an immutable Artifact.
+3. Create the queue with
+   `POST /v1/network/gazette/places/reviews/create`, passing `parsed_route`
+   and the immutable gazetteer Artifact ID/version.
+4. Record a decision with
+   `POST /v1/network/gazette/places/reviews/decisions`. Each decision creates
+   a new immutable queue snapshot linked to its parent checksum.
+
+Both review endpoints require the service bearer token. The reviewer field is
+not independently authenticated by this single-service-token API: a trusted
+application backend must derive it from the authenticated user's session and
+must not forward an arbitrary browser-supplied reviewer identity.
+
+The endpoint integration and end-to-end tests are now present. Place identity
+selection remains deliberately disconnected from route geometry constraints;
+that is the next engineering boundary, not an implicit consequence of review.
