@@ -17,7 +17,7 @@ SOURCE = {
 ROUTE = {"route_id": "test-1", "origin": "Origin", "destination": "Destination"}
 
 
-def _network(*, disconnected=False, one_way=False):
+def _network(*, disconnected=False, one_way=False, reverse_beta=False):
     connector_start = 36.82 if disconnected else 36.81
     middle_start = 36.84 if disconnected else 36.82
     return {
@@ -36,7 +36,11 @@ def _network(*, disconnected=False, one_way=False):
             {
                 "type": "Feature", "id": "road-b",
                 "geometry": {"type": "LineString", "coordinates": [[middle_start, -1.3], [middle_start + 0.01, -1.3]]},
-                "properties": {"name": "Beta Road", **({"oneway": "yes"} if one_way else {})},
+                "properties": {
+                    "name": "Beta Road",
+                    **({"oneway": "yes"} if one_way else {}),
+                    **({"oneway": "-1"} if reverse_beta else {}),
+                },
             },
         ],
     }
@@ -86,3 +90,14 @@ def test_one_way_direction_is_respected_when_metadata_is_explicit():
     direction = result["directions"][0]
     assert direction["status"] == "disconnected_road_sequence"
     assert direction["geometry"] is None
+
+
+def test_reverse_oneway_value_is_respected():
+    network = _network(reverse_beta=True)
+    parsed = _parsed("Beta Road, Alpha Road", network)
+    result = reconstruct_gazette_route(parsed, network)
+
+    direction = result["directions"][0]
+    assert direction["status"] == "connected_road_sequence_candidate_needs_review"
+    assert direction["selected_road_anchors"][0]["selected_feature_id"] == "road-b"
+    assert direction["selected_road_anchors"][1]["selected_feature_id"] == "road-a"
