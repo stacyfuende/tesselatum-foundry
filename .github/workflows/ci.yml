@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [test/gazette-route-render-ci]
   # Validate proposed changes before merge. The full integration suite is not
   # repeated on the merge commit: that would run the same Docker/PostGIS suite
   # twice for a normal pull-request merge.
