@@ -133,6 +133,8 @@ def test_route_scoped_query_requests_only_way_ids_and_referencing_restrictions()
     assert "way(id:100,200)" in query
     assert "rel(bw.routeways)" in query
     assert "way(r.restrictions)" in query
+    assert "\\n" not in query
+    assert "\n" in query
     assert "bbox" not in query
     with pytest.raises(ValueError):
         build_overpass_way_ids_query([0])
