@@ -33,7 +33,7 @@ Preserve every source feature ID and all original properties. In particular, ins
 - Access: `bus`, `psv`, `motor_vehicle`, `vehicle`, and `access`.
 - Grade separation: `layer`, `bridge`, and `tunnel`.
 - Turn restrictions, if supplied as a separate relation layer or extract.
-- Geometry validity, coordinate extent, connectedness and source lineage.
+- Geometry validity, coordinate extent, endpoint topology and source lineage.
 
 Missing tags mean **unknown**, not permitted. An empty turn-restriction collection means only that no restrictions were supplied in this input; it is not proof that no restrictions exist. The graph reconstruction API must fail closed when explicit, unapplied turn restrictions are supplied.
 
@@ -59,12 +59,19 @@ Missing tags mean **unknown**, not permitted. An empty turn-restriction collecti
 
 ## Implemented structural audit
 
-Foundry now includes a non-mutating GeoJSON audit at
+Foundry includes a non-mutating GeoJSON audit at
 `tessellatum_foundry.planning.road_network_audit.audit_road_network_source`.
 It checks FeatureCollection structure, line geometry, WGS 84 coordinate bounds,
 stable feature identifiers, duplicate identifiers, and coverage of selected
 name, direction, access and grade-separation tags. It reports unknown or
 unrecognized direction values without treating them as permission.
+
+The audit also reports a diagnostic endpoint-topology summary: valid line-part
+count, unique exact-coordinate endpoints, degree-one endpoints and connected
+components formed by exact 2D endpoint equality. It deliberately performs no
+coordinate snapping. Near-coincident endpoints can therefore remain separate;
+crossings, grade separation, routability and legal connectivity are not
+established by this diagnostic.
 
 The audit result uses:
 
@@ -73,6 +80,6 @@ The audit result uses:
 
 `ready_for_review` is not a routing approval. The audit does not establish
 network completeness, positional accuracy, road legality, turn-restriction
-coverage, connectedness, or historical validity. Those remain separate review
-and validation steps. The regression tests use synthetic fixtures only; they
-are not measurements of the Nairobi archive.
+coverage, full graph connectedness, or historical validity. The regression
+tests use synthetic fixtures only; they are not measurements of the Nairobi
+archive.
