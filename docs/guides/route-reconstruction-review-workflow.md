@@ -66,3 +66,24 @@ These are target contracts, not claims that the endpoints currently exist. The c
 - Preserve rejected candidates and analyst rationale; do not silently overwrite decisions.
 - Do not publish a route with unresolved required instructions as a complete approved route.
 - Large source datasets belong in configured object storage, not Git history or the application database.
+
+
+## Reconstructing from immutable OSM acquisition Artifacts
+
+The authenticated `POST /v1/network/gazette/reconstruct` endpoint accepts either the existing inline `network` FeatureCollection or a pair of immutable Foundry Artifact references. The Artifact form is preferred for repeatable, source-backed work:
+
+```json
+{
+  "parsed_route": { "...": "previously parsed Gazette route" },
+  "network_artifacts": {
+    "roads": { "artifact_id": "osm.<acquisition-id>.roads", "version": "1.0.0" },
+    "restrictions": { "artifact_id": "osm.<acquisition-id>.restrictions", "version": "1.0.0" }
+  }
+}
+```
+
+The API verifies both Artifact checksums on read, requires the canonical Foundry spatial FeatureCollection media type and EPSG:4326 CRS for roads, requires the OSM restriction-collection role for the restriction Artifact, and rejects pairs whose acquisition IDs differ. It supplies the archived restriction relations to graph reconstruction and returns source lineage (Artifact IDs, versions, checksums, acquisition timestamp/AOI, ODbL licence and attribution).
+
+The endpoint does not auto-approve candidate geometry. The response remains `candidate_needs_review` where a candidate can be constructed, and `geometry_is_operationally_verified` remains false. Restriction coverage is bounded by the original acquisition AOI; an empty or absent restriction set is not evidence that no restriction exists. OSM access tags are not legal authority for bus access. Gazette source transcription, route direction, geometry, junctions, access and data licensing still require human review.
+
+The inline `network` form remains supported for controlled tests and small, already-reviewed inputs. Do not treat inline JSON as equivalent to a durable, independently traceable acquisition unless its provenance is separately recorded.
