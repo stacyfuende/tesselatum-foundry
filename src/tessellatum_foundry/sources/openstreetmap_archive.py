@@ -63,7 +63,7 @@ class OpenStreetMapArtifactArchive:
             created_by=created_by,
             media_type="application/vnd.tessellatum.spatial-feature-collection+json",
             format_name="geojson",
-            spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": "4326"},
+            spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
                      "geometry_types": ["LineString"]},
             rights=rights,
             metadata={**common_metadata, "artifact_role": "derived_road_network",
