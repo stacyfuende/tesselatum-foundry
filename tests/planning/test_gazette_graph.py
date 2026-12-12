@@ -617,7 +617,7 @@ def test_multiple_intermediate_anchors_are_visited_in_gazette_sequence():
     market_index = next(i for i, point in enumerate(coordinates) if abs(point[0] - 36.818) < 0.00001)
 
     assert direction["status"] == "connected_road_sequence_candidate_needs_review"
-    assert [item["sequence"] for item in direction["intermediate_place_anchors"]] == [1, 2]
+    assert [item["instruction_sequence"] for item in direction["intermediate_place_anchors"]] == [1, 2]
     assert gpo_index < market_index
 
 
