@@ -7,13 +7,21 @@ from typing import Any
 
 from tessellatum_foundry.sources.openstreetmap import OSMExtract
 from tessellatum_foundry.storage.artifacts import FileSystemArtifactStore
+from tessellatum_foundry.storage.evidence import EvidenceRecordStore
 
 
 class OpenStreetMapArtifactArchive:
     """Archive raw OSM bytes and derived road/restriction artifacts."""
 
-    def __init__(self, artifact_store: FileSystemArtifactStore) -> None:
+    def __init__(
+        self,
+        artifact_store: FileSystemArtifactStore,
+        evidence_store: EvidenceRecordStore | None = None,
+    ) -> None:
         self.artifact_store = artifact_store
+        self.evidence_store = evidence_store or EvidenceRecordStore(
+            artifact_store.root / "evidence", artifact_store.contracts
+        )
 
     def persist(self, extract: OSMExtract, *, created_by: str) -> dict[str, Any]:
         """Persist the acquisition without mutating or replacing prior versions."""
@@ -94,12 +102,58 @@ class OpenStreetMapArtifactArchive:
             rights=rights,
             metadata={**common_metadata, "artifact_role": "acquisition_manifest"},
         )
+        created_at = acquisition["retrieved_at"]
+        source_record = self.evidence_store.put_record({
+            "record_type": "source",
+            "record_id": "openstreetmap",
+            "version": version,
+            "created_at": created_at,
+            "created_by": created_by,
+            "payload": {
+                "source_type": "geospatial_database",
+                "publisher": "OpenStreetMap contributors",
+                "uri": "https://www.openstreetmap.org/",
+                "licence": "ODbL-1.0",
+                "description": "Collaboratively maintained global geographic database.",
+            },
+        })
+        artifact_records = [raw, roads, restrictions, manifest_artifact]
+        acquisition_record = self.evidence_store.put_record({
+            "record_type": "acquisition",
+            "record_id": acquisition_id,
+            "version": version,
+            "created_at": created_at,
+            "created_by": created_by,
+            "source_ref": {
+                "record_id": source_record["record_id"],
+                "version": source_record["version"],
+            },
+            "payload": {
+                "retrieved_at": acquisition["retrieved_at"],
+                "source_timestamp": acquisition["source_timestamp"],
+                "artifact_refs": [
+                    {"artifact_id": artifact["artifact_id"], "version": artifact["version"]}
+                    for artifact in artifact_records
+                ],
+                "collector": acquisition["collector"],
+                "parameters": {
+                    "endpoint": acquisition["endpoint"],
+                    "query": acquisition["query"],
+                    "query_sha256": acquisition["query_sha256"],
+                    "area_of_interest_wgs84": acquisition["area_of_interest_wgs84"],
+                    "raw_response_sha256": acquisition["raw_response_sha256"],
+                },
+                "coverage_notes": acquisition["coverage_notes"],
+            },
+        })
         return {
             "acquisition_id": acquisition_id,
             "raw": raw,
             "roads": roads,
             "restrictions": restrictions,
             "manifest": manifest_artifact,
+            "source_record": source_record,
+            "acquisition_record": acquisition_record,
         }
 
     @staticmethod
