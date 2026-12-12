@@ -18,7 +18,7 @@ from pathlib import Path
 from pyproj import CRS
 from shapely.geometry import shape
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from tessellatum_foundry import LocalFoundry
 from tessellatum_foundry.storage.artifacts import ArtifactIntegrityError
@@ -370,10 +370,17 @@ def create_server(
                 if len(parts) != 2 or not all(parts) or any(part in {".", ".."} for part in parts):
                     self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "Use an exact artifact ID and version."}})
                     return
-                artifact_id, version = parts
-                if len(artifact_id) > 255 or len(version) > 128 or not all(
-                    all(ch.isalnum() or ch in "._:-" for ch in part)
-                    for part in parts
+                # Decode each URL path segment only after splitting, so an
+                # encoded slash cannot change the route structure.
+                artifact_id, version = (unquote(part) for part in parts)
+                if (
+                    len(artifact_id) > 255
+                    or len(version) > 128
+                    or any(ch in artifact_id + version for ch in "/\\\\")
+                    or not all(
+                        all(ch.isalnum() or ch in "._:-+" for ch in part)
+                        for part in (artifact_id, version)
+                    )
                 ):
                     self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "Artifact ID or version contains unsupported characters."}})
                     return
