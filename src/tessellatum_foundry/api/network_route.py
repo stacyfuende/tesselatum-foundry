@@ -245,7 +245,7 @@ def create_server(
                     })
                 return
             if endpoint == "/v1/network/gazette/parse":
-                allowed = {"source", "route", "outbound_text", "return_text", "network"}
+                allowed = {"source", "route", "outbound_text", "return_text", "network", "gazetteer"}
                 required = {"source", "route", "outbound_text"}
                 if (
                     not isinstance(request, dict)
@@ -255,7 +255,7 @@ def create_server(
                     self._json(400, {
                         "error": {
                             "code": "invalid_request",
-                            "message": "Request needs source, route, outbound_text, and optional return_text and network.",
+                            "message": "Request needs source, route, outbound_text, and optional return_text, network and gazetteer.",
                         }
                     })
                     return
