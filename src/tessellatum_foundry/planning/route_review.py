@@ -157,7 +157,7 @@ def record_candidate_decision(
 
 
 def route_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
-    """Summarize the human-review gate without claiming network validity."""
+    """Summarize road selection separately from unresolved non-road evidence."""
     if not isinstance(queue, dict) or queue.get("workflow") != "gazette-route-reconstruction-review":
         raise ValueError("queue is not a supported route review queue.")
     unresolved = [
@@ -168,11 +168,18 @@ def route_review_readiness(queue: dict[str, Any]) -> dict[str, Any]:
         item["instruction_id"] for item in queue["instructions"]
         if item["status"] == "selected"
     ]
+    non_road = queue.get("non_road_instructions", [])
+    unresolved_non_road = [
+        item["instruction_id"] for item in non_road
+        if item.get("status") != "resolved"
+    ]
     return {
-        "status": "instructions_selected" if not unresolved else "review_required",
+        "status": "road_instructions_selected" if not unresolved else "review_required",
         "selected_instruction_ids": selected,
         "unresolved_instruction_ids": unresolved,
+        "unresolved_non_road_instruction_ids": unresolved_non_road,
         "ready_for_network_reconstruction": not unresolved,
+        "ready_for_complete_route": not unresolved and not unresolved_non_road,
         "network_validation_status": "not_run",
         "route_approval_status": "not_approved",
     }
@@ -208,33 +215,46 @@ def build_direction_review_queues(parsed_route: dict[str, Any]) -> list[dict[str
         if not isinstance(source_instructions, list) or not source_instructions:
             raise ValueError(f"{label} direction must contain ordered instructions.")
         resolutions = []
+        non_road_instructions = []
         for sequence, instruction in enumerate(source_instructions):
             if not isinstance(instruction, dict):
                 raise ValueError(f"{label} instruction {sequence} must be an object.")
+            instruction_id = f"{label}-{sequence:04d}"
+            if instruction.get("instruction_type") != "road":
+                non_road_instructions.append({
+                    "instruction_id": instruction_id,
+                    "sequence": sequence,
+                    "source_text": instruction.get("source_text"),
+                    "instruction_type": instruction.get("instruction_type", "unknown"),
+                    "status": "unresolved",
+                    "note": "Requires landmark, junction or terminal resolution; not consumed as a road edge.",
+                })
+                continue
             candidates = []
-            if instruction.get("instruction_type") == "road":
-                matches = instruction.get("matches", [])
-                if not isinstance(matches, list):
-                    raise ValueError(f"Matches for {label} instruction {sequence} must be a list.")
-                for match in matches:
-                    if not isinstance(match, dict):
-                        continue
-                    feature_id = match.get("feature_id")
-                    if not isinstance(feature_id, (str, int)) or isinstance(feature_id, bool):
-                        continue
-                    candidates.append({
-                        "source_id": str(feature_id),
-                        "matched_aliases": [{
-                            "field": match.get("match_attribute"),
-                            "value": match.get("matched_name"),
-                        }],
-                    })
+            matches = instruction.get("matches", [])
+            if not isinstance(matches, list):
+                raise ValueError(f"{label} instruction {sequence} matches must be a list.")
+            for match in matches:
+                if not isinstance(match, dict):
+                    continue
+                feature_id = match.get("feature_id")
+                if not isinstance(feature_id, (str, int)) or isinstance(feature_id, bool):
+                    continue
+                candidates.append({
+                    "source_id": str(feature_id),
+                    "matched_aliases": [{
+                        "field": match.get("match_attribute"),
+                        "value": match.get("matched_name"),
+                    }],
+                })
             resolutions.append({
-                "instruction_id": f"{label}-{sequence:04d}",
+                "instruction_id": instruction_id,
                 "instruction": instruction.get("source_text"),
                 "status": instruction.get("resolution_status", "unresolved"),
                 "candidates": candidates,
             })
+        if not resolutions:
+            raise ValueError("Direction contains no road instructions to review.")
         queue = build_route_review_queue(route_id, label, resolutions)
         queue["route_specification"] = {
             "source": deepcopy(parsed_route.get("source", {})),
@@ -242,5 +262,6 @@ def build_direction_review_queues(parsed_route: dict[str, Any]) -> list[dict[str
             "direction": deepcopy(direction),
         }
         queue["source_route_status"] = parsed_route.get("status")
+        queue["non_road_instructions"] = non_road_instructions
         queues.append(queue)
     return queues
