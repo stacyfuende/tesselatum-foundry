@@ -146,7 +146,7 @@ def test_waypoint_segments_cannot_use_unrelated_named_shortcut():
     network = _ordered_network()
     network["features"].append({
         "type": "Feature", "id": "shortcut",
-        "geometry": {"type": "LineString", "coordinates": [[36.805, -1.3], [36.825, -1.3]]},
+        "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [36.82, -1.3]]},
         "properties": {"name": "Unlisted Shortcut Road"},
     })
     result = reconstruct_instruction_waypoint_segments(_ordered_parsed(), network)
