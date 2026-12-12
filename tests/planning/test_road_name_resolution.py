@@ -28,14 +28,31 @@ def test_single_exact_candidate_is_not_approved_or_geocoded():
     assert result["candidates"] == [{
         "feature_index": 0,
         "source_id": "way/100",
-        "matched_field": "name",
-        "matched_value": "Ronald Ngala Street",
+        "matched_aliases": [{"field": "name", "value": "Ronald Ngala Street"}],
     }]
     assert result["approved"] is False
     assert "coordinate" not in result
 
 
-def test_multiple_exact_candidates_remain_ambiguous():
+def test_multiple_matching_aliases_on_one_feature_remain_one_candidate():
+    features = [{
+        "type": "Feature",
+        "id": "way/100",
+        "properties": {
+            "name": "OTC Road",
+            "name:en": "OTC Road",
+            "alt_name": "OTC Road",
+        },
+    }]
+
+    result = resolve_road_instruction_name("OTC Road", features)
+
+    assert result["status"] == "candidate"
+    assert len(result["candidates"]) == 1
+    assert len(result["candidates"][0]["matched_aliases"]) == 3
+
+
+def test_multiple_exact_feature_candidates_remain_ambiguous():
     features = [
         {"type": "Feature", "id": "way/1", "properties": {"name": "OTC Road"}},
         {"type": "Feature", "id": "way/2", "properties": {"alt_name": "OTC Road"}},
