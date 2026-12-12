@@ -95,3 +95,21 @@ Authorization: Bearer <service-token>
 ```
 
 This is an authenticated service API for a trusted backend, not a direct browser or live ChatGPT connector. The service still uses a single service identity; production integration must add host-side user/project authorization, TLS, ingress rate limits and an appropriate storage boundary. Large Artifact ingestion remains separate work.
+
+
+## Authenticated bounded spatial Artifact ingestion
+
+The service now exposes `POST /v1/spatial/artifacts` for creating immutable input Artifacts. This is a GeoJSON FeatureCollection ingestion path, not a general-purpose geospatial file service.
+
+Request contract:
+
+- Bearer service-token authentication is required.
+- `Content-Type` must be `application/vnd.tessellatum.spatial-feature-collection+json`.
+- `X-Foundry-CRS` is required; the CRS must be resolvable by PROJ. The service records an authority/code identifier when available, otherwise WKT2.
+- The body must include a non-empty GeoJSON FeatureCollection and a declared `Content-Length` between 1 byte and 20 MiB. Chunked/transfer-encoded uploads are rejected.
+- Empty-only geometries and malformed geometry objects are rejected. Null geometries are counted; invalid non-empty geometries are retained with an invalid count so downstream inspection/validation can make the quality issue visible.
+- Optional `X-Foundry-Source-URI`, `X-Foundry-License` and `X-Foundry-Attribution` headers preserve source and rights metadata. The source URI, when supplied, must be an absolute HTTP(S) URL.
+
+On success the service returns 201, a generated immutable Artifact reference, its recorded checksum and a compact ingest summary. The response's checksum indicator means the checksum was recorded by the Artifact store; read-time verification is performed when the Artifact is subsequently read or inspected. Uploads can then be passed to `POST /v1/spatial/operations/execute` using `input_artifact`, avoiding repeated GeoJSON transfer.
+
+Errors include 400 for missing/invalid request framing or missing CRS, 401 for invalid credentials, 413 for uploads above 20 MiB, 415 for unsupported media type, and 422 for malformed or unusable spatial content/CRS. This endpoint does not stream, accept arbitrary shapefiles/GeoPackages/PBFs, perform bulk imports, or provide presigned object storage. The single service-token boundary still requires a trusted host backend to enforce per-user/project authorization, TLS and ingress rate limiting.
