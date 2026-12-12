@@ -23,12 +23,53 @@ def validate_gazette_candidate(
     roads: dict[str, Any],
     *,
     source_tolerance_m: float = 2.0,
+    required_place_anchors: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Validate geometry integrity and traceability to cited source road features."""
+    """Validate source coverage and, when supplied, approved place-anchor passage/order."""
     if not isinstance(source_tolerance_m, (int, float)) or isinstance(source_tolerance_m, bool):
         raise GazetteValidationError("source_tolerance_m must be a positive finite number.")
     if not math.isfinite(source_tolerance_m) or source_tolerance_m <= 0 or source_tolerance_m > 20:
         raise GazetteValidationError("source_tolerance_m must be greater than 0 and at most 20 metres.")
+    if required_place_anchors is not None:
+        if not isinstance(required_place_anchors, list) or len(required_place_anchors) > 102:
+            raise GazetteValidationError("required_place_anchors must be a list of at most 102 records.")
+        if required_place_anchors:
+            if (
+                required_place_anchors[0].get("position") != "route_start"
+                or required_place_anchors[-1].get("position") != "route_end"
+                or sum(item.get("position") == "route_start" for item in required_place_anchors if isinstance(item, dict)) != 1
+                or sum(item.get("position") == "route_end" for item in required_place_anchors if isinstance(item, dict)) != 1
+            ):
+                raise GazetteValidationError("Place anchor sequence must begin with one route_start and end with one route_end.")
+        previous_sequence = None
+        for index, anchor in enumerate(required_place_anchors):
+            if not isinstance(anchor, dict):
+                raise GazetteValidationError(f"Required place anchor {index} must be an object.")
+            if anchor.get("position") not in {"route_start", "intermediate", "route_end"}:
+                raise GazetteValidationError(f"Required place anchor {index} has an unsupported position.")
+            if not isinstance(anchor.get("source_id"), str) or not anchor["source_id"].strip():
+                raise GazetteValidationError(f"Required place anchor {index} needs a source_id.")
+            coordinates = anchor.get("coordinates")
+            if (
+                not isinstance(coordinates, list) or len(coordinates) != 2
+                or any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in coordinates)
+                or not (-180 <= coordinates[0] <= 180 and -90 <= coordinates[1] <= 90)
+            ):
+                raise GazetteValidationError(f"Required place anchor {index} needs finite WGS84 longitude/latitude coordinates.")
+            tolerance = anchor.get("max_snap_distance_m")
+            if (
+                isinstance(tolerance, bool) or not isinstance(tolerance, (int, float))
+                or not math.isfinite(tolerance) or not 0 < tolerance <= 1000
+            ):
+                raise GazetteValidationError(f"Required place anchor {index} needs a snap tolerance greater than 0 and at most 1000 metres.")
+            if anchor["position"] == "intermediate":
+                sequence = anchor.get("sequence")
+                if isinstance(sequence, bool) or not isinstance(sequence, int):
+                    raise GazetteValidationError(f"Intermediate place anchor {index} needs an integer Gazette instruction sequence.")
+                if previous_sequence is not None and sequence <= previous_sequence:
+                    raise GazetteValidationError("Intermediate place anchors must be supplied in strictly increasing Gazette instruction order.")
+                previous_sequence = sequence
+
     for label, collection in (("candidate", candidate), ("roads", roads)):
         if not isinstance(collection, dict) or collection.get("type") != "FeatureCollection":
             raise GazetteValidationError(f"{label} must be a GeoJSON FeatureCollection.")
@@ -51,7 +92,11 @@ def validate_gazette_candidate(
         "source_feature_references_resolve": True,
         "geometry_covered_by_cited_sources": True,
     }
+    if required_place_anchors is not None:
+        checks["approved_place_anchors_present"] = True
+        checks["approved_place_anchor_order_preserved"] = True
     issues: list[dict[str, Any]] = []
+    place_anchor_checks: list[dict[str, Any]] = []
     validated_features = 0
     total_length_m = 0.0
     source_tolerance = float(source_tolerance_m)
@@ -129,6 +174,87 @@ def validate_gazette_candidate(
         total_length_m += projected_candidate.length
         validated_features += 1
 
+    if required_place_anchors is not None:
+        if len(candidate["features"]) != 1:
+            checks["approved_place_anchors_present"] = False
+            checks["approved_place_anchor_order_preserved"] = False
+            issues.append({
+                "code": "place_anchor_validation_requires_one_direction_geometry",
+                "candidate_feature_count": len(candidate["features"]),
+            })
+        else:
+            feature = candidate["features"][0]
+            geometry_data = feature.get("geometry") if isinstance(feature, dict) else None
+            try:
+                anchor_geometry = shape(geometry_data) if isinstance(geometry_data, dict) else None
+            except Exception:
+                anchor_geometry = None
+            if not isinstance(anchor_geometry, LineString) or anchor_geometry.is_empty or not anchor_geometry.is_valid:
+                checks["approved_place_anchors_present"] = False
+                checks["approved_place_anchor_order_preserved"] = False
+                issues.append({"code": "place_anchor_validation_candidate_geometry_invalid"})
+            else:
+                lon, lat = anchor_geometry.centroid.x, anchor_geometry.centroid.y
+                local_crs = CRS.from_proj4(
+                    f"+proj=aeqd +lat_0={lat:.8f} +lon_0={lon:.8f} +datum=WGS84 +units=m +no_defs"
+                )
+                project = Transformer.from_crs("EPSG:4326", local_crs, always_xy=True).transform
+                projected_line = transform(project, anchor_geometry)
+                previous_measure = None
+                for anchor in required_place_anchors:
+                    point = transform(project, shape({
+                        "type": "Point", "coordinates": anchor["coordinates"]
+                    }))
+                    distance_m = float(projected_line.distance(point))
+                    measure_m = float(projected_line.project(point))
+                    tolerance = float(anchor["max_snap_distance_m"])
+                    present = distance_m <= tolerance
+                    if not present:
+                        checks["approved_place_anchors_present"] = False
+                        issues.append({
+                            "code": "approved_place_anchor_not_on_candidate_geometry",
+                            "source_id": anchor["source_id"],
+                            "position": anchor["position"],
+                            "distance_to_candidate_m": round(distance_m, 3),
+                            "max_snap_distance_m": tolerance,
+                        })
+                    endpoint_ok = True
+                    if anchor["position"] == "route_start":
+                        endpoint_ok = measure_m <= tolerance
+                    elif anchor["position"] == "route_end":
+                        endpoint_ok = projected_line.length - measure_m <= tolerance
+                    if not endpoint_ok:
+                        checks["approved_place_anchors_present"] = False
+                        issues.append({
+                            "code": "candidate_endpoint_not_at_approved_place_anchor",
+                            "source_id": anchor["source_id"],
+                            "position": anchor["position"],
+                            "along_route_distance_m": round(measure_m, 3),
+                            "candidate_length_m": round(projected_line.length, 3),
+                            "max_snap_distance_m": tolerance,
+                        })
+                    order_ok = previous_measure is None or measure_m >= previous_measure - 0.01
+                    if not order_ok:
+                        checks["approved_place_anchor_order_preserved"] = False
+                        issues.append({
+                            "code": "approved_place_anchor_order_not_preserved",
+                            "source_id": anchor["source_id"],
+                            "position": anchor["position"],
+                            "along_route_distance_m": round(measure_m, 3),
+                            "previous_anchor_along_route_distance_m": round(previous_measure, 3),
+                        })
+                    place_anchor_checks.append({
+                        "source_id": anchor["source_id"],
+                        "position": anchor["position"],
+                        "instruction_sequence": anchor.get("sequence"),
+                        "distance_to_candidate_m": round(distance_m, 3),
+                        "along_route_distance_m": round(measure_m, 3),
+                        "max_snap_distance_m": tolerance,
+                        "present": present and endpoint_ok,
+                        "order_preserved": order_ok,
+                    })
+                    previous_measure = measure_m
+
     passed = (
         bool(candidate["features"])
         and validated_features == len(candidate["features"])
@@ -138,6 +264,13 @@ def validate_gazette_candidate(
             "source_feature_references_resolve",
             "geometry_covered_by_cited_sources",
         ))
+        and (
+            required_place_anchors is None
+            or all(checks[key] for key in (
+                "approved_place_anchors_present",
+                "approved_place_anchor_order_preserved",
+            ))
+        )
     )
     return {
         "status": "passed_structural_source_checks" if passed else "failed_or_incomplete",
@@ -147,8 +280,9 @@ def validate_gazette_candidate(
         "candidate_length_m": round(total_length_m, 2),
         "source_tolerance_m": source_tolerance,
         "issues": issues,
+        "place_anchor_checks": place_anchor_checks,
         "limitations": [
-            "This validation checks geometry integrity and proximity to cited source-road geometries only.",
+            "This validation checks geometry integrity, cited-source coverage and any supplied approved place-anchor passage/order constraints.",
             "It does not independently certify turn legality, one-way compliance, bus access, Gazette transcription, or operational service.",
             "OSM coverage and tags are incomplete evidence; unknown remains unknown.",
             "A passing report is not route approval. Human review and authoritative operational checks remain required.",
