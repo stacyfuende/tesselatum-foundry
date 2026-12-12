@@ -18,6 +18,44 @@ class GazetteValidationError(ValueError):
     """Invalid candidate or source-network validation input."""
 
 
+def build_required_place_anchor_sequence(
+    place_anchor_constraints: dict[str, Any], direction: str
+) -> list[dict[str, Any]]:
+    """Order immutable approved place anchors for one route direction."""
+    if not isinstance(place_anchor_constraints, dict):
+        raise GazetteValidationError("place_anchor_constraints must be an object.")
+    if direction not in {"outbound", "return"}:
+        raise GazetteValidationError("Candidate direction must be outbound or return.")
+    terminals = place_anchor_constraints.get("approved_terminal_anchors")
+    intermediates = place_anchor_constraints.get("approved_intermediate_anchors", [])
+    if (
+        not isinstance(terminals, dict)
+        or not all(isinstance(terminals.get(role), dict) for role in ("origin", "destination"))
+        or not isinstance(intermediates, list)
+        or len(intermediates) > 100
+        or any(not isinstance(anchor, dict) for anchor in intermediates)
+    ):
+        raise GazetteValidationError("Approved terminal or intermediate place-anchor lineage is incomplete.")
+    seen_sequences = set()
+    for anchor in intermediates:
+        sequence = anchor.get("sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence in seen_sequences:
+            raise GazetteValidationError("Approved intermediate place anchors need unique integer Gazette instruction sequences.")
+        seen_sequences.add(sequence)
+    start_role, end_role = (
+        ("destination", "origin") if direction == "return"
+        else ("origin", "destination")
+    )
+    return [
+        {**terminals[start_role], "position": "route_start"},
+        *[
+            {**anchor, "position": "intermediate"}
+            for anchor in sorted(intermediates, key=lambda item: item["sequence"])
+        ],
+        {**terminals[end_role], "position": "route_end"},
+    ]
+
+
 def validate_gazette_candidate(
     candidate: dict[str, Any],
     roads: dict[str, Any],
