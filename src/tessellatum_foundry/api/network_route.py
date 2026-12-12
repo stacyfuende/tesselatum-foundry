@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import math
 import os
 import threading
 import uuid
@@ -55,6 +56,7 @@ _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _LEGS_MEDIA = "application/vnd.tessellatum.network-route-legs+json"
 _WGS84 = {"authority": "EPSG", "code": 4326}
 _MAX_BODY_BYTES = 2 * 1024 * 1024
+_MAX_ARTIFACT_UPLOAD_BYTES = 20 * 1024 * 1024
 _ALLOWED_PARAMETERS = {
     "travel_profile",
     "objective",
@@ -510,6 +512,7 @@ def create_server(
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
                         "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
                         "spatial_operation_execute": {"method": "POST", "path": "/v1/spatial/operations/execute", "authentication": "Bearer token required"},
+                        "spatial_artifact_upload": {"method": "POST", "path": "/v1/spatial/artifacts", "authentication": "Bearer token required", "max_bytes": _MAX_ARTIFACT_UPLOAD_BYTES},
                         "spatial_artifact_inspect": {"method": "GET", "path": "/v1/spatial/artifacts/{artifact_id}/{version}/inspect", "authentication": "Bearer token required"},
                     },
                     "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
@@ -560,6 +563,7 @@ def create_server(
                 "/v1/network/gazette/waypoints/instructions/reconstruct",
                 "/v1/spatial/operations/plan",
                 "/v1/spatial/operations/execute",
+                "/v1/spatial/artifacts",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -575,6 +579,111 @@ def create_server(
                         }
                     },
                 )
+                return
+            if endpoint == "/v1/spatial/artifacts":
+                if self.headers.get_content_type() != _ROUTE_MEDIA:
+                    self._json(415, {"error": {"code": "unsupported_media_type", "message": f"Send {_ROUTE_MEDIA}."}})
+                    return
+                raw_length = self.headers.get("Content-Length")
+                try:
+                    length = int(raw_length) if raw_length is not None else -1
+                except ValueError:
+                    length = -1
+                if length < 1 or length > _MAX_ARTIFACT_UPLOAD_BYTES:
+                    status = 413 if length > _MAX_ARTIFACT_UPLOAD_BYTES else 400
+                    self._json(status, {"error": {"code": "invalid_content_length", "message": "Artifact upload must be between 1 byte and 20 MiB."}})
+                    return
+                crs_header = self.headers.get("X-Foundry-CRS", "").strip()
+                if not crs_header:
+                    self._json(400, {"error": {"code": "missing_crs", "message": "Supply the source coordinate reference system in X-Foundry-CRS."}})
+                    return
+                try:
+                    payload = self.rfile.read(length)
+                    collection = json.loads(payload.decode("utf-8"))
+                    if not isinstance(collection, dict) or collection.get("type") != "FeatureCollection" or not isinstance(collection.get("features"), list) or not collection["features"]:
+                        raise ValueError("Upload must be a non-empty GeoJSON FeatureCollection.")
+                    crs = CRS.from_user_input(crs_header)
+                    authority = crs.to_authority(min_confidence=100)
+                    crs_metadata = (
+                        {"authority": authority[0], "code": int(authority[1]) if authority[1].isdigit() else authority[1]}
+                        if authority else {"wkt2": crs.to_wkt(version="WKT2_2019")}
+                    )
+                    geometry_types = set()
+                    bounds = None
+                    null_count = 0
+                    invalid_count = 0
+                    for feature in collection["features"]:
+                        if not isinstance(feature, dict) or feature.get("type") != "Feature":
+                            raise ValueError("FeatureCollection contains a malformed Feature.")
+                        geometry = feature.get("geometry")
+                        if geometry is None:
+                            null_count += 1
+                            continue
+                        if not isinstance(geometry, dict):
+                            raise ValueError("Feature geometry must be a GeoJSON geometry object or null.")
+                        parsed = shape(geometry)
+                        geometry_types.add(parsed.geom_type)
+                        if parsed.is_empty:
+                            continue
+                        if not parsed.is_valid:
+                            invalid_count += 1
+                        current = parsed.bounds
+                        if not all(math.isfinite(value) for value in current):
+                            raise ValueError("Geometry coordinates must be finite.")
+                        bounds = current if bounds is None else (
+                            min(bounds[0], current[0]), min(bounds[1], current[1]),
+                            max(bounds[2], current[2]), max(bounds[3], current[3]),
+                        )
+                    if not geometry_types:
+                        raise ValueError("FeatureCollection contains no non-null geometries.")
+                    rights = {}
+                    source_uri = self.headers.get("X-Foundry-Source-URI", "").strip()
+                    if source_uri:
+                        parsed_uri = urlsplit(source_uri)
+                        if parsed_uri.scheme not in {"http", "https"} or not parsed_uri.netloc:
+                            raise ValueError("X-Foundry-Source-URI must be an absolute HTTP(S) URL.")
+                        rights["source_uri"] = source_uri
+                    license_id = self.headers.get("X-Foundry-License", "").strip()
+                    attribution = self.headers.get("X-Foundry-Attribution", "").strip()
+                    if license_id:
+                        rights["license_id"] = license_id
+                    if attribution:
+                        rights["attribution"] = attribution
+                    artifact = foundry.store_artifact(
+                        artifact_id=f"upload.{uuid.uuid4().hex}",
+                        version="1.0.0",
+                        content=payload,
+                        created_by="foundry-api-service",
+                        media_type=_ROUTE_MEDIA,
+                        format_name="GeoJSON FeatureCollection",
+                        spatial={
+                            "kind": "vector",
+                            "crs": crs_metadata,
+                            "bbox": list(bounds) if bounds is not None else None,
+                            "geometry_types": sorted(geometry_types),
+                        },
+                        rights=rights or None,
+                        metadata={
+                            "ingest": "authenticated_spatial_artifact_upload",
+                            "feature_count": len(collection["features"]),
+                            "null_geometry_count": null_count,
+                            "invalid_geometry_count": invalid_count,
+                        },
+                    )
+                    self._json(201, {
+                        "status": "stored",
+                        "artifact": artifact,
+                        "inspection": {
+                            "feature_count": len(collection["features"]),
+                            "geometry_types": sorted(geometry_types),
+                            "bounds": list(bounds) if bounds is not None else None,
+                            "null_geometry_count": null_count,
+                            "invalid_geometry_count": invalid_count,
+                            "content_checksum_verified": True,
+                        },
+                    })
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "spatial_artifact_upload_rejected", "message": str(error)}})
                 return
             if self.headers.get_content_type() != "application/json":
                 self._json(
