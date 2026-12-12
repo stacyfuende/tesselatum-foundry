@@ -1,7 +1,7 @@
-"""Prepare a stop-link graph from explicit GeoJSON linework.
+"""Prepare a directed stop-link graph from regional GeoJSON linework.
 
-Only shared line vertices form network junctions. Geometric crossings are not
-noded automatically; callers must provide topologically connected linework.
+Shapely nodes geometric intersections and projects stops onto nearby segments.
+The caller must still supply authoritative, access-filtered network data.
 """
 from __future__ import annotations
 
@@ -10,9 +10,16 @@ import math
 from collections import defaultdict
 from typing import Any
 
+from pyproj import CRS, Geod, Transformer
+from shapely.geometry import LineString, MultiPoint, Point, shape
+from shapely.ops import split, transform, unary_union
+
 
 class NetworkImportError(ValueError):
     """Invalid or unsupported network import input."""
+
+
+_GEOD = Geod(ellps="WGS84")
 
 
 def _number(value: Any, label: str) -> float:
@@ -22,13 +29,6 @@ def _number(value: Any, label: str) -> float:
     if not math.isfinite(value):
         raise NetworkImportError(f"{label} must be finite.")
     return value
-
-
-def _distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
-    lon1, lat1, lon2, lat2 = map(math.radians, (*a, *b))
-    dlat, dlon = lat2 - lat1, lon2 - lon1
-    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    return 6_371_008.8 * 2 * math.asin(min(1.0, math.sqrt(h)))
 
 
 def _coordinate(value: Any, label: str) -> tuple[float, float]:
@@ -52,6 +52,14 @@ def _feature_id(feature: dict[str, Any], index: int) -> str:
     return str(value).strip()
 
 
+def _xy(point: Point) -> tuple[float, float]:
+    return float(point.x), float(point.y)
+
+
+def _edge_distance(a: tuple[float, float], b: tuple[float, float]) -> float:
+    return abs(_GEOD.inv(a[0], a[1], b[0], b[1])[2])
+
+
 def _shortest_paths(graph, origin):
     distances = {origin: 0.0}
     queue = [(0.0, origin)]
@@ -73,10 +81,11 @@ def prepare_stop_graph(
     *,
     snap_tolerance_m: float = 100.0,
 ) -> dict[str, Any]:
-    """Convert connected GeoJSON linework into directed stop-to-stop cost links.
+    """Node a regional line network, snap stops to segments, and return directed links.
 
-    Distances are WGS84 geodesic segment lengths. Stops snap to the nearest
-    explicit line vertex, never to an inferred intersection or arbitrary segment.
+    Geometry is projected to a local azimuthal-equidistant CRS for topology and
+    snapping. Edge costs are WGS84 geodesic metres. One-way direction follows
+    each source line's coordinate order.
     """
     tolerance = _number(snap_tolerance_m, "snap_tolerance_m")
     if not 0 < tolerance <= 250:
@@ -91,85 +100,146 @@ def prepare_stop_graph(
     if not isinstance(stop_features, list) or not 2 <= len(stop_features) <= 50:
         raise NetworkImportError("stops must contain 2–50 point features.")
 
-    graph: dict[tuple[float, float], list[tuple[tuple[float, float], float]]] = defaultdict(list)
-    vertices: set[tuple[float, float]] = set()
+    source_lines = []
+    all_coords = []
     vertex_count = 0
     for index, feature in enumerate(line_features):
         if not isinstance(feature, dict) or feature.get("type") != "Feature":
             raise NetworkImportError(f"network.features[{index}] must be a GeoJSON Feature.")
-        geometry = feature.get("geometry") or {}
-        if not isinstance(geometry, dict):
-            raise NetworkImportError(f"network.features[{index}].geometry must be an object.")
-        kind = geometry.get("type")
-        if kind == "LineString":
-            lines = [geometry.get("coordinates")]
-        elif kind == "MultiLineString":
-            lines = geometry.get("coordinates")
-        else:
-            raise NetworkImportError(f"network.features[{index}] must be LineString or MultiLineString.")
+        geometry = feature.get("geometry")
         properties = feature.get("properties") or {}
-        if not isinstance(properties, dict):
-            raise NetworkImportError(f"network.features[{index}].properties must be an object.")
+        if not isinstance(geometry, dict) or not isinstance(properties, dict):
+            raise NetworkImportError(f"network.features[{index}] geometry and properties must be objects.")
+        kind = geometry.get("type")
+        if kind not in {"LineString", "MultiLineString"}:
+            raise NetworkImportError(f"network.features[{index}] must be LineString or MultiLineString.")
         one_way = properties.get("one_way", False)
         if not isinstance(one_way, bool):
             raise NetworkImportError(f"network.features[{index}].properties.one_way must be boolean.")
-        if not isinstance(lines, list):
+        raw = geometry.get("coordinates")
+        parts = [raw] if kind == "LineString" else raw
+        if not isinstance(parts, list) or not parts:
             raise NetworkImportError(f"network.features[{index}] has invalid coordinates.")
-        for part in lines:
+        for part in parts:
             if not isinstance(part, list) or len(part) < 2:
                 raise NetworkImportError(f"network.features[{index}] line parts need at least two vertices.")
             coords = [_coordinate(point, f"network.features[{index}]") for point in part]
             vertex_count += len(coords)
             if vertex_count > 5000:
                 raise NetworkImportError("Network input exceeds 5000 explicit vertices.")
-            vertices.update(coords)
-            for a, b in zip(coords, coords[1:]):
-                weight = _distance_m(a, b)
-                if weight <= 0:
-                    raise NetworkImportError("Network linework cannot contain zero-length segments.")
-                graph[a].append((b, weight))
-                if not one_way:
-                    graph[b].append((a, weight))
+            line = LineString(coords)
+            if line.is_empty or line.length == 0 or not line.is_valid:
+                raise NetworkImportError(f"network.features[{index}] contains invalid or zero-length linework.")
+            source_lines.append((line, one_way, str(feature.get("id", f"feature-{index}"))))
+            all_coords.extend(coords)
 
-    if len(vertices) < 2:
-        raise NetworkImportError("Network must contain at least two distinct vertices.")
-    parsed_stops = []
+    if not all_coords:
+        raise NetworkImportError("Network must contain line coordinates.")
+    lon0 = sum(point[0] for point in all_coords) / len(all_coords)
+    lat0 = sum(point[1] for point in all_coords) / len(all_coords)
+    if max(point[0] for point in all_coords) - min(point[0] for point in all_coords) > 5:
+        raise NetworkImportError("Network spans more than 5 degrees longitude; split it into regional imports.")
+    if max(point[1] for point in all_coords) - min(point[1] for point in all_coords) > 5:
+        raise NetworkImportError("Network spans more than 5 degrees latitude; split it into regional imports.")
+    local_crs = CRS.from_proj4(
+        f"+proj=aeqd +lat_0={lat0} +lon_0={lon0} +datum=WGS84 +units=m +no_defs"
+    )
+    forward = Transformer.from_crs("EPSG:4326", local_crs, always_xy=True).transform
+    inverse = Transformer.from_crs(local_crs, "EPSG:4326", always_xy=True).transform
+    projected_lines = [(transform(forward, line), one_way, source_id)
+                       for line, one_way, source_id in source_lines]
+
+    stop_records = []
     seen_ids = set()
     for index, feature in enumerate(stop_features):
         if not isinstance(feature, dict) or feature.get("type") != "Feature":
             raise NetworkImportError(f"stops.features[{index}] must be a GeoJSON Feature.")
-        geometry = feature.get("geometry") or {}
-        if not isinstance(geometry, dict) or geometry.get("type") != "Point":
-            raise NetworkImportError(f"stops.features[{index}] must have Point geometry.")
+        geometry = feature.get("geometry")
+        properties = feature.get("properties") or {}
+        if not isinstance(geometry, dict) or geometry.get("type") != "Point" or not isinstance(properties, dict):
+            raise NetworkImportError(f"stops.features[{index}] must have Point geometry and object properties.")
         stop_id = _feature_id(feature, index)
         if stop_id in seen_ids:
             raise NetworkImportError(f"Duplicate stop id: {stop_id}.")
         seen_ids.add(stop_id)
-        point = _coordinate(geometry.get("coordinates"), f"stops.features[{index}]")
-        nearest = min(vertices, key=lambda vertex: _distance_m(point, vertex))
-        snap_distance = _distance_m(point, nearest)
-        if snap_distance > tolerance:
-            raise NetworkImportError(
-                f"Stop {stop_id} is {snap_distance:.1f} m from the network, beyond snap tolerance."
-            )
-        properties = feature.get("properties") or {}
-        if not isinstance(properties, dict):
-            raise NetworkImportError(f"stops.features[{index}].properties must be an object.")
+        coordinate = _coordinate(geometry.get("coordinates"), f"stops.features[{index}]")
         name = properties.get("name", stop_id)
         if not isinstance(name, str) or not name.strip():
             raise NetworkImportError(f"stops.features[{index}].properties.name must be a non-empty string.")
-        parsed_stops.append({
+        stop_records.append((stop_id, name.strip(), Point(*forward(*coordinate))))
+
+    # unary_union nodes true geometric intersections. Its vertices are then
+    # inserted into each original directed source line before edge creation.
+    noded = unary_union([line for line, _, _ in projected_lines])
+    noded_vertices = set()
+    geometries = list(noded.geoms) if hasattr(noded, "geoms") else [noded]
+    for geometry in geometries:
+        if isinstance(geometry, LineString):
+            noded_vertices.update((float(x), float(y)) for x, y in geometry.coords)
+
+    snap_records = []
+    split_points_by_line = [[] for _ in projected_lines]
+    for stop_id, name, point in stop_records:
+        nearest_line = min((line for line, _, _ in projected_lines), key=lambda line: line.distance(point))
+        distance = nearest_line.distance(point)
+        if distance > tolerance:
+            raise NetworkImportError(
+                f"Stop {stop_id} is {distance:.1f} m from the network, beyond snap tolerance."
+            )
+        snapped = nearest_line.interpolate(nearest_line.project(point))
+        snapped_xy = _xy(snapped)
+        # Attach a stop to every coincident source line so shared junctions
+        # and overlapping carriageways retain their actual graph connectivity.
+        attached = 0
+        for line_index, (line, _, _) in enumerate(projected_lines):
+            if line.distance(snapped) <= 0.01:
+                split_points_by_line[line_index].append(snapped)
+                attached += 1
+        if not attached:
+            raise NetworkImportError(f"Stop {stop_id} could not be attached to a source line.")
+        lon, lat = inverse(*snapped_xy)
+        snap_records.append({
             "stop_id": stop_id,
-            "name": name.strip(),
-            "snapped_coordinate": [nearest[0], nearest[1]],
-            "snap_distance_m": round(snap_distance, 3),
-            "vertex": nearest,
+            "name": name,
+            "snapped_coordinate": [lon, lat],
+            "snap_distance_m": round(distance, 3),
+            "vertex": snapped_xy,
         })
 
+    graph = defaultdict(list)
+    for line_index, (line, one_way, source_id) in enumerate(projected_lines):
+        points = [Point(x, y) for x, y in noded_vertices if line.distance(Point(x, y)) <= 0.01]
+        points.extend(split_points_by_line[line_index])
+        if points:
+            try:
+                pieces = list(split(line, MultiPoint(points)).geoms)
+            except ValueError as error:
+                raise NetworkImportError(f"Could not split source line {source_id}: {error}") from error
+        else:
+            pieces = [line]
+        for piece in pieces:
+            if not isinstance(piece, LineString) or piece.length <= 0:
+                continue
+            coords = list(piece.coords)
+            # Restore source direction using projected measure along source line.
+            coords.sort(key=lambda xy: line.project(Point(xy)))
+            for a_xy, b_xy in zip(coords, coords[1:]):
+                a = tuple(map(float, a_xy))
+                b = tuple(map(float, b_xy))
+                a_lonlat, b_lonlat = inverse(*a), inverse(*b)
+                weight = _edge_distance(a_lonlat, b_lonlat)
+                if weight <= 0:
+                    continue
+                graph[a].append((b, weight))
+                if not one_way:
+                    graph[b].append((a, weight))
+
+    public_stops = [{key: value for key, value in stop.items() if key != "vertex"}
+                    for stop in snap_records]
     links = []
-    for stop in parsed_stops:
+    for stop in snap_records:
         distances = _shortest_paths(graph, stop["vertex"])
-        for destination in parsed_stops:
+        for destination in snap_records:
             if destination["stop_id"] == stop["stop_id"]:
                 continue
             cost = distances.get(destination["vertex"])
@@ -181,10 +251,6 @@ def prepare_stop_graph(
                     "one_way": True,
                 })
 
-    public_stops = [
-        {key: value for key, value in stop.items() if key != "vertex"}
-        for stop in parsed_stops
-    ]
     return {
         "status": "prepared",
         "stops": [{"stop_id": stop["stop_id"], "name": stop["name"]} for stop in public_stops],
@@ -192,18 +258,18 @@ def prepare_stop_graph(
         "diagnostics": {
             "source_feature_count": len(line_features),
             "explicit_vertex_count": vertex_count,
-            "unique_vertex_count": len(vertices),
+            "noded_vertex_count": len(noded_vertices),
             "snapped_stop_count": len(public_stops),
             "reachable_directed_link_count": len(links),
             "unreachable_stop_pairs": len(public_stops) * (len(public_stops) - 1) - len(links),
             "maximum_snap_distance_m": max(stop["snap_distance_m"] for stop in public_stops),
         },
         "limitations": [
-            "Only identical explicit line vertices are connected; crossing lines are not noded automatically.",
-            "Stops snap to the nearest explicit vertex, not to the nearest segment.",
-            "Link costs are geodesic distances along supplied vertices, not travel times or verified road costs.",
-            "One-way behavior is taken only from a boolean feature property named one_way.",
-            "This prepares candidate stop sequences; it does not prove legal access, demand, service feasibility, or transfer quality.",
-            "Send candidate stop sequences to network.route for provider-derived geometry and leg metrics.",
+            "Topology is noded in a local azimuthal-equidistant projection; imports spanning more than five degrees are rejected.",
+            "Stops snap to the nearest line segment; nearby parallel roads can still require an explicit access-side or network-edge selector.",
+            "Costs are geodesic segment distances, not travel times or verified road costs.",
+            "Direction is read only from a boolean one_way property and follows source coordinate order.",
+            "No access restrictions, turn restrictions, pedestrian transfer paths, service availability, demand, capacity, or licensing rights are inferred.",
+            "Source feature identifiers are retained for future provenance expansion but not yet emitted as per-edge lineage.",
         ],
     }
