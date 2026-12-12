@@ -75,6 +75,17 @@ def _unit_key(value: str) -> str:
     return " ".join(value.strip().lower().replace("_", " ").split())
 
 
+def _authority_declaration(crs: CRS) -> dict[str, Any]:
+    authority = crs.to_authority(min_confidence=100)
+    if authority is None:
+        raise SpatialOperationPlanningError(
+            "CRS has no unambiguous authority identifier; declare a CRS explicitly."
+        )
+    authority_name, code = authority
+    normalized_code: str | int = int(code) if code.isdigit() else code
+    return {"authority": authority_name, "code": normalized_code}
+
+
 def _linear_unit_factor(value: str) -> float:
     try:
         return _LINEAR_UNITS_TO_METRES[_unit_key(value)]
@@ -146,19 +157,11 @@ def plan_vector_buffer(
         )
 
     bounds = _feature_bounds(feature_collection)
-    source_ref = source.to_authority(min_confidence=100)
-    if source_ref is None:
-        raise SpatialOperationPlanningError(
-            "Input CRS has no unambiguous authority identifier; declare a CRS explicitly."
-        )
-    source_declaration = {"authority": source_ref[0], "code": source_ref[1]}
+    source_declaration = _authority_declaration(source)
 
     if source.is_geographic:
         measurement = _select_utm_crs(bounds)
-        target_ref = measurement.to_authority(min_confidence=100)
-        if target_ref is None:
-            raise SpatialOperationPlanningError("Selected measurement CRS has no authority code.")
-        measurement_declaration = {"authority": target_ref[0], "code": target_ref[1]}
+        measurement_declaration = _authority_declaration(measurement)
         axis_unit = measurement.axis_info[0].unit_name
         axis_factor = measurement.axis_info[0].unit_conversion_factor
         if not axis_factor or not math.isfinite(axis_factor):
