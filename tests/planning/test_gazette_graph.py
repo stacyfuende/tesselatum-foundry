@@ -167,3 +167,89 @@ def test_terminal_anchors_must_be_supplied_as_a_pair():
         assert "both route.origin_anchor and route.destination_anchor" in str(error)
     else:
         raise AssertionError("A single terminal anchor must not silently fall back to arbitrary road anchors.")
+
+
+def _place_gazetteer():
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature", "id": "place-kikuyu",
+                "geometry": {"type": "Point", "coordinates": [36.663, -1.245]},
+                "properties": {
+                    "name": "Kikuyu Town", "aliases": ["Kikuyu"],
+                    "source": "authoritative-terminal-register",
+                    "source_version": "2026-01", "licence": "CC-BY-4.0",
+                    "feature_type": "terminal",
+                },
+            },
+            {
+                "type": "Feature", "id": "place-eastleigh",
+                "geometry": {"type": "Point", "coordinates": [36.845, -1.276]},
+                "properties": {
+                    "name": "Eastleigh Section 3", "aliases": ["Eastleigh 3"],
+                    "source": "authoritative-terminal-register",
+                    "source_version": "2026-01", "licence": "CC-BY-4.0",
+                    "feature_type": "terminal",
+                },
+            },
+        ],
+    }
+
+
+def test_place_gazetteer_resolves_unique_terminal_candidates_with_lineage():
+    parsed = parse_gazette_route(
+        source=SOURCE,
+        route={"route_id": "1", "origin": "Kikuyu Town", "destination": "Eastleigh Section 3"},
+        outbound_text="Alpha Road, Kikuyu Town",
+    )
+    result = resolve_place_references(parsed, _place_gazetteer())
+    origin = result["route"]["place_resolution"]["origin"]
+    destination = result["route"]["place_resolution"]["destination"]
+
+    assert origin["status"] == "unique_candidate_needs_review"
+    assert origin["matches"][0]["source_id"] == "place-kikuyu"
+    assert origin["matches"][0]["source_version"] == "2026-01"
+    assert destination["matches"][0]["coordinates"] == [36.845, -1.276]
+    assert origin["anchor_approved"] is False
+
+
+def test_place_gazetteer_alias_is_exact_after_normalization():
+    parsed = parse_gazette_route(
+        source=SOURCE,
+        route={"route_id": "1", "origin": "Kikuyu", "destination": "Eastleigh 3"},
+        outbound_text="Alpha Road",
+    )
+    result = resolve_place_references(parsed, _place_gazetteer())
+    assert result["route"]["place_resolution"]["origin"]["matches"][0]["source_id"] == "place-kikuyu"
+    assert result["route"]["place_resolution"]["destination"]["matches"][0]["source_id"] == "place-eastleigh"
+
+
+def test_place_gazetteer_ambiguous_names_remain_candidates_not_anchors():
+    gazetteer = _place_gazetteer()
+    duplicate = dict(gazetteer["features"][0])
+    duplicate["id"] = "place-kikuyu-2"
+    duplicate["properties"] = {**duplicate["properties"], "source_version": "2026-02"}
+    gazetteer["features"].append(duplicate)
+    parsed = parse_gazette_route(
+        source=SOURCE,
+        route={"route_id": "1", "origin": "Kikuyu Town", "destination": "Eastleigh Section 3"},
+        outbound_text="Alpha Road",
+    )
+    result = resolve_place_references(parsed, gazetteer)
+    origin = result["route"]["place_resolution"]["origin"]
+    assert origin["status"] == "ambiguous"
+    assert len(origin["matches"]) == 2
+    assert origin["anchor_approved"] is False
+
+
+def test_place_gazetteer_unresolved_name_is_explicit():
+    parsed = parse_gazette_route(
+        source=SOURCE,
+        route={"route_id": "1", "origin": "Unknown Terminal", "destination": "Eastleigh Section 3"},
+        outbound_text="Unknown Market",
+    )
+    result = resolve_place_references(parsed, _place_gazetteer())
+    assert result["route"]["place_resolution"]["origin"]["status"] == "unresolved"
+    instruction = result["directions"][0]["instructions"][0]
+    assert instruction["place_resolution_status"] == "unresolved"
