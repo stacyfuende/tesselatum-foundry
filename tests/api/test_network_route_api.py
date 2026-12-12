@@ -481,3 +481,44 @@ def test_gazette_reconstruct_endpoint_requires_service_authentication(tmp_path):
         thread.join(timeout=2)
     assert status == 401
     assert result["error"]["code"] == "unauthorized"
+
+
+def test_gazette_endpoint_resolves_point_gazetteer_candidates_without_approving_anchors(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    payload = {
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {
+            "route_id": "1", "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "outbound_text": "Kikuyu Road, Clavers Church",
+        "gazetteer": {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature", "id": "terminal-kikuyu",
+                "geometry": {"type": "Point", "coordinates": [36.663, -1.245]},
+                "properties": {
+                    "name": "Kikuyu Town", "aliases": ["Kikuyu"],
+                    "source": "terminal-register", "source_version": "2026-01",
+                    "licence": "CC-BY-4.0", "feature_type": "terminal",
+                },
+            }],
+        },
+    }
+    try:
+        status, result = post_gazette(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    origin = result["route"]["place_resolution"]["origin"]
+    assert origin["status"] == "unique_candidate_needs_review"
+    assert origin["matches"][0]["source_id"] == "terminal-kikuyu"
+    assert origin["anchor_approved"] is False
+    assert result["route"]["place_resolution"]["destination"]["status"] == "unresolved"
