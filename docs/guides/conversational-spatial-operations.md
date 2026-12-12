@@ -50,3 +50,12 @@ The example planner currently plans but does not execute or provide a ChatGPT co
 The existing authenticated Foundry HTTP service now exposes `POST /v1/spatial/operations/plan`. It accepts a structured `vector.buffer` request with a GeoJSON FeatureCollection, explicit input CRS and distance (metres by default), then returns the professional-default plan. The endpoint reuses the same bearer-token authentication, bounded request body, and service boundary as the existing network API.
 
 This endpoint is planning-only. It does not persist the submitted features, create a Run, execute a Recipe, or return a buffered geometry. The next integration step is to translate the returned plan into registered Cells and a Recipe, execute through LocalFoundry's existing Run/Artifact lifecycle, and expose the resulting artifact and validation evidence. A browser or ChatGPT client must call this endpoint through a trusted backend; the service token must not be embedded in client code.
+
+
+## Implemented authenticated buffer execution endpoint
+
+The authenticated service also exposes POST /v1/spatial/operations/execute. It accepts the same structured input as the planner, stores the submitted FeatureCollection as an immutable input Artifact, resolves the exact registered vector.buffer@1.0.0 contract (and vector.reproject@1.0.0 where a geographic input needs a local projected measurement CRS), registers immutable Geo-Cells and a Recipe, and executes that Recipe through the existing LocalFoundry Run/Artifact lifecycle.
+
+On success, the response includes the map-ready FeatureCollection, output Artifact metadata, Recipe execution ID, per-node Runs and validation reports. A failed node returns a failed execution response with its Run evidence; it does not present a failed computation as a successful result.
+
+The endpoint is still a trusted-backend service boundary, not a public multi-tenant interface. It uses the existing bearer token and request-size/concurrency limits. The request body currently carries the input GeoJSON directly (maximum 2 MiB); a later Artifact-reference input mode will avoid resending larger datasets. The API actor is a service identity until host-application user identity and project authorization are integrated. Production use therefore requires deployment behind TLS, ingress rate limits and application-level authorization.
