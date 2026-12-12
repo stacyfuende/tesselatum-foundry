@@ -181,17 +181,84 @@ def post_source_backed_route(base_url, payload, token=TOKEN):
         return error.code, json.loads(error.read())
 
 
-def test_source_backed_route_chains_ors_way_ids_into_immutable_osm_acquisition(tmp_path):
+def test_source_backed_route_chains_through_gazette_review_and_validation(tmp_path):
+    from tessellatum_foundry.planning.gazette_route import parse_gazette_route
+
     calls = []
 
     def transport(endpoint, payload, timeout, user_agent):
-        calls.append(payload.decode("utf-8"))
+        from urllib.parse import parse_qs
+        calls.append(parse_qs(payload.decode("utf-8"))["data"][0])
         return _osm_overpass_response()
 
+    parsed_route = parse_gazette_route(
+        source={
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        route={
+            "route_id": "GN16879-SOURCE-BACKED",
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        outbound_text="Example Road",
+    )
     server, thread, base_url = start_server(tmp_path, osm_transport=transport)
     try:
         status, result = post_source_backed_route(
-            base_url, {"stops": STOPS, "travel_profile": "car"}
+            base_url,
+            {"stops": STOPS, "travel_profile": "car", "parsed_route": parsed_route},
+        )
+        assert status == 201, result
+        queue_entry = result["gazette_review"]["directions"][0]
+        queue_artifact = queue_entry["artifact"]
+        assert queue_artifact["metadata"]["artifact_role"] == "gazette_route_review_queue"
+        assert queue_entry["queue"]["instructions"][0]["candidates"][0]["source_id"] == "way/100"
+        assert queue_entry["readiness"]["ready_for_network_reconstruction"] is False
+
+        decision_status, decision = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/decisions",
+            {
+                "queue_artifact": {
+                    "artifact_id": queue_artifact["artifact_id"],
+                    "version": queue_artifact["version"],
+                },
+                "instruction_id": queue_entry["queue"]["instructions"][0]["instruction_id"],
+                "source_id": "way/100",
+                "decision": "select",
+                "reviewer": "trusted-test-reviewer",
+                "reviewed_at": "2026-12-12T12:00:00Z",
+                "rationale": "Exact road-name candidate checked against the immutable OSM road source.",
+            },
+        )
+        assert decision_status == 201, decision
+
+        artifacts = result["source_acquisition"]["artifacts"]
+        reconstruction_status, reconstruction = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/reconstruct",
+            {
+                "queue_artifact": {
+                    "artifact_id": decision["artifact"]["artifact_id"],
+                    "version": decision["artifact"]["version"],
+                },
+                "network_artifacts": {
+                    "roads": artifacts["roads"],
+                    "restrictions": artifacts["restrictions"],
+                },
+            },
+        )
+        assert reconstruction_status == 200, reconstruction
+        candidate_ref = reconstruction["candidate_geometry_artifact"]
+        validation_status, validation = post_endpoint(
+            base_url,
+            "/v1/network/gazette/reviews/validate",
+            {"candidate_artifact": {
+                "artifact_id": candidate_ref["artifact_id"],
+                "version": candidate_ref["version"],
+            }},
         )
     finally:
         server.shutdown()
@@ -202,9 +269,8 @@ def test_source_backed_route_chains_ors_way_ids_into_immutable_osm_acquisition(t
     assert result["status"] == "route_and_source_acquired"
     assert result["provenance"]["osm_way_ids"] == [100, 200]
     assert len(calls) == 1
-    from urllib.parse import parse_qs
-    decoded_query = parse_qs(calls[0])["data"][0]
-    assert "way(id:100,200)" in decoded_query
+    assert "way(id:100,200)" in calls[0]
+    assert "way(r.restrictions)" in calls[0]
     assert result["source_acquisition"]["acquisition"]["requested_osm_way_ids"] == [100, 200]
     assert result["source_acquisition"]["acquisition"]["missing_osm_way_ids"] == [200]
     assert set(result["source_acquisition"]["artifacts"]) == {
@@ -212,6 +278,11 @@ def test_source_backed_route_chains_ors_way_ids_into_immutable_osm_acquisition(t
     }
     assert result["source_acquisition"]["status"] == "acquired_not_network_approved"
     assert any("not a Gazette-conforming" in item for item in result["source_acquisition"]["limitations"])
+    assert decision_status == 201
+    assert reconstruction["status"] == "candidate_needs_review"
+    assert validation_status == 200, validation
+    assert validation["validation_report"]["status"] == "passed_structural_source_checks"
+    assert validation["validation_report_artifact"]["metadata"]["route_approval_status"] == "not_approved"
 
 
 def test_source_backed_route_requires_authentication(tmp_path):
