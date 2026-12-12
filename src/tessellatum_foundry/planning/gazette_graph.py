@@ -376,7 +376,7 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
     path_edges = best["path"]
     destination_node = (terminal_nodes or {}).get("destination")
     if destination_node is not None:
-        terminal_distances, terminal_paths, _ = _multi_source_paths(adjacency, states)
+        terminal_distances, terminal_paths, terminal_anchor_paths = _multi_source_paths(adjacency, states)
         if destination_node not in terminal_distances:
             return {
                 "direction": direction.get("direction"),
@@ -390,7 +390,12 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                 "unresolved_instructions": [],
             }
         path_edges = terminal_paths[destination_node]
-        best = {**best, "path": path_edges, "cost": terminal_distances[destination_node]}
+        best = {
+            **best,
+            "path": path_edges,
+            "cost": terminal_distances[destination_node],
+            "anchors": terminal_anchor_paths[destination_node],
+        }
     coordinates = []
     for edge in path_edges:
         for coordinate in edge["coordinates"]:
