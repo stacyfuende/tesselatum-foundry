@@ -92,3 +92,19 @@ The inline `network` form remains supported for controlled tests and small, alre
 ## Source-backed Gazette road-name resolution
 
 When reconstruction is submitted with immutable OSM road Artifacts, Foundry resolves Gazette road instructions against the acquired road features before candidate generation. The current resolver uses exact normalized name matches across `name`, `name:en`, `official_name`, `alt_name` and `ref`; it reports each instruction as matched, ambiguous or unresolved and returns the resolved route specification and a count summary. This is evidence-backed matching, not fuzzy proof that a road is the intended Gazette segment: matching candidates remain subject to analyst review and network/topology validation. Existing analyst-supplied `matched` or `ambiguous` decisions with valid feature references are preserved during this source-backed pass rather than silently replaced. A match does not itself authorize geometry approval, and unmatched instructions remain unresolved.
+
+
+## Immutable review snapshots and independent candidate validation
+
+The authenticated review workflow exposes these current endpoints:
+
+- `POST /v1/network/gazette/reviews/create`: resolve road-name candidates against an immutable WGS84 roads Artifact and persist one review queue Artifact per supplied direction.
+- `POST /v1/network/gazette/reviews/decisions`: record one attributable analyst decision and write a new immutable queue snapshot linked to its parent.
+- `POST /v1/network/gazette/reviews/reconstruct`: require an explicit selected source feature for every road instruction, verify that the queue was created against the exact roads Artifact, require roads and restrictions from the same acquisition, then store direction-specific candidate geometry as a separate Artifact.
+- `POST /v1/network/gazette/reviews/validate`: read the candidate and its exact source-roads Artifact, run independent geometry/source-coverage checks, and persist a validation-report Artifact linked to both.
+
+The validation stage currently checks that candidate features are non-empty valid WGS84 LineStrings, coordinates are finite and in geographic bounds, every cited source feature ID resolves in the immutable roads Artifact, and candidate geometry is covered by the union of its cited source geometries within a 2 metre tolerance (with at most 1% of candidate length outside that tolerance). The tolerance is bounded and explicit in the validation report.
+
+A successful result is named `passed_structural_source_checks`, not `validated_route`. This stage does not yet independently certify one-way traversal, turn restrictions, bus access, Gazette transcription, landmark/junction interpretation, legal conformity or operational service. Those are separate validation obligations. Validation reports are immutable Artifacts with candidate and source checksums; they do not approve the route. The trusted application must associate the report with the current review revision and prevent stale reports from advancing the workflow.
+
+The route remains a candidate until the remaining independent checks and explicit human approval are complete.
