@@ -60,6 +60,11 @@ from tessellatum_foundry.planning.gazette_validation import (
     GazetteValidationError,
     validate_gazette_candidate,
 )
+from tessellatum_foundry.planning.place_review import (
+    build_place_review_queue,
+    record_place_candidate_decision,
+    place_review_readiness,
+)
 from tessellatum_foundry.planning.route_review import (
     build_direction_review_queues,
     record_candidate_decision,
@@ -512,6 +517,16 @@ def create_server(
                         if isinstance(properties, dict):
                             property_fields.update(str(key) for key in properties)
                         geometry = feature.get("geometry")
+                        if artifact_role == "place_gazetteer" and (
+                            not isinstance(feature.get("id"), (str, int))
+                            or isinstance(feature.get("id"), bool)
+                            or not str(feature.get("id")).strip()
+                            or not isinstance(geometry, dict) or geometry.get("type") != "Point"
+                            or not isinstance(feature.get("properties"), dict)
+                            or not isinstance(feature["properties"].get("name"), str)
+                            or not feature["properties"]["name"].strip()
+                        ):
+                            raise ValueError("place_gazetteer features require a stable id, Point geometry and non-empty properties.name.")
                         if geometry is None:
                             null_count += 1
                             continue
@@ -629,6 +644,8 @@ def create_server(
                             "authentication": "Bearer token required",
                         },
                         "gazette_review_validate": {"method": "POST", "path": "/v1/network/gazette/reviews/validate", "authentication": "Bearer token required"},
+                        "gazette_place_review_create": {"method": "POST", "path": "/v1/network/gazette/places/reviews/create", "authentication": "Bearer token required"},
+                        "gazette_place_review_decision": {"method": "POST", "path": "/v1/network/gazette/places/reviews/decisions", "authentication": "Bearer token required"},
                         "gazette_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/reconstruct", "authentication": "Bearer token required"},
                         "gazette_instruction_waypoints": {"method": "POST", "path": "/v1/network/gazette/waypoints/instructions/reconstruct", "authentication": "Bearer token required"},
                         "spatial_operation_plan": {"method": "POST", "path": "/v1/spatial/operations/plan", "authentication": "Bearer token required"},
@@ -687,6 +704,8 @@ def create_server(
                 "/v1/network/gazette/reviews/decisions",
                 "/v1/network/gazette/reviews/reconstruct",
                 "/v1/network/gazette/reviews/validate",
+                "/v1/network/gazette/places/reviews/create",
+                "/v1/network/gazette/places/reviews/decisions",
                 "/v1/network/gazette/waypoints/reconstruct",
                 "/v1/network/gazette/waypoints/instructions/reconstruct",
                 "/v1/spatial/operations/plan",
@@ -738,6 +757,14 @@ def create_server(
                     if not isinstance(collection, dict) or collection.get("type") != "FeatureCollection" or not isinstance(collection.get("features"), list) or not collection["features"]:
                         raise ValueError("Upload must be a non-empty GeoJSON FeatureCollection.")
                     crs = CRS.from_user_input(crs_header)
+                    artifact_role = self.headers.get("X-Foundry-Artifact-Role", "").strip() or None
+                    if artifact_role not in {None, "place_gazetteer"}:
+                        raise ValueError("X-Foundry-Artifact-Role supports only place_gazetteer or omission.")
+                    if artifact_role == "place_gazetteer":
+                        if not crs.equals(CRS.from_epsg(4326)):
+                            raise ValueError("place_gazetteer uploads must declare EPSG:4326.")
+                        if not all(self.headers.get(name, "").strip() for name in ("X-Foundry-Source-URI", "X-Foundry-License", "X-Foundry-Attribution")):
+                            raise ValueError("place_gazetteer requires source URI, licence and attribution headers.")
                     authority = crs.to_authority(min_confidence=100)
                     crs_metadata = (
                         {"authority": authority[0], "code": int(authority[1]) if authority[1].isdigit() else authority[1]}
@@ -802,6 +829,7 @@ def create_server(
                         rights=rights or None,
                         metadata={
                             "ingest": "authenticated_spatial_artifact_upload",
+                            **({"artifact_role": artifact_role} if artifact_role else {}),
                             "feature_count": len(collection["features"]),
                             "null_geometry_count": null_count,
                             "invalid_geometry_count": invalid_count,
