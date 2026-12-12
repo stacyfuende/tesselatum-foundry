@@ -78,6 +78,10 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
         if not isinstance(parts, list) or not parts:
             raise GazetteGraphError(f"network feature {feature_id} has invalid coordinates.")
         direction, direction_known = _oneway(properties)
+        is_named_feature = any(
+            properties.get(key)
+            for key in ("name", "name:en", "official_name", "alt_name", "ref")
+        )
         for part in parts:
             if not isinstance(part, list) or len(part) < 2:
                 raise GazetteGraphError(f"network feature {feature_id} needs two or more vertices per part.")
@@ -177,13 +181,13 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
                 start, end = _node_key(*raw_start), _node_key(*raw_end)
                 if start == end:
                     continue
-                lonlat = [inverse(*raw_start), inverse(*raw_end)]
-                length = abs(_GEOD.inv(*lonlat[0], *lonlat[1])[2])
+                lonlat = [inverse(*raw_start), inverse(*raw_end)]                length = abs(_GEOD.inv(*lonlat[0], *lonlat[1])[2])
                 base_id = f"{feature_id}:{piece_index}:{segment_index}"
                 forward_edge = {
                     "edge_id": base_id, "source_feature_id": feature_id,
                     "start": start, "end": end, "coordinates": lonlat,
                     "length_m": length, "direction_verified": direction_known,
+                    "is_named_feature": is_named_feature,
                 }
                 reverse_edge = {
                     **forward_edge, "edge_id": base_id + ":reverse",
@@ -201,8 +205,10 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
     return adjacency, by_feature, len(source_lines), edge_count, anchor_nodes, anchor_diagnostics
 
 
-def _shortest_paths(adjacency, start_node):
-    """Return shortest directed paths from one explicit graph node."""
+def _shortest_paths(
+    adjacency, start_node, allowed_feature_ids=None, allow_unnamed_connectors=False
+):
+    """Return shortest directed paths restricted to a named stage and unnamed links."""
     distances = {start_node: 0.0}
     paths = {start_node: ()}
     queue = [(0.0, start_node)]
@@ -211,6 +217,11 @@ def _shortest_paths(adjacency, start_node):
         if cost > distances.get(node, math.inf):
             continue
         for edge in adjacency.get(node, ()):
+            if allowed_feature_ids is not None and (
+                edge["source_feature_id"] not in allowed_feature_ids
+                and not (allow_unnamed_connectors and not edge.get("is_named_feature", False))
+            ):
+                continue
             candidate = cost + edge["length_m"]
             target = edge["end"]
             if candidate < distances.get(target, math.inf):
@@ -220,8 +231,10 @@ def _shortest_paths(adjacency, start_node):
     return distances, paths
 
 
-def _multi_source_paths(adjacency, previous_states):
-    """Shortest connector paths seeded by the best paths ending at prior anchors."""
+def _multi_source_paths(
+    adjacency, previous_states, allowed_feature_ids=None, allow_unnamed_connectors=False
+):
+    """Find paths restricted to the next named stage and explicit unnamed links."""
     distances = {}
     paths = {}
     anchor_paths = {}
@@ -312,7 +325,9 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
         if layer_index == 0:
             origin_node = (terminal_nodes or {}).get("origin")
             if origin_node is not None:
-                origin_distances, origin_paths = _shortest_paths(adjacency, origin_node)
+                origin_distances, origin_paths = _shortest_paths(
+                    adjacency, origin_node, set(feature_ids), allow_unnamed_connectors=True
+                )
                 states = [{
                     "edge": edge,
                     "cost": origin_distances[edge["start"]] + edge["length_m"],
@@ -354,11 +369,12 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                     },),
                 } for edge in candidates]
         else:
-            distances, paths, anchor_paths = _multi_source_paths(adjacency, states)
+            distances, paths, anchor_paths = _multi_source_paths(
+                adjacency, states, set(feature_ids), allow_unnamed_connectors=True
+            )
             next_states = []
             for edge in candidates:
-                if edge["start"] in distances:
-                    next_states.append({
+                if edge["start"] in distances:                    next_states.append({
                         "edge": edge,
                         "cost": distances[edge["start"]] + edge["length_m"],
                         "path": paths[edge["start"]] + (edge,),
@@ -390,7 +406,12 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
     path_edges = best["path"]
     destination_node = (terminal_nodes or {}).get("destination")
     if destination_node is not None:
-        terminal_distances, terminal_paths, terminal_anchor_paths = _multi_source_paths(adjacency, states)
+        final_feature_ids = {
+            str(match["feature_id"]) for match in road_instructions[-1]["matches"]
+        }
+        terminal_distances, terminal_paths, terminal_anchor_paths = _multi_source_paths(
+            adjacency, states, final_feature_ids, allow_unnamed_connectors=True
+        )
         if destination_node not in terminal_distances:
             return {
                 "direction": direction.get("direction"),
@@ -436,6 +457,10 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "destination": (terminal_diagnostics or {}).get("destination"),
         },
         "unverified_direction_feature_ids": unknown_direction_edges,
+        "connector_source_feature_ids": list(dict.fromkeys(
+            edge["source_feature_id"] for edge in path_edges
+            if not edge.get("is_named_feature", False)
+        )),
         "gaps": [],
         "unresolved_instructions": [],
         "limitations": [
@@ -443,7 +468,8 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
             "Landmark and junction instructions are retained in the parsed record but are not geocoded or used as anchors.",
             "A geometric crossing is treated as connected; bridge, tunnel, level, turn, and access restrictions are not evaluated.",
             "Unknown one-way metadata is treated as bidirectional for candidate generation and is flagged as unverified.",
-            "Connector paths may traverse other named roads between the selected ordered anchors; inspect the full edge lineage.",
+            "Traversal is constrained to the current Gazette-named road stage plus unnamed network features as explicit connectors; unrelated named roads are excluded.",
+            "Unnamed connector features are source-network geometry, not Gazette instructions; their suitability requires analyst review.",
             "Input coordinates are assumed to be WGS84 longitude/latitude; no CRS transformation is inferred.",
             "This is a candidate corridor, not proof of legal bus access or current service operation.",
         ],
