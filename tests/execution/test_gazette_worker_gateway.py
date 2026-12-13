@@ -143,7 +143,11 @@ def test_idempotency_lease_wrapper_forwards_trusted_job_context_to_gateway_drive
         },
     })
     ledger = FakeLedger()
-    context = FakeWorkerContext({"job_id": "job-123"})
+    context = FakeWorkerContext({
+        "job_id": "job-123",
+        "tenant_id": "tenant-a",
+        "project_id": "project-a",
+    })
     guarded = IdempotentGazetteRouteStageDriver(
         WorkerGatewayGazetteRouteStageDriver(gateway),
         ledger,
