@@ -192,3 +192,89 @@ def test_previous_decision_must_be_a_child_of_the_same_queue():
                 "checksum": hashlib.sha256(catalog.records[("foreign-decision", "1.0.0")][0]).hexdigest(),
             }),
         )
+
+
+
+def place_queue():
+    return {
+        "workflow": "gazette-place-identity-review",
+        "version": "1.0.0",
+        "route_id": "GN16879-01",
+        "entries": [{
+            "entry_id": "terminal-origin",
+            "role": "origin",
+            "sequence": None,
+            "gazette_text": "Kikuyu Town",
+            "status": "pending_review",
+            "selected_source_id": None,
+            "candidates": [{
+                "source_id": "place-kikuyu",
+                "name": "Kikuyu Town",
+                "coordinates": [36.666, -1.245],
+                "feature_type": "town",
+                "source_record": {"source": "County gazetteer", "source_version": "2026-01", "licence": "CC-BY-4.0"},
+                "gazetteer_artifact": {"artifact_id": "places-1", "version": "1.0.0", "checksum": "a" * 64},
+                "decision": "pending",
+                "review": None,
+            }],
+        }],
+        "status": "review_required",
+        "geometry_constraint_status": "requires_explicit_anchor_approval",
+        "route_approval_status": "not_approved",
+    }
+
+
+def place_payload(queue, **overrides):
+    value = {
+        "queue_artifact": {
+            "artifact_id": "queue-1", "version": "1.0.0",
+            "checksum": hashlib.sha256(json.dumps(queue, separators=(",", ":")).encode()).hexdigest(),
+        },
+        "decision_artifact_id": "place-decision-1",
+        "decision_artifact_version": "1.0.0",
+        "review_type": "place",
+        "entry_id": "terminal-origin",
+        "source_id": "place-kikuyu",
+        "decision": "select",
+        "rationale": "Matches the Gazette terminal name and source record.",
+    }
+    value.update(overrides)
+    return value
+
+
+def test_place_identity_and_anchor_approval_accumulate_as_separate_decisions():
+    queue = place_queue()
+    catalog = Catalog(queue, "gazette_place_review_queue")
+    first = submit_gazette_review_decision(
+        principal=principal(), artifact_catalog=catalog,
+        payload=place_payload(queue),
+    )
+    with pytest.raises(ValueError, match="Select this place identity"):
+        submit_gazette_review_decision(
+            principal=principal(), artifact_catalog=catalog,
+            payload=place_payload(
+                queue, decision_artifact_id="premature-anchor",
+                decision="approve_anchor",
+                previous_decision_artifact=first["decision_artifact"],
+                rationale="Should not pass before identity selection.",
+            ),
+        )
+    second = submit_gazette_review_decision(
+        principal=principal(), artifact_catalog=catalog,
+        payload=place_payload(
+            queue, decision_artifact_id="place-decision-2",
+            decision="approve_anchor",
+            previous_decision_artifact=first["decision_artifact"],
+            rationale="The selected terminal is suitable as a geometry anchor.",
+            max_snap_distance_m=35,
+        ),
+    )
+    final_queue = json.loads(catalog.records[("place-decision-2", "1.0.0")][0])
+    entry = final_queue["entries"][0]
+    assert entry["selected_source_id"] == "place-kikuyu"
+    assert entry["candidates"][0]["anchor_approved"] is True
+    assert entry["candidates"][0]["max_snap_distance_m"] == 35.0
+    assert entry["candidates"][0]["review"]["decision"] == "approve_anchor"
+    assert final_queue["route_approval_status"] == "not_approved"
+    assert second["queue_artifact"] == first["queue_artifact"]
+    assert second["previous_decision_artifact"] == first["decision_artifact"]
