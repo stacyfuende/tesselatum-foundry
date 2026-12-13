@@ -255,7 +255,6 @@ def test_place_identity_and_anchor_approval_accumulate_as_separate_decisions():
             payload=place_payload(
                 queue, decision_artifact_id="premature-anchor",
                 decision="approve_anchor",
-                previous_decision_artifact=first["decision_artifact"],
                 rationale="Should not pass before identity selection.",
             ),
         )
