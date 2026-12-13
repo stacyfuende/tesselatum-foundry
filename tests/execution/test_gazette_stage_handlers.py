@@ -105,7 +105,7 @@ def test_route_candidate_rejects_non_point_stops(foundry, scope):
     gazetteer = _store_gazetteer(foundry)
     request = _request(gazetteer)
     request["stops"]["features"][0]["geometry"]["type"] = "LineString"
-    with pytest.raises(GazetteStageInputError, match="Point FeatureCollection"):
+    with pytest.raises(GazetteStageInputError, match="WGS84 Point"):
         create_gazette_core_stage_handlers()["route_candidate"](
             foundry=foundry, scope=scope, artifacts=foundry.artifacts,
             request=request, checkpoint={},
