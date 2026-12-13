@@ -136,6 +136,49 @@ def test_expired_lease_is_requeued_and_checkpoint_is_preserved(job_repository):
     )][-1] == "job_lease_expired_requeued"
 
 
+def test_worker_checkpoint_commit_and_budget_yield_release_lease(job_repository):
+    repository, _ = job_repository
+    job, _ = _create(repository)
+    claimed = repository.claim(worker_id="worker-stage-1", lease_seconds=30)
+    assert claimed["job_id"] == job["job_id"]
+
+    checkpointed = repository.transition(
+        tenant_id="tenant-a",
+        project_id="project-a",
+        job_id=job["job_id"],
+        expected_status="running",
+        new_status="running",
+        event_type="job_stage_completed",
+        worker_id="worker-stage-1",
+        stage="source_acquisition",
+        checkpoint={"roads_artifact": {"artifact_id": "osm-roads", "version": "1.0.0"}},
+        run_ids=["run:route-candidate"],
+    )
+    assert checkpointed["status"] == "running"
+    assert checkpointed["checkpoint"]["roads_artifact"]["artifact_id"] == "osm-roads"
+
+    yielded = repository.transition(
+        tenant_id="tenant-a",
+        project_id="project-a",
+        job_id=job["job_id"],
+        expected_status="running",
+        new_status="queued",
+        event_type="job_yielded",
+        worker_id="worker-stage-1",
+        stage="source_acquisition",
+        checkpoint=checkpointed["checkpoint"],
+        run_ids=checkpointed["run_ids"],
+    )
+    assert yielded["status"] == "queued"
+    assert yielded["worker_id"] is None
+    assert yielded["lease_expires_at"] is None
+
+    resumed = repository.claim(worker_id="worker-stage-2", lease_seconds=30)
+    assert resumed["job_id"] == job["job_id"]
+    assert resumed["checkpoint"] == checkpointed["checkpoint"]
+    assert resumed["run_ids"] == ["run:route-candidate"]
+
+
 def test_only_one_worker_can_claim_a_queued_job(job_repository):
     repository, _ = job_repository
     job, _ = _create(repository)

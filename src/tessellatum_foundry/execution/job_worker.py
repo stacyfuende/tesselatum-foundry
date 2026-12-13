@@ -153,62 +153,74 @@ class JobWorker:
         for step_number in range(self.max_steps_per_claim):
             try:
                 handler = self.operations.require(job["operation"])
-                context.heartbeat()
+            except Exception as error:
+                return self._fail(job, error)
+
+            # Lease loss and database errors must escape. They are not operation
+            # failures and must be recovered through the lease protocol.
+            context.heartbeat()
+            try:
                 checkpoint = job.get("checkpoint") or {}
                 step = handler.advance(job, checkpoint, context)
                 if not isinstance(step, JobStep):
                     raise JobOperationError("Operation handler returned an invalid JobStep.")
-                run_ids = list(dict.fromkeys([*(job.get("run_ids") or []), *step.run_ids]))
-                artifact_refs = _merge_artifact_refs(
-                    job.get("artifact_refs") or [], step.artifact_refs
-                )
-                if step.outcome == "continue" and step_number + 1 == self.max_steps_per_claim:
-                    new_status = "queued"
-                    event_type = "job_yielded"
-                elif step.outcome == "continue":
-                    new_status = "running"
-                    event_type = "job_stage_completed"
-                elif step.outcome == "waiting_for_review":
-                    new_status = "waiting_for_review"
-                    event_type = "job_waiting_for_review"
-                else:
-                    new_status = "succeeded"
-                    event_type = "job_succeeded"
-                job = self.repository.transition(
-                    tenant_id=job["tenant_id"],
-                    project_id=job["project_id"],
-                    job_id=job["job_id"],
-                    expected_status="running",
-                    new_status=new_status,
-                    event_type=event_type,
-                    worker_id=self.worker_id,
-                    stage=step.stage,
-                    checkpoint=step.checkpoint,
-                    run_ids=run_ids,
-                    artifact_refs=artifact_refs,
-                    detail=step.detail,
-                )
-                if new_status != "running":
-                    return job
             except Exception as error:
-                # Never persist provider exception text: it may contain credentials
-                # or request data. Keep a stable, safe diagnostic only.
-                return self.repository.transition(
-                    tenant_id=job["tenant_id"],
-                    project_id=job["project_id"],
-                    job_id=job["job_id"],
-                    expected_status="running",
-                    new_status="failed",
-                    event_type="job_failed",
-                    worker_id=self.worker_id,
-                    stage=job.get("stage") or "dispatch",
-                    error={
-                        "code": "operation_failed",
-                        "exception_type": type(error).__name__,
-                    },
-                    detail={"reason": "The operation stage failed; inspect trusted worker logs."},
-                )
+                return self._fail(job, error)
+
+            run_ids = list(dict.fromkeys([*(job.get("run_ids") or []), *step.run_ids]))
+            artifact_refs = _merge_artifact_refs(
+                job.get("artifact_refs") or [], step.artifact_refs
+            )
+            if step.outcome == "continue" and step_number + 1 == self.max_steps_per_claim:
+                new_status = "queued"
+                event_type = "job_yielded"
+            elif step.outcome == "continue":
+                new_status = "running"
+                event_type = "job_stage_completed"
+            elif step.outcome == "waiting_for_review":
+                new_status = "waiting_for_review"
+                event_type = "job_waiting_for_review"
+            else:
+                new_status = "succeeded"
+                event_type = "job_succeeded"
+
+            # A failed checkpoint write is not a failed operation: let the
+            # lease expire and replay from the last committed checkpoint.
+            job = self.repository.transition(
+                tenant_id=job["tenant_id"],
+                project_id=job["project_id"],
+                job_id=job["job_id"],
+                expected_status="running",
+                new_status=new_status,
+                event_type=event_type,
+                worker_id=self.worker_id,
+                stage=step.stage,
+                checkpoint=step.checkpoint,
+                run_ids=run_ids,
+                artifact_refs=artifact_refs,
+                detail=step.detail,
+            )
+            if new_status != "running":
+                return job
         return job
+
+    def _fail(self, job: dict[str, Any], error: Exception) -> dict[str, Any]:
+        """Record a safe operation failure without masking repository errors."""
+        return self.repository.transition(
+            tenant_id=job["tenant_id"],
+            project_id=job["project_id"],
+            job_id=job["job_id"],
+            expected_status="running",
+            new_status="failed",
+            event_type="job_failed",
+            worker_id=self.worker_id,
+            stage=job.get("stage") or "dispatch",
+            error={
+                "code": "operation_failed",
+                "exception_type": type(error).__name__,
+            },
+            detail={"reason": "The operation stage failed; inspect trusted worker logs."},
+        )
 
 
 def _merge_artifact_refs(
