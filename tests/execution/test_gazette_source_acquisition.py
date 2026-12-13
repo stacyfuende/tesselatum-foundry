@@ -124,7 +124,8 @@ def _checkpoint(stops_ref):
 
 
 def _overpass_transport(endpoint, payload, timeout, user_agent):
-    query = payload.decode()
+    from urllib.parse import parse_qs
+    query = parse_qs(payload.decode())["data"][0]
     assert "way(id:101)" in query
     assert "rel(bw.routeways)" in query
     return json.dumps({
