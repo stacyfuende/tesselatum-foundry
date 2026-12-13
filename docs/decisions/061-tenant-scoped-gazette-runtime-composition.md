@@ -21,7 +21,7 @@ Provide a trusted composition helper that constructs one `LocalFoundry` facade p
 
 Add a separate worker-to-gateway Gazette driver. It sends stage requests to `/v1/internal/jobs/{job_id}/stages/{stage}` using a worker credential. The gateway revalidates the live Job claim and derives scope again. The existing service-token route API worker remains available for compatibility, but the new gateway-specific worker factory does not use that path.
 
-The worker gateway stage handler contract returns a JSON object with `outcome`, `checkpoint_updates`, optional `artifact_refs`, `run_ids` and `detail`. The client validates this shape before the durable Job worker commits the next checkpoint.
+The worker gateway request envelope contains only `request` and `checkpoint` objects. The executor validates that envelope and passes those objects separately to the selected handler together with the scoped Foundry facade, authenticated scope and ArtifactStore. The handler returns a JSON object with `outcome`, `checkpoint_updates`, optional `artifact_refs`, `run_ids` and `detail`. The worker-side gateway driver validates this shape before the durable Job worker commits the next checkpoint.
 
 ## Security and operational boundaries
 
