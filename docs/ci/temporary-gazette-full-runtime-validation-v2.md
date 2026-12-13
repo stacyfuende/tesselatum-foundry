@@ -1,0 +1,1 @@
+Temporary CI trigger for PR #41. This marker is not part of the feature branch and the validation PR will be closed after the full CI run.\n
