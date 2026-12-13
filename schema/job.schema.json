@@ -12,8 +12,7 @@
     "request_checksum",
     "created_at",
     "updated_at",
-    "attempt",
-    "events"
+    "attempt"
   ],
   "properties": {
     "job_id": {
@@ -104,6 +103,41 @@
       "type": "array",
       "items": {
         "type": "object"
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "event_id",
+          "occurred_at",
+          "event_type"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stage": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
       }
     }
   },
