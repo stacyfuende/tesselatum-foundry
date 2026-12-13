@@ -121,4 +121,25 @@ CREATE TRIGGER foundry_run_events_no_truncate
     BEFORE TRUNCATE ON foundry_run_events
     FOR EACH STATEMENT EXECUTE FUNCTION foundry_reject_run_event_mutation();
 
+
+CREATE OR REPLACE FUNCTION foundry_reject_validation_report_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+    RAISE EXCEPTION 'Foundry Validation Reports are immutable'
+        USING ERRCODE = '55000';
+END;
+$;
+
+DROP TRIGGER IF EXISTS foundry_validation_reports_immutable ON foundry_validation_reports;
+CREATE TRIGGER foundry_validation_reports_immutable
+    BEFORE UPDATE OR DELETE ON foundry_validation_reports
+    FOR EACH ROW EXECUTE FUNCTION foundry_reject_validation_report_mutation();
+
+DROP TRIGGER IF EXISTS foundry_validation_reports_no_truncate ON foundry_validation_reports;
+CREATE TRIGGER foundry_validation_reports_no_truncate
+    BEFORE TRUNCATE ON foundry_validation_reports
+    FOR EACH STATEMENT EXECUTE FUNCTION foundry_reject_validation_report_mutation();
+
 COMMIT;
