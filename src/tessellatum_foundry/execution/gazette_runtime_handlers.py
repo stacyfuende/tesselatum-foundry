@@ -12,6 +12,9 @@ from tessellatum_foundry.execution.gazette_stage_handlers import (
 from tessellatum_foundry.execution.gazette_reconstruction_stage import (
     create_gazette_reconstruction_handler,
 )
+from tessellatum_foundry.execution.gazette_validation_stage import (
+    create_gazette_validation_handler,
+)
 
 
 def create_gazette_stage_handlers(
@@ -34,4 +37,5 @@ def create_gazette_stage_handlers(
             overpass_timeout=overpass_timeout,
         ),
         "reconstruction": create_gazette_reconstruction_handler(),
+        "validation": create_gazette_validation_handler(),
     }
