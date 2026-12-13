@@ -78,8 +78,8 @@ def _request(gazetteer):
         "stops": {
             "type": "FeatureCollection",
             "features": [
-                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
-                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]}, "properties": {}},
+                {"type": "Feature", "id": "stop-1", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
+                {"type": "Feature", "id": "stop-2", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]}, "properties": {}},
             ],
         },
         "gazetteer_artifact": gazetteer,
