@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import math
-import uuid
 from typing import Any
 
 from tessellatum_foundry.api.worker_identity import WorkerJobScope
@@ -72,7 +71,7 @@ def _store(
 
 def _same_parent(decision: dict[str, Any], original: dict[str, Any], label: str) -> None:
     parent = decision.get("metadata", {}).get("parent_queue_artifact")
-    if not isinstance(parent, dict) or any(
+    if not isinstance(original, dict) or not isinstance(parent, dict) or any(
         parent.get(key) != original.get(key)
         for key in ("artifact_id", "version", "checksum")
     ):
