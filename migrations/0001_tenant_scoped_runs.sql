@@ -125,12 +125,12 @@ CREATE TRIGGER foundry_run_events_no_truncate
 CREATE OR REPLACE FUNCTION foundry_reject_validation_report_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $foundry_validation_report$
 BEGIN
     RAISE EXCEPTION 'Foundry Validation Reports are immutable'
         USING ERRCODE = '55000';
 END;
-$;
+$foundry_validation_report$;
 
 DROP TRIGGER IF EXISTS foundry_validation_reports_immutable ON foundry_validation_reports;
 CREATE TRIGGER foundry_validation_reports_immutable
