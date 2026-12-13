@@ -12,6 +12,9 @@ from tessellatum_foundry.execution.gazette_reconstruction_stage import (
 from tessellatum_foundry.execution.gazette_validation_stage import (
     create_gazette_validation_handler,
 )
+from tessellatum_foundry.execution.gazette_report_stage import (
+    create_gazette_report_handler,
+)
 from tessellatum_foundry.local import LocalFoundry
 
 
@@ -229,3 +232,35 @@ def test_validation_stage_persists_failed_candidate_report_without_approving_rou
     assert report["status"] == "failed_or_incomplete"
     assert report["route_approval_status"] == "not_approved"
     assert report["graph_path_validation"]["passed"] is False
+
+
+
+def test_report_stage_finishes_with_validation_failure_visible_and_route_unapproved(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _fixture(foundry)
+    scope = SimpleNamespace(job_id="job-123", worker_id="worker-a")
+    reconstruction = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    checkpoint.update(reconstruction["checkpoint_updates"])
+    validation = create_gazette_validation_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    checkpoint.update(validation["checkpoint_updates"])
+    result = create_gazette_report_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    assert result["outcome"] == "succeeded"
+    assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
+    final_ref = result["checkpoint_updates"]["workflow_report_artifact"]
+    final_record = foundry.get_artifact(final_ref["artifact_id"], final_ref["version"])
+    final_report = json.loads(foundry.read_artifact(final_record))
+    assert final_report["validation_passed"] is False
+    assert final_report["validation_status"] == "failed_or_incomplete"
+    assert final_report["route_approval_status"] == "not_approved"
