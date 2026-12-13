@@ -80,3 +80,37 @@ def test_local_sdk_composes_exact_runners_for_both_vector_capabilities(tmp_path)
     assert foundry.cell_runner.worker.capability_id == "vector.buffer"
     assert foundry.reproject_runner.worker.capability_id == "vector.reproject"
     assert foundry.recipes.cell_runners == foundry.cell_runners
+
+
+def test_local_sdk_accepts_a_tenant_scoped_run_repository(tmp_path):
+    class InjectedRunRepository:
+        def create_queued_run(self, **kwargs):
+            return kwargs
+
+        def get_run(self, run_id):
+            return {"run_id": run_id}
+
+        def transition(self, run_id, **kwargs):
+            return {"run_id": run_id, **kwargs}
+
+        def save_validation_report(self, report):
+            return report
+
+        def get_validation_report(self, report_id):
+            return {"report_id": report_id}
+
+        def list_runs(self):
+            return []
+
+        def list_runs_for_recipe_execution(self, recipe_execution_id):
+            return []
+
+        def list_cache_candidates(self, cache_key):
+            return []
+
+    repository = InjectedRunRepository()
+    foundry = LocalFoundry(tmp_path, run_repository=repository)
+
+    assert foundry.runs is repository
+    assert foundry.cell_runner.run_repository is repository
+    assert foundry.reproject_runner.run_repository is repository
