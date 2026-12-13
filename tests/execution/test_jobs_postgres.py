@@ -233,6 +233,45 @@ def test_terminal_jobs_cannot_be_transitioned_again(job_repository):
             expected_status="cancelled", new_status="queued", event_type="retry",
         )
 
+def test_gazette_review_resume_is_atomic_and_requires_exact_queue_snapshot(job_repository):
+    repository, _ = job_repository
+    job, _ = _create(repository)
+    claimed = repository.claim(worker_id="review-worker", lease_seconds=30)
+    assert claimed["job_id"] == job["job_id"]
+    queue = {"artifact_id": "road-queue", "version": "1.0.0", "checksum": "queue-sha"}
+    repository.transition(
+        tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"],
+        expected_status="running", new_status="waiting_for_review",
+        event_type="job_waiting_for_review", worker_id="review-worker",
+        stage="road_review",
+        checkpoint={
+            "route_id": "GN16879-01", "direction": "outbound",
+            "waiting_at_stage": "road_review", "road_review_queue": queue,
+        },
+    )
+    with pytest.raises(JobStateError, match="exact paused queue snapshot"):
+        repository.resume_after_gazette_review(
+            tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"],
+            queue_artifact={**queue, "checksum": "stale"},
+            decision_artifact={"artifact_id": "decision", "version": "1.0.0", "checksum": "decision-sha"},
+            reviewer_subject="issuer|analyst",
+        )
+
+    resumed = repository.resume_after_gazette_review(
+        tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"],
+        queue_artifact=queue,
+        decision_artifact={"artifact_id": "decision", "version": "1.0.0", "checksum": "decision-sha"},
+        reviewer_subject="issuer|analyst",
+    )
+    assert resumed["status"] == "queued"
+    assert resumed["checkpoint"]["road_review_decision"]["artifact_id"] == "decision"
+    assert resumed["checkpoint"]["next_stage"] == "place_review"
+    assert resumed["worker_id"] is None
+    events = repository.list_events(
+        tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"]
+    )
+    assert events[-1]["event_type"] == "job_review_resumed"
+
 
 def test_job_event_history_rejects_update_and_delete(job_repository):
     repository, connect = job_repository
