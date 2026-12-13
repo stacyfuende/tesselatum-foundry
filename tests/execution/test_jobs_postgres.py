@@ -109,11 +109,15 @@ def test_expired_lease_is_requeued_and_checkpoint_is_preserved(job_repository):
         checkpoint={"review_queue_artifact": "artifact:queue:v1"},
     )
     # Resume the paused Job, then simulate a worker crash after a checkpoint.
-    with connect() as conn:
-        conn.execute(
-            "UPDATE foundry_jobs SET status='queued', stage='resumed' WHERE job_id=%s",
-            (job["job_id"],),
-        )
+    repository.transition(
+        tenant_id="tenant-a",
+        project_id="project-a",
+        job_id=job["job_id"],
+        expected_status="waiting_for_review",
+        new_status="queued",
+        event_type="review_completed",
+        stage="resumed",
+    )
     repository.claim(worker_id="worker-2", lease_seconds=5)
     with connect() as conn:
         conn.execute(
@@ -134,7 +138,7 @@ def test_expired_lease_is_requeued_and_checkpoint_is_preserved(job_repository):
 
 def test_only_one_worker_can_claim_a_queued_job(job_repository):
     repository, _ = job_repository
-    job, _ = _create()
+    job, _ = _create(repository)
     barrier = threading.Barrier(2)
 
     def claim(worker_id):
@@ -151,7 +155,7 @@ def test_only_one_worker_can_claim_a_queued_job(job_repository):
 
 def test_expired_or_wrong_worker_cannot_heartbeat_or_transition(job_repository):
     repository, connect = job_repository
-    job, _ = _create()
+    job, _ = _create(repository)
     repository.claim(worker_id="worker-a", lease_seconds=5)
 
     with pytest.raises(JobStateError, match="owned by another worker"):
@@ -175,7 +179,7 @@ def test_expired_or_wrong_worker_cannot_heartbeat_or_transition(job_repository):
 
 def test_terminal_jobs_cannot_be_transitioned_again(job_repository):
     repository, _ = job_repository
-    job, _ = _create()
+    job, _ = _create(repository)
     repository.transition(
         tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"],
         expected_status="queued", new_status="cancelled", event_type="job_cancelled",
