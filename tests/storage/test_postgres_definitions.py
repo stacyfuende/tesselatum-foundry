@@ -105,16 +105,27 @@ def test_postgres_definition_records_are_immutable_at_database_level(definition_
     definition_id = record["definition_ref"]["definition_id"]
     version = record["definition_ref"]["version"]
 
-    with connect() as conn:
-        with conn.transaction():
-            conn.execute(
-                "SELECT set_config('foundry.tenant_id','tenant-a',true), "
-                "set_config('foundry.project_id','project-a',true)"
-            )
-            with pytest.raises(psycopg.Error, match="immutable"):
+    statements = [
+        (
+            """UPDATE foundry_definitions SET created_by='rewritten'
+            WHERE tenant_id=%s AND project_id=%s AND kind='cell'
+              AND definition_id=%s AND version=%s""",
+            ("tenant-a", "project-a", definition_id, version),
+        ),
+        (
+            """DELETE FROM foundry_definitions
+            WHERE tenant_id=%s AND project_id=%s AND kind='cell'
+              AND definition_id=%s AND version=%s""",
+            ("tenant-a", "project-a", definition_id, version),
+        ),
+        ("TRUNCATE foundry_definitions", None),
+    ]
+    for statement, parameters in statements:
+        with connect() as conn:
+            with conn.transaction():
                 conn.execute(
-                    """UPDATE foundry_definitions SET created_by='rewritten'
-                    WHERE tenant_id=%s AND project_id=%s AND kind='cell'
-                      AND definition_id=%s AND version=%s""",
-                    ("tenant-a", "project-a", definition_id, version),
+                    "SELECT set_config('foundry.tenant_id','tenant-a',true), "
+                    "set_config('foundry.project_id','project-a',true)"
                 )
+                with pytest.raises(psycopg.Error, match="immutable"):
+                    conn.execute(statement, parameters)
