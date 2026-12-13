@@ -48,11 +48,14 @@ class MemoryJobs:
     def __init__(self):
         self.rows = {}
         self.scopes = []
+        self.next_job_number = 1
 
     def create(self, *, tenant_id, project_id, operation, idempotency_key, request):
         self.scopes.append((tenant_id, project_id))
+        job_id = f"job:test-{self.next_job_number}"
+        self.next_job_number += 1
         job = {
-            "job_id": "job:test-1",
+            "job_id": job_id,
             "tenant_id": tenant_id,
             "project_id": project_id,
             "operation": operation,
