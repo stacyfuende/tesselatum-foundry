@@ -1600,6 +1600,10 @@ def create_server(
                     })
                     report["issues"].extend(graph_validation["issues"])
                     report["review_requirements"] = list(report.get("review_requirements", [])) + graph_validation["review_requirements"]
+                    report["limitations"].extend([
+                        "Directed-edge validation replays only supported via-node restriction relations present in the paired source Artifact.",
+                        "Unknown one-way or bus-access metadata and incomplete restriction relations require human review; they are not proof of permission or absence of restrictions.",
+                    ])
                     if unresolved_restrictions:
                         report["review_requirements"].append(
                             "Some source turn-restriction relations are incomplete or unsupported and require manual review."
