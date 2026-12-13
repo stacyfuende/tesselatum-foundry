@@ -8,6 +8,7 @@ from .remote_worker import RemoteVectorBufferWorker, RemoteVectorReprojectWorker
 from .runs import RunRepository, RunStateError
 from .jobs import JobStateError, PostgresJobRepository
 from .stage_effects import PostgresStageEffectLedger, StageEffectConflict, StageEffectError, StageEffectInProgress, StageEffectReconciliationRequired
+from .idempotent_gazette_driver import IdempotentGazetteRouteStageDriver
 from .gazette_route_operation import GazetteRouteOperation, GazetteRouteStageDriver, GazetteStageResult
 from .job_worker import JobExecutionContext, JobOperationRegistry, JobStep, JobWorker
 from .service import ExecutionPreconditionError, ExecutionResult, VectorBufferRunService
@@ -16,7 +17,7 @@ from .network_route_service import NetworkRouteRunService
 from .recipes import RecipeExecutionPreconditionError, RecipeExecutionResult, RecipeExecutionService
 
 __all__ = [
-    "CapabilityRegistry", "CapabilityRegistryError", "DockerWorker", "DockerVectorReprojectWorker",
+    "CapabilityRegistry", "CapabilityRegistryError", "IdempotentGazetteRouteStageDriver", "DockerWorker", "DockerVectorReprojectWorker",
     "ExecutionPreconditionError", "ExecutionResult", "ImplementationRegistry", "ImplementationRegistryError",
     "GazetteRouteOperation", "GazetteRouteStageDriver", "GazetteStageResult", "JobExecutionContext",
     "JobOperationRegistry", "JobStateError", "JobStep", "JobWorker", "PostgresJobRepository",

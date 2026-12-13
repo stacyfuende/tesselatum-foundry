@@ -104,6 +104,12 @@ class JobExecutionContext:
         self.worker_id = worker_id
         self.lease_seconds = lease_seconds
 
+
+    @property
+    def job(self) -> dict[str, Any]:
+        """Read-only-by-convention snapshot used to derive trusted effect scope."""
+        return dict(self._job)
+
     def heartbeat(self) -> dict[str, Any]:
         """Extend this Job's lease; raises if ownership or lease has been lost."""
         self._job = self._repository.heartbeat(

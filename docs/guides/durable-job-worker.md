@@ -18,3 +18,26 @@ An expired in-progress effect is moved to reconciliation_required, not automatic
 - No Job worker process entrypoint or deployment is enabled by this work.
 - Do not expose the Job or stage-effect ledger through the current service-token API as if it were multi-tenant.
 - Apply migrations only through the approved migration process. No live migration or deployment is implied.
+
+
+## Receiver-call idempotency guard
+
+The Gazette HTTP stage driver can be wrapped in
+`IdempotentGazetteRouteStageDriver` with a configured
+`PostgresStageEffectLedger`. The wrapper derives tenant, project and Job
+identity from the trusted worker execution context, then records the stage
+intent before issuing the HTTP request. A completed stage replays its cached
+`GazetteStageResult` without calling the route API again.
+
+The wrapper renews the Job and effect leases together whenever the underlying
+driver heartbeats. If an HTTP call raises after it may have reached the route
+API, the effect is moved to `reconciliation_required`; it is not retried.
+Expired in-progress intents are likewise quarantined by the ledger.
+
+This is a worker-side duplicate-call guard, not exactly-once provider
+execution. It does not replace receiver-side idempotency inside the route API,
+nor does it solve a remote API crash after a provider side effect but before
+its own Artifact publication. A deployment must configure the PostgreSQL
+ledger and wrap the driver explicitly; the existing API token is not a tenant
+identity. No worker entrypoint or automatic deployment is enabled by this
+adapter.
