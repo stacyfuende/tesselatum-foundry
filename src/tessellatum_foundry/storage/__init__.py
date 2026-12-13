@@ -5,6 +5,7 @@ from .artifact_catalog import (
     ArtifactObjectStore,
     FileSystemArtifactObjectStore,
     PostgresArtifactCatalog,
+    TenantScopedArtifactStore,
 )
 from .artifacts import (
     ArtifactIntegrityError,
@@ -35,5 +36,6 @@ __all__ = [
     "ImmutableDefinitionError",
     "ImmutableEvidenceRecordError",
     "PostgresArtifactCatalog",
+    "TenantScopedArtifactStore",
     "VersionedDefinitionStore",
 ]
