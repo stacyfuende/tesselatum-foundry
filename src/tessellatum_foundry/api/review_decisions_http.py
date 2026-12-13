@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
@@ -89,7 +89,7 @@ def submit_gazette_review_decision(
         raise ValueError("Queue content does not match the requested review type.")
 
     reviewer = principal.issuer + "|" + principal.subject
-    reviewed_at = datetime.now(timezone.utc).isoformat()
+    reviewed_at = datetime.now(UTC).isoformat()
     common = {
         "source_id": payload["source_id"],
         "decision": payload["decision"],
