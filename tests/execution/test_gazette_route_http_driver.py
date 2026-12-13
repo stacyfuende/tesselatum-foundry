@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from tessellatum_foundry.execution.gazette_route_operation import GazetteRouteOperation
 from tessellatum_foundry.execution.gazette_route_http_driver import HttpGazetteRouteStageDriver, GazetteRouteServiceError
 
 
