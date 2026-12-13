@@ -53,5 +53,6 @@ This register records decisions that constrain Foundry's architecture. Each deci
 | [049](049-conversational-spatial-operations.md) | Invoke spatial capabilities conversationally with professional defaults | Accepted |
 | [050](050-route-first-selective-osm-acquisition.md) | Acquire only OSM ways referenced by candidate routes, with targeted expansion | Accepted |
 | [051](051-durable-asynchronous-spatial-jobs.md) | Persist long-running spatial orchestration as durable Jobs separate from compute Runs | Accepted for implementation |
+| [052](052-trusted-application-principal-for-jobs.md) | Resolve Job ownership from trusted application identity | Accepted for implementation |
 
 A decision may be superseded only by a new decision record that explains the change. Do not silently edit an accepted decision to reverse its meaning.
