@@ -19,6 +19,7 @@ from .protocol import (
 )
 from .remote_worker import RemoteVectorBufferWorker, RemoteVectorReprojectWorker
 from .runs import RunRepository, RunStateError
+from .jobs import JobStateError, PostgresJobRepository
 from .service import (
     ExecutionPreconditionError,
     ExecutionResult,
@@ -41,6 +42,8 @@ __all__ = [
     "ExecutionResult",
     "ImplementationRegistry",
     "ImplementationRegistryError",
+    "JobStateError",
+    "PostgresJobRepository",
     "RecipeExecutionPreconditionError",
     "RecipeExecutionResult",
     "RecipeExecutionService",
