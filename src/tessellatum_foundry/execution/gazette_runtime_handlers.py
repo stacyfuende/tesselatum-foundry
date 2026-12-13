@@ -9,6 +9,9 @@ from tessellatum_foundry.execution.gazette_source_acquisition import (
 from tessellatum_foundry.execution.gazette_stage_handlers import (
     create_gazette_core_stage_handlers,
 )
+from tessellatum_foundry.execution.gazette_reconstruction_stage import (
+    create_gazette_reconstruction_handler,
+)
 
 
 def create_gazette_stage_handlers(
@@ -30,4 +33,5 @@ def create_gazette_stage_handlers(
             overpass_endpoint=overpass_endpoint,
             overpass_timeout=overpass_timeout,
         ),
+        "reconstruction": create_gazette_reconstruction_handler(),
     }
