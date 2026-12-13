@@ -129,3 +129,26 @@ def test_postgres_definition_records_are_immutable_at_database_level(definition_
                 )
                 with pytest.raises(psycopg.Error, match="immutable"):
                     conn.execute(statement, parameters)
+
+
+def test_postgres_definition_catalog_has_forced_tenant_project_rls(definition_stores):
+    _, _, connect = definition_stores
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT c.relrowsecurity, c.relforcerowsecurity, p.qual, p.with_check
+            FROM pg_class AS c
+            JOIN pg_namespace AS n ON n.oid = c.relnamespace
+            JOIN pg_policies AS p
+              ON p.schemaname = n.nspname AND p.tablename = c.relname
+            WHERE n.nspname = current_schema()
+              AND c.relname = 'foundry_definitions'
+            """
+        ).fetchone()
+    assert row is not None
+    assert row["relrowsecurity"] is True
+    assert row["relforcerowsecurity"] is True
+    assert "foundry.tenant_id" in row["qual"]
+    assert "foundry.project_id" in row["qual"]
+    assert "foundry.tenant_id" in row["with_check"]
+    assert "foundry.project_id" in row["with_check"]
