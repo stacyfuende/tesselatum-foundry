@@ -6,8 +6,6 @@ tenant/project scope is never accepted from worker environment or HTTP input.
 """
 from __future__ import annotations
 
-from typing import Any
-
 from tessellatum_foundry.execution.gazette_route_http_driver import (
     FoundryRouteApiClient,
     HttpGazetteRouteStageDriver,
