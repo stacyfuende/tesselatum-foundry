@@ -6,6 +6,7 @@ from .docker_worker import DockerWorker, DockerVectorReprojectWorker, WorkerExec
 from .protocol import SpatialWorkerIdentity, VectorBufferWorker, VectorReprojectWorker, NetworkRouteWorker, NetworkRouteWorkerResult, WorkerResult
 from .remote_worker import RemoteVectorBufferWorker, RemoteVectorReprojectWorker
 from .runs import RunRepository, RunStateError
+from .postgres_runs import PostgresRunRepository
 from .jobs import JobStateError, PostgresJobRepository
 from .stage_effects import PostgresStageEffectLedger, StageEffectConflict, StageEffectError, StageEffectInProgress, StageEffectReconciliationRequired
 from .idempotent_gazette_driver import IdempotentGazetteRouteStageDriver
@@ -30,7 +31,7 @@ __all__ = [
     "PostgresStageEffectLedger", "StageEffectConflict", "StageEffectError", "StageEffectInProgress",
     "StageEffectReconciliationRequired", "RecipeExecutionPreconditionError", "RecipeExecutionResult",
     "RecipeExecutionService", "RemoteVectorBufferWorker", "RemoteVectorReprojectWorker",
-    "RunRepository", "SpatialWorkerIdentity", "RunStateError", "VectorBufferRunService",
+    "RunRepository", "PostgresRunRepository", "SpatialWorkerIdentity", "RunStateError", "VectorBufferRunService",
     "VectorBufferWorker", "VectorReprojectRunService", "NetworkRouteRunService",
     "NetworkRouteWorker", "NetworkRouteWorkerResult", "VectorReprojectWorker",
     "WorkerExecutionError", "WorkerResult", "WorkerTimeoutError", "WorkerUnavailableError",
