@@ -136,8 +136,8 @@ def test_artifact_content_requires_valid_identity_and_explicit_permission(tmp_pa
     assert json.loads(forbidden_body)["error"]["code"] == "forbidden"
 
 
-def test_artifact_content_rejects_unknown_versions_and_unsupported_media(tmp_path):
-    catalog, server, thread, base_url = start(tmp_path)
+def test_artifact_content_rejects_unknown_versions(tmp_path):
+    _, server, thread, base_url = start(tmp_path)
     try:
         missing_status, _, missing_body = get(base_url, "valid-a", version="9.9.9")
     finally:
@@ -145,3 +145,22 @@ def test_artifact_content_rejects_unknown_versions_and_unsupported_media(tmp_pat
 
     assert missing_status == 404
     assert json.loads(missing_body)["error"]["code"] == "artifact_not_found"
+
+
+def test_artifact_content_rejects_unsupported_media_type(tmp_path):
+    catalog, server, thread, base_url = start(tmp_path)
+    original_get = catalog.get
+
+    def unsupported_get(**kwargs):
+        record = original_get(**kwargs)
+        record["artifact"]["media_type"] = "text/plain"
+        return record
+
+    catalog.get = unsupported_get
+    try:
+        status, _, body = get(base_url, "valid-a")
+    finally:
+        stop(server, thread)
+
+    assert status == 415
+    assert json.loads(body)["error"]["code"] == "unsupported_artifact_type"
