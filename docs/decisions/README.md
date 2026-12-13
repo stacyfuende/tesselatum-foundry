@@ -54,5 +54,6 @@ This register records decisions that constrain Foundry's architecture. Each deci
 | [050](050-route-first-selective-osm-acquisition.md) | Acquire only OSM ways referenced by candidate routes, with targeted expansion | Accepted |
 | [051](051-durable-asynchronous-spatial-jobs.md) | Persist long-running spatial orchestration as durable Jobs separate from compute Runs | Accepted for implementation |
 | [052](052-trusted-application-principal-for-jobs.md) | Resolve Job ownership from trusted application identity | Accepted for implementation |
+| [053](053-durable-idempotency-for-stage-effects.md) | Enforce receiver-side idempotency for external workflow effects | Accepted for implementation |
 
 A decision may be superseded only by a new decision record that explains the change. Do not silently edit an accepted decision to reverse its meaning.
