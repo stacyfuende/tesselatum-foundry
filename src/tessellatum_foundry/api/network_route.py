@@ -58,8 +58,10 @@ from tessellatum_foundry.sources.openstreetmap import (
 from tessellatum_foundry.sources.openstreetmap_archive import OpenStreetMapArtifactArchive
 from tessellatum_foundry.planning.gazette_validation import (
     GazetteValidationError,
+    build_place_anchor_graph_input,
     build_required_place_anchor_sequence,
     validate_gazette_candidate,
+    validate_gazette_route_graph,
 )
 from tessellatum_foundry.planning.place_review import (
     build_place_review_queue,
@@ -1542,6 +1544,72 @@ def create_server(
                     report = validate_gazette_candidate(
                         candidate, roads, required_place_anchors=required_place_anchors
                     )
+                    restrictions_reference = candidate_metadata.get("restrictions_artifact")
+                    if not isinstance(restrictions_reference, dict) or not all(
+                        isinstance(restrictions_reference.get(key), str) and restrictions_reference[key].strip()
+                        for key in ("artifact_id", "version", "checksum")
+                    ):
+                        raise ValueError("Candidate Artifact is missing immutable turn-restriction Artifact lineage.")
+                    restrictions_artifact = foundry.get_artifact(
+                        restrictions_reference["artifact_id"], restrictions_reference["version"]
+                    )
+                    if restrictions_artifact.get("checksum", {}).get("value") != restrictions_reference["checksum"]:
+                        raise ValueError("Candidate Artifact restriction checksum does not match the referenced source Artifact.")
+                    roads_acquisition = roads_artifact.get("metadata", {}).get("acquisition_id")
+                    restrictions_metadata = restrictions_artifact.get("metadata", {})
+                    if (
+                        restrictions_artifact.get("media_type") != "application/json"
+                        or restrictions_metadata.get("artifact_role") != "turn_restriction_relations"
+                        or not roads_acquisition
+                        or restrictions_metadata.get("acquisition_id") != roads_acquisition
+                    ):
+                        raise ValueError("Candidate roads and turn-restriction Artifacts must be the exact pair from one OSM acquisition.")
+                    restriction_payload = json.loads(foundry.read_artifact(restrictions_artifact).decode("utf-8"))
+                    if (
+                        not isinstance(restriction_payload, dict)
+                        or restriction_payload.get("type") != "FeatureCollection"
+                        or not isinstance(restriction_payload.get("features"), list)
+                    ):
+                        raise ValueError("Referenced turn-restriction Artifact is not a relation FeatureCollection.")
+                    normalized_restrictions, unresolved_restrictions = _normalize_osm_turn_restrictions(
+                        restriction_payload["features"]
+                    )
+                    direction = candidate_metadata.get("direction")
+                    graph_anchor_input = (
+                        build_place_anchor_graph_input(place_constraints, direction)
+                        if place_constraints is not None else {}
+                    )
+                    graph_validation = validate_gazette_route_graph(
+                        candidate, roads, normalized_restrictions,
+                        anchor_input=graph_anchor_input, direction=direction,
+                    )
+                    report["graph_path_validation"] = graph_validation
+                    report["turn_restriction_source_diagnostics"] = {
+                        "source_relation_count": len(restriction_payload["features"]),
+                        "executable_restriction_count": len(normalized_restrictions),
+                        "unresolved_source_relation_count": len(unresolved_restrictions),
+                        "unresolved_relations": unresolved_restrictions,
+                        "acquisition_id": roads_acquisition,
+                    }
+                    report["checks"].update({
+                        "directed_network_path_valid": graph_validation["passed"],
+                        "turn_restrictions_respected": graph_validation["checks"]["turn_restrictions_respected"],
+                        "bus_access_allowed": graph_validation["checks"]["bus_access_allowed"],
+                        "derived_edge_sequence_contiguous": graph_validation["checks"]["edge_sequence_is_contiguous"],
+                        "candidate_geometry_matches_derived_edges": graph_validation["checks"]["candidate_geometry_matches_derived_edges"],
+                    })
+                    report["issues"].extend(graph_validation["issues"])
+                    report["review_requirements"] = list(report.get("review_requirements", [])) + graph_validation["review_requirements"]
+                    if unresolved_restrictions:
+                        report["review_requirements"].append(
+                            "Some source turn-restriction relations are incomplete or unsupported and require manual review."
+                        )
+                    if not restriction_payload["features"]:
+                        report["review_requirements"].append(
+                            "No turn-restriction relations were present in this extract; absence is not evidence that no restriction exists."
+                        )
+                    report["passed"] = report["passed"] and graph_validation["passed"]
+                    report["status"] = "passed_structural_source_checks" if report["passed"] else "failed_or_incomplete"
                     report_payload = json.dumps(
                         report, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
                     ).encode("utf-8")
@@ -1561,6 +1629,8 @@ def create_server(
                                 "checksum": candidate_artifact["checksum"]["value"],
                             },
                             "roads_artifact": roads_reference,
+                            "restrictions_artifact": restrictions_reference,
+                            "turn_restriction_source_diagnostics": report["turn_restriction_source_diagnostics"],
                             "validation_status": report["status"],
                             "route_approval_status": "not_approved",
                         },
@@ -1574,8 +1644,9 @@ def create_server(
                             "checksum": candidate_artifact["checksum"]["value"],
                         },
                         "limitations": [
-                            "This endpoint performs independent geometry, cited-source coverage and any persisted approved place-anchor passage/order checks.",
-                            "A passing result is not a route approval or proof of legal bus access, full turn compliance or operational suitability.",
+                            "This endpoint independently rebuilds the directed graph from the exact roads Artifact and checks the ordered derived-edge path against supported sourced turn restrictions.",
+                            "Incomplete or unsupported restriction relations remain manual-review evidence; an empty relation set does not prove unrestricted movement.",
+                            "A passing result is not a route approval or proof of legal bus access or operational suitability.",
                             "The trusted application must keep this report linked to the current review revision.",
                         ],
                     })
