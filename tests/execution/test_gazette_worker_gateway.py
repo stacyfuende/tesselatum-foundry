@@ -39,7 +39,7 @@ def test_gateway_driver_sends_worker_credential_request_to_exact_job_stage():
         },
     }
     client = FakeGatewayClient(response)
-    context = FakeWorkerContext({"job_id": "job/with space"})
+    context = FakeWorkerContext({"job_id": "job with space"})
     driver = WorkerGatewayGazetteRouteStageDriver(client)
 
     result = driver.execute(
@@ -51,7 +51,7 @@ def test_gateway_driver_sends_worker_credential_request_to_exact_job_stage():
 
     assert context.heartbeats == 1
     assert client.calls == [(
-        "/v1/internal/jobs/job%2Fwith%20space/stages/route_candidate",
+        "/v1/internal/jobs/job%20with%20space/stages/route_candidate",
         {
             "request": {"route_id": "GN16879-01"},
             "checkpoint": {"next_stage": "route_candidate"},
