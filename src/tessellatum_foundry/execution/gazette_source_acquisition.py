@@ -18,7 +18,6 @@ from tessellatum_foundry.planning.route_review import (
 )
 from tessellatum_foundry.sources.openstreetmap import (
     DEFAULT_OVERPASS_ENDPOINT,
-    OpenStreetMapAcquisitionError,
     acquire_current_ways,
 )
 
