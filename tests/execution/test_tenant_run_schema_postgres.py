@@ -28,7 +28,7 @@ def run_schema():
     migration = (
         Path(__file__).resolve().parents[2]
         / "migrations"
-        / "0005_tenant_scoped_runs.sql"
+        / "0001_tenant_scoped_runs.sql"
     )
     with connect() as conn:
         conn.execute(migration.read_text(encoding="utf-8"))
