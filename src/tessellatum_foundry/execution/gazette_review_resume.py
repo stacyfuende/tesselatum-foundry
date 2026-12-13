@@ -24,6 +24,49 @@ class GazetteReviewArtifactVerifier(Protocol):
         ...
 
 
+class FileSystemGazetteReviewArtifactVerifier:
+    """Verify review Artifact metadata, bytes, role and direct parent lineage.
+
+    The injected store must expose get_artifact(artifact_id, version) and
+    read_bytes(record), as FileSystemArtifactStore does.
+    """
+
+    def __init__(self, artifact_store: Any) -> None:
+        self._store = artifact_store
+
+    def verify_reference(
+        self,
+        reference: dict[str, str],
+        *,
+        expected_role: str,
+        parent_reference: dict[str, str] | None = None,
+    ) -> None:
+        if not isinstance(reference, dict) or set(reference) != {"artifact_id", "version", "checksum"}:
+            raise ValueError("Artifact reference must contain artifact_id, version and checksum.")
+        if not all(isinstance(reference[key], str) and reference[key].strip() for key in reference):
+            raise ValueError("Artifact reference fields must be non-empty strings.")
+        record = self._store.get_artifact(reference["artifact_id"], reference["version"])
+        checksum = record.get("checksum", {})
+        if checksum.get("algorithm") != "sha256" or checksum.get("value") != reference["checksum"]:
+            raise ValueError("Artifact checksum does not match the submitted reference.")
+        if record.get("media_type") != "application/json":
+            raise ValueError("Review Artifact must use application/json.")
+        metadata = record.get("metadata") or {}
+        if metadata.get("artifact_role") != expected_role:
+            raise ValueError("Artifact has an unexpected review role.")
+        # Reading through the store verifies the immutable object bytes against
+        # the checksum recorded in Artifact metadata.
+        self._store.read_bytes(record)
+        if parent_reference is not None:
+            expected_parent = {
+                "artifact_id": parent_reference["artifact_id"],
+                "version": parent_reference["version"],
+                "checksum": parent_reference["checksum"],
+            }
+            if metadata.get("parent_queue_artifact") != expected_parent:
+                raise ValueError("Decision Artifact is not a direct child of the paused queue snapshot.")
+
+
 def resume_gazette_review_job(
     repository: Any,
     resolver: PrincipalResolver,
@@ -58,10 +101,10 @@ def resume_gazette_review_job(
     waiting_stage = checkpoint.get("waiting_at_stage")
     if waiting_stage == "road_review":
         queue_field = "road_review_queue"
-        decision_role = "gazette_route_road_review_decisions"
+        decision_role = "gazette_route_review_queue"
     elif waiting_stage == "place_review":
         queue_field = "place_review_queue"
-        decision_role = "gazette_route_place_review_decisions"
+        decision_role = "gazette_place_review_queue"
     else:
         raise ValueError("Job is not paused at a supported Gazette review gate.")
 
@@ -75,9 +118,9 @@ def resume_gazette_review_job(
     artifact_verifier.verify_reference(
         queue_artifact,
         expected_role=(
-            "gazette_route_road_review_queue"
+            "gazette_route_review_queue"
             if waiting_stage == "road_review"
-            else "gazette_route_place_review_queue"
+            else "gazette_place_review_queue"
         ),
     )
     artifact_verifier.verify_reference(

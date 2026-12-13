@@ -20,6 +20,10 @@ from tessellatum_foundry.api.identity import (
     resolve_principal,
 )
 from tessellatum_foundry.execution.jobs import JobStateError, PostgresJobRepository
+from tessellatum_foundry.execution.gazette_review_resume import (
+    GazetteReviewArtifactVerifier,
+    resume_gazette_review_job,
+)
 
 _MAX_BODY_BYTES = 256 * 1024
 _JOB_ID = re.compile(r"^[A-Za-z0-9._:-]{1,255}$")
@@ -81,7 +85,42 @@ def create_jobs_server(
             return payload
 
         def do_POST(self) -> None:
-            if urlsplit(self.path).path != "/v1/jobs":
+            path = urlsplit(self.path).path
+            review_match = re.fullmatch(r"/v1/jobs/([^/]+)/review", path)
+            if review_match:
+                if artifact_verifier is None:
+                    self._json(503, {"error": {"code": "review_verifier_unavailable"}})
+                    return
+                try:
+                    job_id = unquote(review_match.group(1))
+                    if not _JOB_ID.fullmatch(job_id):
+                        self._json(400, {"error": {"code": "invalid_job_id"}})
+                        return
+                    payload = self._body()
+                    if set(payload) != {"queue_artifact", "decision_artifact"}:
+                        raise ValueError("Supply exactly queue_artifact and decision_artifact.")
+                    result = resume_gazette_review_job(
+                        repository,
+                        principal_resolver,
+                        artifact_verifier,
+                        authorization=self.headers.get("Authorization"),
+                        payload={"job_id": job_id, **payload},
+                    )
+                    self._json(200, {"job": result})
+                except AuthenticationError as error:
+                    self._json(401, {"error": {"code": "unauthorized", "message": str(error)}})
+                except AuthorizationError as error:
+                    self._json(403, {"error": {"code": "forbidden", "message": str(error)}})
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "job_not_found"}})
+                except JobStateError as error:
+                    self._json(409, {"error": {"code": "job_conflict", "message": str(error)}})
+                except (ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "review_rejected", "message": str(error)}})
+                except Exception:
+                    self._json(500, {"error": {"code": "internal_error", "message": "Foundry could not resume the review Job."}})
+                return
+            if path != "/v1/jobs":
                 self._json(404, {"error": {"code": "not_found"}})
                 return
             try:
