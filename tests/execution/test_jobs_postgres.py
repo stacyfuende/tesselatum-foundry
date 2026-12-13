@@ -207,3 +207,6 @@ def test_job_event_history_rejects_update_and_delete(job_repository):
                     "DELETE FROM foundry_job_events WHERE job_id=%s",
                     (job["job_id"],),
                 )
+        with conn.transaction():
+            with pytest.raises(psycopg.Error, match="append-only"):
+                conn.execute("TRUNCATE foundry_job_events")
