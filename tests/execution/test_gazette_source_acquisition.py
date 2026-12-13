@@ -102,7 +102,7 @@ def _seed_stops(foundry):
 def _request():
     return {
         "route_id": "GN16879-01", "direction": "outbound",
-        "route_parameters": {"travel_profile": "driving-car"},
+        "route_parameters": {"travel_profile": "car"},
     }
 
 
