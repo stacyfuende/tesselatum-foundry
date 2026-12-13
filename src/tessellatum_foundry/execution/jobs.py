@@ -116,19 +116,21 @@ class PostgresJobRepository:
                     raise JobStateError("Only the lease-owning worker may transition this Job.")
                 if current["lease_expires_at"] <= datetime.now(UTC):
                     raise JobStateError("Job lease has expired.")
+            release_lease = new_status in _TERMINAL or new_status == 'waiting_for_review'
             terminal = new_status in _TERMINAL
             cur.execute("""UPDATE foundry_jobs SET status=%s,stage=COALESCE(%s,stage),
                 checkpoint=COALESCE(%s::jsonb,checkpoint),run_ids=COALESCE(%s::jsonb,run_ids),
                 artifact_refs=COALESCE(%s::jsonb,artifact_refs),error=%s::jsonb,
                 worker_id=CASE WHEN %s THEN NULL ELSE worker_id END,
                 lease_expires_at=CASE WHEN %s THEN NULL ELSE lease_expires_at END,
+                heartbeat_at=CASE WHEN %s THEN NULL ELSE heartbeat_at END,
                 finished_at=CASE WHEN %s THEN now() ELSE NULL END,updated_at=now()
                 WHERE job_id=%s RETURNING *""",
                 (new_status,stage,_canonical_json(checkpoint) if checkpoint is not None else None,
                  _canonical_json(run_ids) if run_ids is not None else None,
                  _canonical_json(artifact_refs) if artifact_refs is not None else None,
                  _canonical_json(error) if error is not None else None,
-                 terminal,terminal,terminal,job_id))
+                 release_lease,release_lease,release_lease,terminal,job_id))
             updated = cur.fetchone()
             cur.execute("""INSERT INTO foundry_job_events(job_id,event_type,stage,worker_id,detail)
                 VALUES (%s,%s,%s,%s,%s::jsonb)""",
@@ -143,6 +145,46 @@ class PostgresJobRepository:
             if row is None:
                 raise FileNotFoundError(f"Job {job_id} was not found.")
             return self._row(row)
+
+
+    def recover_expired_leases(self, *, limit: int = 50) -> list[str]:
+        """Requeue expired leases for at-least-once recovery; checkpoints remain intact."""
+        if not 1 <= limit <= 500:
+            raise ValueError("Recovery batch must be between 1 and 500.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("""SELECT job_id,worker_id FROM foundry_jobs
+                WHERE status='running' AND lease_expires_at<=now()
+                ORDER BY lease_expires_at,job_id LIMIT %s FOR UPDATE SKIP LOCKED""",
+                (limit,))
+            expired = cur.fetchall()
+            recovered = []
+            for row in expired:
+                cur.execute("""UPDATE foundry_jobs SET status='queued',worker_id=NULL,
+                    lease_expires_at=NULL,heartbeat_at=NULL,attempt=attempt+1,updated_at=now()
+                    WHERE job_id=%s RETURNING job_id""", (row["job_id"],))
+                recovered_id = cur.fetchone()["job_id"]
+                cur.execute("""INSERT INTO foundry_job_events
+                    (job_id,event_type,worker_id,detail)
+                    VALUES (%s,'job_lease_expired_requeued',%s,
+                    jsonb_build_object('at_least_once',true))""",
+                    (recovered_id,row["worker_id"]))
+                recovered.append(recovered_id)
+            return recovered
+
+    def list_events(self, *, tenant_id: str, project_id: str, job_id: str) -> list[dict[str, Any]]:
+        """Return append-only event history only after owner-scoped Job authorization."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("""SELECT 1 FROM foundry_jobs
+                WHERE job_id=%s AND tenant_id=%s AND project_id=%s""",
+                (job_id,tenant_id,project_id))
+            if cur.fetchone() is None:
+                raise FileNotFoundError(f"Job {job_id} was not found.")
+            cur.execute("""SELECT event_id,occurred_at,event_type,stage,worker_id,detail
+                FROM foundry_job_events WHERE job_id=%s ORDER BY event_id""", (job_id,))
+            return [
+                {**dict(row), "occurred_at": row["occurred_at"].isoformat()}
+                for row in cur.fetchall()
+            ]
 
     @staticmethod
     def _row(row: Any) -> dict[str, Any]:
