@@ -164,3 +164,37 @@ def test_run_payload_projection_must_match_indexed_status(run_schema):
                     )
                     """
                 )
+
+
+def test_validation_report_records_are_immutable(run_schema):
+    with run_schema() as conn:
+        with conn.transaction():
+            _scope(conn)
+            conn.execute(
+                """
+                INSERT INTO foundry_validation_reports (
+                    tenant_id, project_id, report_id, checksum_sha256, payload
+                ) VALUES (
+                    'tenant-a', 'project-a', 'report-1', %s,
+                    jsonb_build_object('report_id', 'report-1')
+                )
+                """,
+                ("a" * 64,),
+            )
+
+        with conn.transaction():
+            _scope(conn)
+            with pytest.raises(psycopg.Error, match="immutable"):
+                conn.execute(
+                    "UPDATE foundry_validation_reports SET report_id='rewritten' "
+                    "WHERE report_id='report-1'"
+                )
+        with conn.transaction():
+            _scope(conn)
+            with pytest.raises(psycopg.Error, match="immutable"):
+                conn.execute(
+                    "DELETE FROM foundry_validation_reports WHERE report_id='report-1'"
+                )
+        with conn.transaction():
+            with pytest.raises(psycopg.Error, match="immutable"):
+                conn.execute("TRUNCATE foundry_validation_reports")
