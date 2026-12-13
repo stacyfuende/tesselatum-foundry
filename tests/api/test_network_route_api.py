@@ -2226,6 +2226,10 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
     assert validation_status == 200
     assert validation["validation"]["checks"]["approved_place_anchors_present"] is True
     assert validation["validation"]["checks"]["approved_place_anchor_order_preserved"] is True
+    assert validation["validation"]["graph_path_validation"]["passed"] is True
+    assert validation["validation"]["checks"]["directed_network_path_valid"] is True
+    assert validation["validation"]["checks"]["turn_restrictions_respected"] is True
+    assert validation["validation"]["turn_restriction_source_diagnostics"]["source_relation_count"] == 0
     assert len(validation["validation"]["place_anchor_checks"]) == 3
     assert result["reconstruction_report_artifact"]["metadata"]["artifact_role"] == "gazette_route_reconstruction_report"
     assert report_status == 200
