@@ -223,7 +223,9 @@ def create_gazette_reconstruction_handler():
             raise GazetteReconstructionStageError("Place review Artifact lacks gazetteer source lineage.")
         gazetteer_record, _ = _read(foundry, gazetteer_ref)
         if (
-            gazetteer_record.get("metadata", {}).get("artifact_role") != "place_gazetteer"
+            gazetteer_record.get("media_type") != _ROUTE_MEDIA
+            or gazetteer_record.get("spatial", {}).get("kind") != "vector"
+            or gazetteer_record.get("metadata", {}).get("artifact_role") != "place_gazetteer"
             or gazetteer_record.get("spatial", {}).get("crs") != _WGS84
             or not all(
                 isinstance(gazetteer_record.get("rights", {}).get(key), str)
