@@ -41,6 +41,7 @@ class LocalFoundry:
         worker: VectorBufferWorker | None = None,
         reproject_worker: VectorReprojectWorker | None = None,
         contracts: ContractRegistry | None = None,
+        run_repository: Any | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -48,7 +49,16 @@ class LocalFoundry:
         self.artifacts = FileSystemArtifactStore(
             self.root / "artifacts", self.contracts
         )
-        self.runs = RunRepository(self.root / "control", self.contracts)
+        if run_repository is not None and not all(
+            callable(getattr(run_repository, name, None))
+            for name in (
+                "create_queued_run", "get_run", "transition",
+                "save_validation_report", "get_validation_report",
+                "list_runs_for_recipe_execution", "list_cache_candidates",
+            )
+        ):
+            raise TypeError("run_repository must implement the RunRepository interface.")
+        self.runs = run_repository or RunRepository(self.root / "control", self.contracts)
         self.definitions = VersionedDefinitionStore(
             self.root / "definitions", self.contracts
         )
