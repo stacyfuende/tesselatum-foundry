@@ -15,6 +15,9 @@ from tessellatum_foundry.execution.gazette_reconstruction_stage import (
 from tessellatum_foundry.execution.gazette_validation_stage import (
     create_gazette_validation_handler,
 )
+from tessellatum_foundry.execution.gazette_report_stage import (
+    create_gazette_report_handler,
+)
 
 
 def create_gazette_stage_handlers(
@@ -38,4 +41,5 @@ def create_gazette_stage_handlers(
         ),
         "reconstruction": create_gazette_reconstruction_handler(),
         "validation": create_gazette_validation_handler(),
+        "report": create_gazette_report_handler(),
     }
