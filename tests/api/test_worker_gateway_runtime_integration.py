@@ -108,6 +108,7 @@ def test_worker_gateway_composes_and_executes_stage_with_same_trusted_scope(tmp_
         job_repository=JobRepository(),
         artifact_catalog=ArtifactCatalog(),
         stage_executor=stage_executor,
+        port=0,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
