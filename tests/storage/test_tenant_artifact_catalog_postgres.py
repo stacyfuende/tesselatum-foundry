@@ -217,8 +217,8 @@ def test_catalog_rls_is_enforced_for_non_superuser_non_bypass_role(artifact_cata
             )
         )
         admin.execute(
-            sql.SQL("GRANT SELECT, INSERT ON foundry_artifacts TO {}").format(
-                sql.Identifier(role)
+            sql.SQL("GRANT SELECT, INSERT ON {} TO {}").format(
+                sql.Identifier(schema, "foundry_artifacts"), sql.Identifier(role)
             )
         )
 
