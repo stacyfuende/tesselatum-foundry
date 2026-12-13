@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+from tessellatum_foundry.api.identity import AuthenticatedPrincipal
+from tessellatum_foundry.api.jobs_http import create_jobs_server
+
+
+class Resolver:
+    def __init__(self):
+        self.principals = {
+            "good": AuthenticatedPrincipal(
+                issuer="https://identity.example.test/",
+                subject="user-a",
+                audience="foundry-api",
+                tenant_id="tenant-a",
+                project_id="project-a",
+                actions=frozenset({"jobs:create", "jobs:read"}),
+            ),
+            "other-project": AuthenticatedPrincipal(
+                issuer="https://identity.example.test/",
+                subject="user-b",
+                audience="foundry-api",
+                tenant_id="tenant-a",
+                project_id="project-b",
+                actions=frozenset({"jobs:read"}),
+            ),
+            "no-create": AuthenticatedPrincipal(
+                issuer="https://identity.example.test/",
+                subject="user-c",
+                audience="foundry-api",
+                tenant_id="tenant-a",
+                project_id="project-a",
+                actions=frozenset({"jobs:read"}),
+            ),
+        }
+
+    def resolve(self, bearer_token):
+        return self.principals.get(bearer_token)
+
+
+class MemoryJobs:
+    def __init__(self):
+        self.rows = {}
+        self.scopes = []
+
+    def create(self, *, tenant_id, project_id, operation, idempotency_key, request):
+        self.scopes.append((tenant_id, project_id))
+        job = {
+            "job_id": "job:test-1",
+            "tenant_id": tenant_id,
+            "project_id": project_id,
+            "operation": operation,
+            "status": "queued",
+            "request": request,
+        }
+        self.rows[job["job_id"]] = job
+        return job, True
+
+    def get(self, *, tenant_id, project_id, job_id):
+        job = self.rows.get(job_id)
+        if not job or (job["tenant_id"], job["project_id"]) != (tenant_id, project_id):
+            raise FileNotFoundError(job_id)
+        return job
+
+    def list_events(self, *, tenant_id, project_id, job_id):
+        self.get(tenant_id=tenant_id, project_id=project_id, job_id=job_id)
+        return [{"event_type": "job_queued"}]
+
+
+@pytest.fixture
+def api():
+    resolver = Resolver()
+    repository = MemoryJobs()
+    server = create_jobs_server(
+        principal_resolver=resolver,
+        repository=repository,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", repository
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=2)
+
+
+def request(api, method, path, *, token="good", payload=None, idempotency="test-key"):
+    base_url, _ = api
+    headers = {"Authorization": f"Bearer {token}"}
+    body = None
+    if payload is not None:
+        body = json.dumps(payload).encode()
+        headers["Content-Type"] = "application/json"
+        headers["Idempotency-Key"] = idempotency
+    req = urllib.request.Request(base_url + path, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_job_creation_uses_only_trusted_principal_scope(api):
+    status, result = request(
+        api,
+        "POST",
+        "/v1/jobs",
+        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}},
+    )
+
+    assert status == 201
+    assert result["job"]["tenant_id"] == "tenant-a"
+    assert result["job"]["project_id"] == "project-a"
+    assert api[1].scopes == [("tenant-a", "project-a")]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"operation": "gazette.route.reconstruct", "request": {}, "tenant_id": "tenant-b"},
+        {"operation": "gazette.route.reconstruct", "request": {}, "project_id": "project-b"},
+    ],
+)
+def test_job_creation_rejects_caller_supplied_scope(api, payload):
+    status, result = request(api, "POST", "/v1/jobs", payload=payload)
+
+    assert status == 403
+    assert result["error"]["code"] == "forbidden"
+    assert api[1].scopes == []
+
+
+def test_job_creation_rejects_invalid_credentials_and_missing_action(api):
+    status, _ = request(api, "POST", "/v1/jobs", token="expired", payload={
+        "operation": "gazette.route.reconstruct", "request": {},
+    })
+    assert status == 401
+
+    status, _ = request(api, "POST", "/v1/jobs", token="no-create", payload={
+        "operation": "gazette.route.reconstruct", "request": {},
+    })
+    assert status == 403
+
+
+def test_job_and_event_reads_are_project_scoped(api):
+    created, result = request(
+        api,
+        "POST",
+        "/v1/jobs",
+        payload={"operation": "gazette.route.reconstruct", "request": {}},
+    )
+    assert created == 201
+    job_id = result["job"]["job_id"]
+
+    status, job = request(api, "GET", f"/v1/jobs/{job_id}")
+    assert status == 200 and job["job"]["project_id"] == "project-a"
+
+    status, events = request(api, "GET", f"/v1/jobs/{job_id}/events")
+    assert status == 200 and events["events"][0]["event_type"] == "job_queued"
+
+    status, missing = request(api, "GET", f"/v1/jobs/{job_id}", token="other-project")
+    assert status == 404 and missing["error"]["code"] == "job_not_found"
+
+
+def test_job_creation_requires_idempotency_key(api):
+    base_url, _ = api
+    req = urllib.request.Request(
+        base_url + "/v1/jobs",
+        data=json.dumps({"operation": "test", "request": {}}).encode(),
+        headers={"Authorization": "Bearer good", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with pytest.raises(urllib.error.HTTPError) as error:
+        urllib.request.urlopen(req, timeout=5)
+    assert error.value.code == 400
