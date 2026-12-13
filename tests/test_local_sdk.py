@@ -102,3 +102,34 @@ def test_local_sdk_accepts_an_injected_artifact_store(tmp_path):
     assert foundry.reproject_runner.artifact_store is store
     assert foundry.recipes.artifact_store is store
     assert foundry.read_artifact({"artifact_id": "x"}) == b"injected"
+
+
+def test_local_sdk_accepts_a_tenant_scoped_run_repository(tmp_path):
+    class InjectedRunRepository:
+        def create_queued_run(self, **kwargs):
+            return kwargs
+
+        def get_run(self, run_id):
+            return {"run_id": run_id}
+
+        def transition(self, run_id, **kwargs):
+            return {"run_id": run_id, **kwargs}
+
+        def save_validation_report(self, report):
+            return report
+
+        def get_validation_report(self, report_id):
+            return {"report_id": report_id}
+
+        def list_runs_for_recipe_execution(self, recipe_execution_id):
+            return []
+
+        def list_cache_candidates(self, cache_key):
+            return []
+
+    repository = InjectedRunRepository()
+    foundry = LocalFoundry(tmp_path, run_repository=repository)
+
+    assert foundry.runs is repository
+    assert foundry.cell_runner.run_repository is repository
+    assert foundry.reproject_runner.run_repository is repository
