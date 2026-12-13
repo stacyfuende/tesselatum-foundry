@@ -28,7 +28,7 @@ class Resolver:
                 audience="foundry-api",
                 tenant_id="tenant-a",
                 project_id="project-b",
-                actions=frozenset({"jobs:read"}),
+                actions=frozenset({"jobs:create", "jobs:read"}),
             ),
             "no-create": AuthenticatedPrincipal(
                 issuer="https://identity.example.test/",
