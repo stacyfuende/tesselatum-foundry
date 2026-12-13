@@ -41,3 +41,22 @@ its own Artifact publication. A deployment must configure the PostgreSQL
 ledger and wrap the driver explicitly; the existing API token is not a tenant
 identity. No worker entrypoint or automatic deployment is enabled by this
 adapter.
+
+
+## Gazette worker composition
+
+`create_gazette_job_worker` is the explicit composition root for the
+`gazette.route.reconstruct` operation. It registers only the Gazette
+operation, wraps the HTTPS route-service driver with
+`IdempotentGazetteRouteStageDriver`, and uses the same configured lease
+duration for the Job and stage-effect records. The worker identity is a
+server-side machine identity; tenant and project scope come from the claimed
+PostgreSQL Job row.
+
+The factory intentionally does not create a database connection, apply
+migrations, start a polling loop, or deploy a worker. A production process
+still needs approved PostgreSQL connection configuration, a trusted server
+credential for the route API, durable Artifact storage, receiver-side
+idempotency in that API, and an operational reconciliation path for uncertain
+provider outcomes. The existing local Artifact store and single shared API
+token are not sufficient evidence of multi-tenant production isolation.
