@@ -6,6 +6,7 @@ sources, infer missing instructions, connect route geometry, or approve routes.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from tessellatum_foundry.api.worker_identity import WorkerJobScope
@@ -117,17 +118,35 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
                         request: dict[str, Any], checkpoint: dict[str, Any]) -> dict[str, Any]:
         parsed, direction = _validate_route_request(request)
         stops = request.get("stops")
+        features = stops.get("features") if isinstance(stops, dict) else None
         if (
             not isinstance(stops, dict) or stops.get("type") != "FeatureCollection"
-            or not isinstance(stops.get("features"), list) or not stops["features"]
-            or any(
-                not isinstance(feature, dict)
-                or not isinstance(feature.get("geometry"), dict)
-                or feature["geometry"].get("type") != "Point"
-                for feature in stops["features"]
-            )
+            or not isinstance(features, list) or not 2 <= len(features) <= 50
         ):
-            raise GazetteStageInputError("Stops must be a non-empty Point FeatureCollection.")
+            raise GazetteStageInputError("Stops must be a Point FeatureCollection with 2–50 ordered stops.")
+        stop_ids = []
+        for index, feature in enumerate(features):
+            geometry = feature.get("geometry") if isinstance(feature, dict) else None
+            coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+            stop_id = feature.get("id") if isinstance(feature, dict) else None
+            if (
+                not isinstance(stop_id, str) or not stop_id.strip()
+                or not isinstance(geometry, dict) or geometry.get("type") != "Point"
+                or not isinstance(coordinates, (list, tuple)) or len(coordinates) != 2
+                or any(
+                    isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    for value in coordinates
+                )
+                or not -180 <= coordinates[0] <= 180
+                or not -90 <= coordinates[1] <= 90
+            ):
+                raise GazetteStageInputError(
+                    f"Stop {index} must have a stable ID and a finite 2D WGS84 Point."
+                )
+            stop_ids.append(stop_id)
+        if len(set(stop_ids)) != len(stop_ids):
+            raise GazetteStageInputError("Stop identifiers must be unique.")
         gazetteer_ref = request.get("gazetteer_artifact")
         gazetteer_record, _ = _read_verified_artifact(foundry, gazetteer_ref)
         gazetteer_metadata = gazetteer_record.get("metadata", {})
