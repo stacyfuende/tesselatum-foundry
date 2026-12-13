@@ -36,6 +36,7 @@ def create_jobs_server(
     host: str = "127.0.0.1",
     port: int = 8081,
     max_concurrency: int = 8,
+    artifact_verifier: GazetteReviewArtifactVerifier | None = None,
 ) -> ThreadingHTTPServer:
     """Create an independently mountable Jobs API with injected trust and storage."""
     if principal_resolver is None or repository is None:

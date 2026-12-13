@@ -179,3 +179,19 @@ def test_job_creation_requires_idempotency_key(api):
     with pytest.raises(urllib.error.HTTPError) as error:
         urllib.request.urlopen(req, timeout=5)
     assert error.value.code == 400
+
+
+
+def test_review_resume_endpoint_fails_closed_without_artifact_verifier(api):
+    status, result = request(
+        api,
+        "POST",
+        "/v1/jobs/job:test-1/review",
+        payload={
+            "queue_artifact": {"artifact_id": "queue-1", "version": "1.0.0", "checksum": "a" * 64},
+            "decision_artifact": {"artifact_id": "decision-1", "version": "1.0.0", "checksum": "b" * 64},
+        },
+    )
+
+    assert status == 503
+    assert result["error"]["code"] == "review_verifier_unavailable"
