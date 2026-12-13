@@ -49,7 +49,7 @@ def _store_gazetteer(foundry):
         format_name="geojson",
         spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
                  "geometry_types": ["Point"]},
-        rights={"license_id": "CC0-1.0", "attribution": "test source"},
+        rights={"source_uri": "https://example.org/gazetteer", "license_id": "CC0-1.0", "attribution": "test source"},
         metadata={"artifact_role": "place_gazetteer"},
     )
     return {
