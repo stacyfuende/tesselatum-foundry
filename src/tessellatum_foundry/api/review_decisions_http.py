@@ -106,6 +106,50 @@ def submit_gazette_review_decision(
             raise ValueError("Previous decision Artifact belongs to a different queue snapshot.")
         state_artifact_id, state_version = state_ref["artifact_id"], state_ref["version"]
 
+    reviewer = principal.issuer + "|" + principal.subject
+    request_fingerprint = __import__("hashlib").sha256(
+        json.dumps(
+            {"principal": reviewer, "payload": payload},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    # A client may lose the response after the immutable write succeeds. A retry
+    # with the same artifact reference and identical request must return that
+    # existing result rather than attempting a conflicting second write.
+    try:
+        existing = artifact_catalog.get(
+            tenant_id=principal.tenant_id, project_id=principal.project_id,
+            artifact_id=artifact_id, version=version,
+        )
+    except FileNotFoundError:
+        existing = None
+    if existing is not None:
+        existing_scope = existing.get("scope") if isinstance(existing, dict) else None
+        existing_artifact = existing.get("artifact") if isinstance(existing, dict) else None
+        existing_metadata = existing_artifact.get("metadata") if isinstance(existing_artifact, dict) else None
+        existing_checksum = existing_artifact.get("checksum", {}) if isinstance(existing_artifact, dict) else {}
+        if (
+            existing_scope != {"tenant_id": principal.tenant_id, "project_id": principal.project_id}
+            or not isinstance(existing_artifact, dict)
+            or existing_artifact.get("media_type") != _JSON
+            or existing_metadata.get("artifact_role") != role
+            or existing_metadata.get("parent_queue_artifact") != parent
+            or existing_metadata.get("previous_decision_artifact") != state_ref
+            or existing_metadata.get("decision_request_fingerprint") != request_fingerprint
+            or existing_checksum.get("algorithm") != "sha256"
+        ):
+            raise ValueError("Decision Artifact reference already exists for a different request or lineage.")
+        return {
+            "decision_artifact": {
+                "artifact_id": artifact_id, "version": version,
+                "checksum": existing_checksum["value"],
+            },
+            "queue_artifact": parent,
+            "previous_decision_artifact": state_ref,
+            "review_type": review_type,
+            "replayed": True,
+        }
+
     raw = artifact_catalog.read_bytes(
         tenant_id=principal.tenant_id, project_id=principal.project_id,
         artifact_id=state_artifact_id, version=state_version,
@@ -120,7 +164,6 @@ def submit_gazette_review_decision(
     if not isinstance(queue, dict) or queue.get("workflow") != expected_workflow:
         raise ValueError("Queue content does not match the requested review type.")
 
-    reviewer = principal.issuer + "|" + principal.subject
     reviewed_at = datetime.now(UTC).isoformat()
     common = {
         "source_id": payload["source_id"],
@@ -160,6 +203,7 @@ def submit_gazette_review_decision(
             "review_type": review_type,
             "reviewer_subject": reviewer,
             "previous_decision_artifact": state_ref,
+            "decision_request_fingerprint": request_fingerprint,
         },
     )
     saved_artifact = saved.get("artifact") if isinstance(saved, dict) else None
@@ -174,6 +218,7 @@ def submit_gazette_review_decision(
         "queue_artifact": parent,
         "previous_decision_artifact": state_ref,
         "review_type": review_type,
+        "replayed": False,
     }
 
 
