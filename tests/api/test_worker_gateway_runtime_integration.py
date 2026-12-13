@@ -10,7 +10,45 @@ from tessellatum_foundry.api.worker_runtime import create_tenant_scoped_gazette_
 from tessellatum_foundry.execution.gazette_worker_gateway import (
     WorkerGatewayGazetteRouteStageDriver,
 )
-from tests.api.test_worker_gateway import StageEffectLedger
+from tessellatum_foundry.execution.stage_effects import StageEffectConflict, StageEffectInProgress, StageEffectReconciliationRequired
+
+
+
+class StageEffectLedger:
+    def __init__(self):
+        self.effects = {}
+
+    def begin(self, *, tenant_id, project_id, operation, stage, idempotency_key,
+              request, lease_seconds):
+        key = (tenant_id, project_id, operation, stage, idempotency_key)
+        existing = self.effects.get(key)
+        if existing:
+            if existing["request"] != request:
+                raise StageEffectConflict("payload conflict")
+            if existing["status"] == "succeeded":
+                return {"replayed": True, "result": existing["result"]}
+            if existing["status"] == "reconciliation_required":
+                raise StageEffectReconciliationRequired("reconcile")
+            raise StageEffectInProgress("in progress")
+        effect = {"request": request, "status": "in_progress",
+                  "effect_id": "effect-1", "execution_token": "token-1"}
+        self.effects[key] = effect
+        return {"replayed": False, "effect_id": effect["effect_id"],
+                "execution_token": effect["execution_token"]}
+
+    def complete(self, *, effect_id, execution_token, result):
+        for effect in self.effects.values():
+            if effect["effect_id"] == effect_id and effect["execution_token"] == execution_token:
+                effect["status"], effect["result"] = "succeeded", result
+                return effect
+        raise RuntimeError("effect not owned")
+
+    def require_reconciliation(self, *, effect_id, execution_token, reason):
+        for effect in self.effects.values():
+            if effect["effect_id"] == effect_id and effect["execution_token"] == execution_token:
+                effect["status"] = "reconciliation_required"
+                return effect
+        raise RuntimeError("effect not owned")
 
 
 class Resolver:
