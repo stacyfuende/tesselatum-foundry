@@ -20,7 +20,7 @@ class Resolver:
                 audience="foundry-api",
                 tenant_id="tenant-a",
                 project_id="project-a",
-                actions=frozenset({"jobs:create", "jobs:read"}),
+                actions=frozenset({"jobs:create", "jobs:read", "gazette.review.submit"}),
             ),
             "other-project": AuthenticatedPrincipal(
                 issuer="https://identity.example.test/",
@@ -195,3 +195,22 @@ def test_review_resume_endpoint_fails_closed_without_artifact_verifier(api):
 
     assert status == 503
     assert result["error"]["code"] == "review_verifier_unavailable"
+
+
+def test_review_resume_checks_authorization_before_verifier_configuration(api):
+    payload = {
+        "queue_artifact": {"artifact_id": "queue-1", "version": "1.0.0", "checksum": "a" * 64},
+        "decision_artifact": {"artifact_id": "decision-1", "version": "1.0.0", "checksum": "b" * 64},
+    }
+
+    status, result = request(
+        api, "POST", "/v1/jobs/job:test-1/review", token="expired", payload=payload
+    )
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+    status, result = request(
+        api, "POST", "/v1/jobs/job:test-1/review", token="no-create", payload=payload
+    )
+    assert status == 403
+    assert result["error"]["code"] == "forbidden"
