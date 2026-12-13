@@ -31,7 +31,7 @@ def run_repositories():
             options=f"-c search_path={schema}",
         )
 
-    migration = _ROOT / "migrations" / "0001_tenant_scoped_runs.sql"
+    migration = _ROOT / "migrations" / "0005_tenant_scoped_runs.sql"
     with connect() as conn:
         conn.execute(migration.read_text(encoding="utf-8"))
 
