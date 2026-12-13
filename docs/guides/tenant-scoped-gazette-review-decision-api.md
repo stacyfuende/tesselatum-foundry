@@ -63,18 +63,27 @@ The output Artifact uses the same queue role and includes the exact parent queue
 reference in `metadata.parent_queue_artifact`, as required by the review-resume
 verifier.
 
-The caller supplies a new Artifact ID and version. Reusing an existing immutable
-identity with different content is a conflict; clients should not overwrite a
-decision Artifact. The response returns the new decision Artifact reference.
-The Jobs review-resume endpoint remains a separate operation: it verifies that
-the decision Artifact is a direct child of the exact queue snapshot at which the
-Job paused before re-queuing the Job.
+The caller supplies a new Artifact ID and version. For the first decision,
+omit `previous_decision_artifact`. For each subsequent decision, supply the
+reference returned for the immediately preceding decision as
+`previous_decision_artifact`. The API verifies that this Artifact belongs to
+the same tenant/project, has the expected review role, and is a direct child of
+the original paused queue snapshot. It applies the next decision to that
+Artifact's content, preserving all earlier choices. Every decision Artifact
+retains the original paused queue as its `parent_queue_artifact`, and records
+the preceding decision reference separately. This lets the reviewer accumulate
+a complete review state while the Job resume verifier still checks the exact
+original checkpoint. Reusing an existing immutable identity with different
+content is a conflict; clients must create a fresh Artifact ID/version for each
+decision. The Jobs review-resume endpoint remains a separate operation: it
+verifies that the final decision Artifact is a direct child of the exact queue
+snapshot at which the Job paused before re-queuing the Job.
 
 ## Current boundary and limitations
 
 - The API is implemented and has focused tests for trusted reviewer identity,
   tenant/project scoping, queue checksum, queue role, candidate validation, and
-  parent lineage.
+  parent lineage, and cumulative multi-decision review state.
 - The server factory is not yet wired into a deployed host or operator UI.
 - Production identity/JWKS validation, durable object storage, PostgreSQL
   connection/role configuration, TLS/ingress, and deployment composition remain
