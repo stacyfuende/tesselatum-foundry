@@ -148,8 +148,6 @@ class PostgresJobRepository:
         error: dict[str, Any] | None = None,
         detail: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        if new_status not in _ALLOWED.get(expected_status, set()):
-            raise JobStateError(f"Invalid Job transition: {expected_status} -> {new_status}.")
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT * FROM foundry_jobs WHERE job_id=%s AND tenant_id=%s
@@ -161,6 +159,8 @@ class PostgresJobRepository:
                 raise FileNotFoundError(f"Job {job_id} was not found.")
             if current["status"] in _TERMINAL:
                 raise JobStateError("Terminal Jobs are immutable.")
+            if new_status not in _ALLOWED.get(expected_status, set()):
+                raise JobStateError(f"Invalid Job transition: {expected_status} -> {new_status}.")
             if current["status"] != expected_status:
                 raise JobStateError("Job status changed; reload before transitioning.")
             if expected_status == "running":
