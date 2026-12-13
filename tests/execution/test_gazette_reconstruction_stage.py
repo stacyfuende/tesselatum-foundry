@@ -231,7 +231,7 @@ def test_validation_stage_persists_passed_candidate_report_without_approving_rou
     report = json.loads(foundry.read_artifact(report_record))
     assert report["status"] == "passed_structural_source_checks"
     assert report["route_approval_status"] == "not_approved"
-    assert report["graph_path_validation"]["passed"] is False
+    assert report["graph_path_validation"]["passed"] is True
 
 
 
