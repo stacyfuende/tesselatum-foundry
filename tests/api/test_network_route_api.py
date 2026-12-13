@@ -2046,7 +2046,18 @@ def _store_review_test_restrictions(tmp_path):
     from tessellatum_foundry import LocalFoundry
 
     foundry = LocalFoundry(tmp_path / "data", network_route_worker=FakeRouteWorker())
-    document = {"type": "FeatureCollection", "features": []}
+    document = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "relation", "id": 500,
+            "tags": {"type": "restriction", "restriction": "no_straight_on"},
+            "members": [
+                {"type": "way", "ref": 999, "role": "from"},
+                {"type": "node", "ref": 300, "role": "via", "lon": 36.805, "lat": -1.3},
+                {"type": "way", "ref": 1000, "role": "to"},
+            ],
+        }],
+    }
     artifact = foundry.store_artifact(
         artifact_id="test.osm.restrictions",
         version="1.0.0",
@@ -2229,7 +2240,8 @@ def test_reviewed_gazette_reconstruction_requires_road_selection_and_stores_cand
     assert validation["validation"]["graph_path_validation"]["passed"] is True
     assert validation["validation"]["checks"]["directed_network_path_valid"] is True
     assert validation["validation"]["checks"]["turn_restrictions_respected"] is True
-    assert validation["validation"]["turn_restriction_source_diagnostics"]["source_relation_count"] == 0
+    assert validation["validation"]["turn_restriction_source_diagnostics"]["source_relation_count"] == 1
+    assert validation["validation"]["turn_restriction_source_diagnostics"]["executable_restriction_count"] == 1
     assert len(validation["validation"]["place_anchor_checks"]) == 3
     assert result["reconstruction_report_artifact"]["metadata"]["artifact_role"] == "gazette_route_reconstruction_report"
     assert report_status == 200
