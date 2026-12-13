@@ -302,6 +302,30 @@ class PostgresJobRepository:
                 raise FileNotFoundError(f"Job {job_id} was not found.")
             return self._row(row)
 
+    def get_claimed_job(self, *, job_id: str, worker_id: str) -> dict[str, Any]:
+        """Resolve only a currently leased Job owned by this worker.
+
+        This is the receiver-side trust lookup: callers provide no tenant or
+        project scope, and expired/reassigned claims are indistinguishable
+        from unknown Jobs.
+        """
+        if (
+            not isinstance(job_id, str) or not job_id.strip()
+            or not isinstance(worker_id, str) or not worker_id.strip()
+        ):
+            raise ValueError("Job ID and worker ID are required.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """SELECT * FROM foundry_jobs
+                WHERE job_id=%s AND worker_id=%s AND status='running'
+                AND lease_expires_at>clock_timestamp()""",
+                (job_id, worker_id),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise FileNotFoundError("No active Job claim was found for this worker.")
+            return self._row(row)
+
     def recover_expired_leases(self, *, limit: int = 50) -> list[str]:
         """Requeue expired leases for at-least-once recovery; checkpoints remain intact."""
         if not 1 <= limit <= 500:
