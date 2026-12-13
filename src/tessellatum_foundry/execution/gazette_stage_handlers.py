@@ -62,6 +62,7 @@ def _store_json_artifact(
     role: str,
     parent_refs: list[dict[str, str]],
     rights: dict[str, Any] | None = None,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     record = foundry.store_artifact(
         artifact_id=artifact_id,
@@ -77,6 +78,7 @@ def _store_json_artifact(
             "route_id": document.get("route_id"),
             "direction": document.get("direction"),
             "parent_artifacts": parent_refs,
+            **(extra_metadata or {}),
         },
     )
     return _artifact_reference(record)
@@ -257,6 +259,7 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
             role="gazette_place_review_queue",
             parent_refs=[gazetteer_ref],
             rights=gazetteer_record.get("rights"),
+            extra_metadata={"source_gazetteer_artifact": gazetteer_ref},
         )
         return {
             "outcome": "waiting_for_review",
