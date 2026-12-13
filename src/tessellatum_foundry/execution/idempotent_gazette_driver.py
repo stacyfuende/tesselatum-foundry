@@ -51,6 +51,11 @@ class _LeasedContext:
         self._execution_token = execution_token
         self._lease_seconds = lease_seconds
 
+    @property
+    def job(self) -> dict[str, Any]:
+        """Forward the trusted Job snapshot to gateway-aware stage drivers."""
+        return self._context.job
+
     def heartbeat(self) -> dict[str, Any]:
         job = self._context.heartbeat()
         self._ledger.heartbeat(
