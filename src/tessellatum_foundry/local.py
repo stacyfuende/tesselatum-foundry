@@ -44,11 +44,17 @@ class LocalFoundry:
         reproject_worker: VectorReprojectWorker | None = None,
         network_route_worker: NetworkRouteWorker | None = None,
         contracts: ContractRegistry | None = None,
+        artifact_store: Any | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.contracts = contracts or ContractRegistry()
-        self.artifacts = FileSystemArtifactStore(
+        if artifact_store is not None and not all(
+            callable(getattr(artifact_store, name, None))
+            for name in ("put_bytes", "get_artifact", "read_bytes")
+        ):
+            raise TypeError("artifact_store must implement the immutable ArtifactStore interface.")
+        self.artifacts = artifact_store or FileSystemArtifactStore(
             self.root / "artifacts", self.contracts
         )
         self.runs = RunRepository(self.root / "control", self.contracts)

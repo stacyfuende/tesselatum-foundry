@@ -46,6 +46,18 @@ class CapabilityRegistry:
                 f"Capability {capability_id}@{version} is not registered."
             ) from error
 
+    def list(self, *, category: str | None = None) -> list[dict[str, Any]]:
+        """List immutable registered Capability contracts in stable ID/version order."""
+        capabilities = [
+            deepcopy(item)
+            for item in self._capabilities.values()
+            if category is None or item.get("category") == category
+        ]
+        return sorted(
+            capabilities,
+            key=lambda item: (item["capability_id"], item["version"]),
+        )
+
     def require_exact(self, candidate: dict[str, Any]) -> dict[str, Any]:
         """Fail closed unless the supplied object exactly matches its registered version."""
         capability = self.get(candidate["capability_id"], candidate["version"])

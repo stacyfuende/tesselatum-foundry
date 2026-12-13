@@ -1,0 +1,50 @@
+{
+  "source": {
+    "publication": "Kenya Gazette",
+    "volume": "CXXVI",
+    "issue": 226,
+    "notice_number": "16879",
+    "publication_date": "2024-12-20",
+    "printed_pages": [
+      "6278",
+      "6279"
+    ],
+    "issuing_authority": "County Government of Nairobi — CECM, Mobility and Works",
+    "legal_basis": [
+      "Nairobi City County Transport Act, 2020",
+      "Transport Act, 2020"
+    ],
+    "action": "Gazette Notice 4479 of 2017 degazetted; revised Core Bus Route Network gazetted",
+    "effective": "immediately",
+    "source_file": "Kenya Gazette Vol CXXVI No 226.pdf",
+    "transcription_note": "Road-stage wording transcribed from the Gazette table. OCR/print ambiguities are retained in source text and require analyst review before geocoding."
+  },
+  "pilot_routes": [
+    {
+      "route_id": "GN16879-01",
+      "gazette_serial": "1",
+      "start": "Kikuyu Town",
+      "end": "Eastleigh Section 3",
+      "outbound_text": "Kikuyu Road–Waithaka, Naivasha Road–Kawangware, Ngong Road, Race Course, St. Peters, Junction Mall, Adams Arcade, Prestige Mall, KMTC, Community, Serena, Clavers Church, Uyoma Street, Kenyatta Avenue, GPO, ICEA, Ambassadeur, Ronald Ngala Street, Kariokor, Tusker, Kencom.",
+      "return_text": "Race Course, St. Peters, Clavers Church, Uyoma Street, Tusker, Kencom, General Waruingi Street, 1st Avenue, 19th Street.",
+      "transcription_status": "needs_visual_analyst_review",
+      "notes": [
+        "The Gazette table labels the return column 'Routing on Return Journey Thro CBD'.",
+        "Punctuation and stage boundaries normalized for parsing; source wording is preserved above as a route-stage transcription."
+      ]
+    },
+    {
+      "route_id": "GN16879-02",
+      "gazette_serial": "2",
+      "start": "Dandora",
+      "end": "Kibera–Olympic",
+      "outbound_text": "Komarock Road, Kariobangi South, Mumias South Road, Buruburu, Jogoo Road, Makadara, City Stadium, Landhies Road, St. Peter's Church, Tusker, Ngala Street, OTC, Moi Avenue, Kimathi Street, Kencom, Kenyatta Avenue, Ngong Road, Community, KMTC, Ring Road Kilimani, Kibera Drive.",
+      "return_text": "GPO, Ambassadeur, Ronald Ngala Street, OTC.",
+      "transcription_status": "needs_visual_analyst_review",
+      "notes": [
+        "The return-journey column is short in the printed table; verify its full extent against the page image before operational use.",
+        "Do not infer missing intermediate stages from the outbound description."
+      ]
+    }
+  ]
+}

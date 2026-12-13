@@ -80,3 +80,25 @@ def test_local_sdk_composes_exact_runners_for_both_vector_capabilities(tmp_path)
     assert foundry.cell_runner.worker.capability_id == "vector.buffer"
     assert foundry.reproject_runner.worker.capability_id == "vector.reproject"
     assert foundry.recipes.cell_runners == foundry.cell_runners
+
+
+
+def test_local_sdk_accepts_an_injected_artifact_store(tmp_path):
+    class InjectedStore:
+        def put_bytes(self, **kwargs):
+            return {"artifact_id": kwargs["artifact_id"]}
+
+        def get_artifact(self, artifact_id, version):
+            return {"artifact_id": artifact_id, "version": version}
+
+        def read_bytes(self, artifact):
+            return b"injected"
+
+    store = InjectedStore()
+    foundry = LocalFoundry(tmp_path, artifact_store=store)
+
+    assert foundry.artifacts is store
+    assert foundry.cell_runner.artifact_store is store
+    assert foundry.reproject_runner.artifact_store is store
+    assert foundry.recipes.artifact_store is store
+    assert foundry.read_artifact({"artifact_id": "x"}) == b"injected"

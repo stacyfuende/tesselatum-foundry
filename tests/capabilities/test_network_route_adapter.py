@@ -29,6 +29,7 @@ def response(profile="driving-car", preference="fastest"):
                 "coordinates": [[36.8, -1.3], [36.85, -1.25], [36.9, -1.2], [37.0, -1.1]],
             },
             "properties": {
+                "extras": {"osmid": {"values": [[0, 1, 12345], [1, 3, 67890]]}},
                 "segments": [
                     {"distance": 15000, "duration": 1800},
                     {"distance": 16000, "duration": 1900},
@@ -64,6 +65,9 @@ def test_adapter_maps_profiles_objective_and_normalizes_legs():
     assert captured["headers"]["Authorization"] == "secret"
     assert captured["payload"]["preference"] == "shortest"
     assert captured["payload"]["instructions"] is True
+    assert captured["payload"]["extra_info"] == ["osmid"]
+    assert result.provenance["osm_way_ids"] == [12345, 67890]
+    assert result.provenance["osm_way_id_count"] == 2
     assert result.legs["legs"][1]["from_stop_id"] == "B"
     assert result.legs["legs"][1]["distance_m"] == 16000
     assert result.provenance["foundry_run_id"] == "foundry-run-1"

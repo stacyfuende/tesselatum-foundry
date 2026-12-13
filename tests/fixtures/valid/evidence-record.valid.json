@@ -1,0 +1,17 @@
+{
+  "record_type": "source",
+  "record_id": "osm-overpass",
+  "version": "1.0.0",
+  "created_at": "2026-12-12T10:00:00Z",
+  "created_by": "test-suite",
+  "payload": {
+    "source_type": "geospatial_database",
+    "publisher": "OpenStreetMap contributors",
+    "uri": "https://www.openstreetmap.org/",
+    "licence": "ODbL-1.0"
+  },
+  "checksum": {
+    "algorithm": "sha256",
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

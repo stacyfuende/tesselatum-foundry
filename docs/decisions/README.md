@@ -48,6 +48,12 @@ This register records decisions that constrain Foundry's architecture. Each deci
 | [042](042-reprojection-operation-evidence.md) | Capture the actual PROJ operation selected by the worker | Accepted |
 | [043](043-reprojection-area-of-use-coverage.md) | Compare geographic input extents with operation area of use | Accepted |
 | [045](045-provider-neutral-network-routing.md) | Define provider-neutral network routing semantics and conformance boundary | Accepted |
-| [039](039-methodological-evidence.md) | Produce operation-specific methodological evidence without a generic quality score | Accepted |
+| [047](047-live-osm-and-osint-evidence-integration.md) | Integrate current OSM and source-neutral OSINT evidence | Accepted |
+| [048](048-human-in-the-loop-gazette-route-reconstruction.md) | Generate Gazette route networks with analyst review | Accepted |
+| [049](049-conversational-spatial-operations.md) | Invoke spatial capabilities conversationally with professional defaults | Accepted |
+| [050](050-route-first-selective-osm-acquisition.md) | Acquire only OSM ways referenced by candidate routes, with targeted expansion | Accepted |
+| [051](051-durable-asynchronous-spatial-jobs.md) | Persist long-running spatial orchestration as durable Jobs separate from compute Runs | Accepted for implementation |
+| [052](052-trusted-application-principal-for-jobs.md) | Resolve Job ownership from trusted application identity | Accepted for implementation |
+| [053](053-durable-idempotency-for-stage-effects.md) | Enforce receiver-side idempotency for external workflow effects | Accepted for implementation |
 
 A decision may be superseded only by a new decision record that explains the change. Do not silently edit an accepted decision to reverse its meaning.
