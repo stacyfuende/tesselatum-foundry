@@ -60,3 +60,44 @@ credential for the route API, durable Artifact storage, receiver-side
 idempotency in that API, and an operational reconciliation path for uncertain
 provider outcomes. The existing local Artifact store and single shared API
 token are not sufficient evidence of multi-tenant production isolation.
+
+
+## PostgreSQL connection pooling
+
+The runtime can use the bounded synchronous psycopg pool factory in
+`tessellatum_foundry.storage.postgres_pool`. Install the `postgis` extra,
+provide a PostgreSQL conninfo through the deployment's secret/configuration
+mechanism, and compose the tenant-bound repositories with the pool's
+connection context manager:
+
+```python
+from tessellatum_foundry.storage.postgres_pool import (
+    create_postgres_connection_pool,
+)
+
+pool = create_postgres_connection_pool(
+    postgres_conninfo,
+    min_size=1,
+    max_size=8,
+    timeout=10,
+    max_waiting=32,
+)
+try:
+    stage_executor = create_tenant_scoped_gazette_stage_executor(
+        connection_factory=pool.connection,
+        runtime_root=runtime_root,
+        handlers=gazette_handlers,
+    )
+    # Pass stage_executor to the trusted worker gateway composition.
+finally:
+    pool.close()
+```
+
+The pool configures psycopg dictionary rows for the PostgreSQL adapters,
+bounds both open connections and waiting borrowers, and returns connections
+through context-managed checkouts. Tenant/project settings remain transaction-
+local and are set by each repository; a pooled connection is never itself a
+tenant boundary. Use a dedicated application database role without
+`SUPERUSER` or `BYPASSRLS`, grant only the required schema/table privileges,
+and keep credentials/TLS settings outside source control. The factory does not
+apply migrations, create database roles, or choose a hosting provider.
