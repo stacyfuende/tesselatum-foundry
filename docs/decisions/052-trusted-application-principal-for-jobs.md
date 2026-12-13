@@ -1,6 +1,6 @@
 # ADR-052: Resolve Job ownership from trusted application identity
 
-- Status: Accepted for implementation
+- Status: Accepted; injectable HTTP boundary implemented, host identity adapter remains external
 - Date: 2026-12-13
 
 ## Context
