@@ -196,7 +196,7 @@ def validate_gazette_route_graph(
         issues.append({"code": "candidate_violates_sourced_turn_restriction", **violation})
     turn_restrictions_respected = not turn_violations
 
-    terminal_anchor_nodes_match = True
+    terminal_anchors_match = True
     terminal_anchors_evaluated = "origin" in anchor_input and "destination" in anchor_input
     if terminal_anchors_evaluated:
         start_role, end_role = (
