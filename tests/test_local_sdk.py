@@ -99,6 +99,9 @@ def test_local_sdk_accepts_a_tenant_scoped_run_repository(tmp_path):
         def get_validation_report(self, report_id):
             return {"report_id": report_id}
 
+        def list_runs(self):
+            return []
+
         def list_runs_for_recipe_execution(self, recipe_execution_id):
             return []
 
