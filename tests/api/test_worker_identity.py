@@ -3,6 +3,7 @@ import pytest
 from tessellatum_foundry.api.identity import AuthenticationError, AuthorizationError
 from tessellatum_foundry.api.worker_identity import (
     AuthenticatedWorker,
+    WorkerStageAuthorizer,
     authorize_gazette_stage,
     resolve_worker,
 )
@@ -28,6 +29,22 @@ class FakeClaimedJobRepository:
         if self.job is None:
             raise FileNotFoundError("No active claim.")
         return self.job
+
+
+class FakeArtifactCatalog:
+    def _scope(self, tenant_id, project_id):
+        if not tenant_id or not project_id:
+            raise ValueError("Scope required.")
+        return tenant_id, project_id
+
+    def put(self, **kwargs):
+        raise NotImplementedError
+
+    def get(self, **kwargs):
+        raise NotImplementedError
+
+    def read_bytes(self, **kwargs):
+        raise NotImplementedError
 
 
 def worker(*, operations=frozenset({"gazette.route.reconstruct"})):
@@ -75,12 +92,9 @@ def test_worker_authentication_fails_closed_for_unknown_or_wrong_principal():
 def test_stage_scope_is_derived_from_live_claim_not_request_fields():
     repository = FakeClaimedJobRepository(claimed_job())
     scope = authorize_gazette_stage(
-        resolver=FakeWorkerResolver(worker()),
-        repository=repository,
-        authorization="Bearer machine-token",
-        job_id="job-123",
-        operation="gazette.route.reconstruct",
-        stage="route_candidate",
+        resolver=FakeWorkerResolver(worker()), repository=repository,
+        authorization="Bearer machine-token", job_id="job-123",
+        operation="gazette.route.reconstruct", stage="route_candidate",
     )
     assert repository.lookup == ("job-123", "worker-01")
     assert scope.tenant_id == "tenant-authoritative"
@@ -89,15 +103,12 @@ def test_stage_scope_is_derived_from_live_claim_not_request_fields():
 
 
 def test_worker_cannot_execute_job_owned_by_another_worker():
-    repository = FakeClaimedJobRepository(None)
     with pytest.raises(FileNotFoundError):
         authorize_gazette_stage(
             resolver=FakeWorkerResolver(worker()),
-            repository=repository,
-            authorization="Bearer machine-token",
-            job_id="job-123",
-            operation="gazette.route.reconstruct",
-            stage="route_candidate",
+            repository=FakeClaimedJobRepository(None),
+            authorization="Bearer machine-token", job_id="job-123",
+            operation="gazette.route.reconstruct", stage="route_candidate",
         )
 
 
@@ -106,10 +117,8 @@ def test_worker_cannot_expand_operation_authority():
         authorize_gazette_stage(
             resolver=FakeWorkerResolver(worker(operations=frozenset({"vector.buffer"}))),
             repository=FakeClaimedJobRepository(claimed_job()),
-            authorization="Bearer machine-token",
-            job_id="job-123",
-            operation="gazette.route.reconstruct",
-            stage="route_candidate",
+            authorization="Bearer machine-token", job_id="job-123",
+            operation="gazette.route.reconstruct", stage="route_candidate",
         )
 
 
@@ -118,23 +127,69 @@ def test_worker_cannot_skip_or_repeat_a_stage():
         authorize_gazette_stage(
             resolver=FakeWorkerResolver(worker()),
             repository=FakeClaimedJobRepository(claimed_job()),
-            authorization="Bearer machine-token",
-            job_id="job-123",
-            operation="gazette.route.reconstruct",
-            stage="reconstruction",
+            authorization="Bearer machine-token", job_id="job-123",
+            operation="gazette.route.reconstruct", stage="reconstruction",
         )
 
 
 def test_worker_cannot_claim_scope_from_untrusted_job_fields():
-    repository = FakeClaimedJobRepository(
-        claimed_job(tenant_id="", project_id="project-attacker")
-    )
     with pytest.raises(AuthorizationError):
         authorize_gazette_stage(
             resolver=FakeWorkerResolver(worker()),
-            repository=repository,
-            authorization="Bearer machine-token",
-            job_id="job-123",
-            operation="gazette.route.reconstruct",
-            stage="route_candidate",
+            repository=FakeClaimedJobRepository(
+                claimed_job(tenant_id="", project_id="project-attacker")
+            ),
+            authorization="Bearer machine-token", job_id="job-123",
+            operation="gazette.route.reconstruct", stage="route_candidate",
         )
+
+
+@pytest.mark.parametrize("overrides", [
+    {"job_id": "job-other"},
+    {"worker_id": "worker-other"},
+    {"status": "queued"},
+])
+def test_returned_job_must_match_live_claim_identity(overrides):
+    with pytest.raises(AuthorizationError):
+        authorize_gazette_stage(
+            resolver=FakeWorkerResolver(worker()),
+            repository=FakeClaimedJobRepository(claimed_job(**overrides)),
+            authorization="Bearer machine-token", job_id="job-123",
+            operation="gazette.route.reconstruct", stage="route_candidate",
+        )
+
+
+@pytest.mark.parametrize("payload", [
+    {"tenant_id": "tenant-attacker"},
+    {"nested": {"project_id": "project-attacker"}},
+    {"steps": [{"worker_id": "worker-attacker"}]},
+])
+def test_authorizer_rejects_scope_overrides_at_any_payload_depth(payload):
+    authorizer = WorkerStageAuthorizer(
+        resolver=FakeWorkerResolver(worker()),
+        repository=FakeClaimedJobRepository(claimed_job()),
+        artifact_catalog=FakeArtifactCatalog(),
+    )
+    with pytest.raises(AuthorizationError):
+        authorizer.authorize(
+            authorization="Bearer machine-token", job_id="job-123",
+            operation="gazette.route.reconstruct", stage="route_candidate",
+            request_payload=payload,
+        )
+
+
+def test_authorizer_binds_artifact_store_to_authoritative_job_scope():
+    authorizer = WorkerStageAuthorizer(
+        resolver=FakeWorkerResolver(worker()),
+        repository=FakeClaimedJobRepository(claimed_job()),
+        artifact_catalog=FakeArtifactCatalog(),
+    )
+    authorized = authorizer.authorize(
+        authorization="Bearer machine-token", job_id="job-123",
+        operation="gazette.route.reconstruct", stage="route_candidate",
+        request_payload={"route": {"route_id": "GN16879-01"}},
+    )
+    assert authorized.scope.tenant_id == "tenant-authoritative"
+    assert authorized.scope.project_id == "project-authoritative"
+    assert authorized.artifacts.tenant_id == "tenant-authoritative"
+    assert authorized.artifacts.project_id == "project-authoritative"
