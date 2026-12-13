@@ -62,6 +62,10 @@ class MemoryJobs:
         self.rows[job["job_id"]] = job
         return job, True
 
+    def list_recent(self, *, tenant_id, project_id, limit=50):
+        self.scopes.append((tenant_id, project_id))
+        return [job for job in self.rows.values() if (job["tenant_id"], job["project_id"]) == (tenant_id, project_id)][:limit]
+
     def get(self, *, tenant_id, project_id, job_id):
         job = self.rows.get(job_id)
         if not job or (job["tenant_id"], job["project_id"]) != (tenant_id, project_id):
@@ -147,6 +151,17 @@ def test_job_creation_rejects_invalid_credentials_and_missing_action(api):
     })
     assert status == 403
 
+
+def test_recent_job_list_is_authenticated_and_project_scoped(api):
+    request(api, "POST", "/v1/jobs", payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}})
+    status, result = request(api, "GET", "/v1/jobs?limit=10")
+    assert status == 200 and len(result["jobs"]) == 1
+    assert result["jobs"][0]["project_id"] == "project-a"
+    assert api[1].scopes[-1] == ("tenant-a", "project-a")
+    status, denied = request(api, "GET", "/v1/jobs", token="expired")
+    assert status == 401 and denied["error"]["code"] == "unauthorized"
+    status, invalid = request(api, "GET", "/v1/jobs?limit=1000")
+    assert status == 400 and invalid["error"]["code"] == "invalid_request"
 
 def test_job_and_event_reads_are_project_scoped(api):
     created, result = request(
