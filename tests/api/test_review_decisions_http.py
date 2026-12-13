@@ -278,3 +278,35 @@ def test_place_identity_and_anchor_approval_accumulate_as_separate_decisions():
     assert final_queue["route_approval_status"] == "not_approved"
     assert second["queue_artifact"] == first["queue_artifact"]
     assert second["previous_decision_artifact"] == first["decision_artifact"]
+
+
+
+def test_decision_retry_returns_existing_immutable_artifact_without_duplicate_write():
+    catalog = Catalog(road_queue(), "gazette_route_review_queue")
+    request = payload()
+    first = submit_gazette_review_decision(
+        principal=principal(), artifact_catalog=catalog, payload=request
+    )
+    assert first["replayed"] is False
+    assert len(catalog.writes) == 1
+
+    replay = submit_gazette_review_decision(
+        principal=principal(), artifact_catalog=catalog, payload=request
+    )
+    assert replay["replayed"] is True
+    assert replay["decision_artifact"] == first["decision_artifact"]
+    assert len(catalog.writes) == 1
+
+
+def test_decision_artifact_reference_cannot_be_reused_for_a_different_request():
+    catalog = Catalog(road_queue(), "gazette_route_review_queue")
+    request = payload()
+    submit_gazette_review_decision(
+        principal=principal(), artifact_catalog=catalog, payload=request
+    )
+    with pytest.raises(ValueError, match="different request or lineage"):
+        submit_gazette_review_decision(
+            principal=principal(), artifact_catalog=catalog,
+            payload=payload(rationale="A different decision rationale."),
+        )
+    assert len(catalog.writes) == 1
