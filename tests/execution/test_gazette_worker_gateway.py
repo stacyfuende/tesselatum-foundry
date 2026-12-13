@@ -104,3 +104,60 @@ def test_gateway_driver_rejects_uncompleted_or_malformed_gateway_responses():
             pass
         else:
             raise AssertionError("Malformed gateway responses must fail closed.")
+
+
+def test_idempotency_lease_wrapper_forwards_trusted_job_context_to_gateway_driver():
+    from tessellatum_foundry.execution.idempotent_gazette_driver import (
+        IdempotentGazetteRouteStageDriver,
+    )
+
+    class FakeLedger:
+        def __init__(self):
+            self.completed = None
+            self.heartbeats = 0
+
+        def begin(self, **kwargs):
+            return {
+                "replayed": False,
+                "effect_id": "effect-1",
+                "execution_token": "lease-1",
+            }
+
+        def heartbeat(self, **kwargs):
+            self.heartbeats += 1
+
+        def complete(self, **kwargs):
+            self.completed = kwargs["result"]
+
+        def require_reconciliation(self, **kwargs):
+            raise AssertionError("Successful gateway response must not be quarantined.")
+
+    gateway = FakeGatewayClient({
+        "status": "stage_completed",
+        "result": {
+            "outcome": "continue",
+            "checkpoint_updates": {"next": "source_acquisition"},
+            "artifact_refs": [],
+            "run_ids": [],
+            "detail": {},
+        },
+    })
+    ledger = FakeLedger()
+    context = FakeWorkerContext({"job_id": "job-123"})
+    guarded = IdempotentGazetteRouteStageDriver(
+        WorkerGatewayGazetteRouteStageDriver(gateway),
+        ledger,
+    )
+
+    result = guarded.execute(
+        stage="route_candidate",
+        request={"route_id": "GN16879-01"},
+        checkpoint={"next_stage": "route_candidate"},
+        context=context,
+    )
+
+    assert result.outcome == "continue"
+    assert gateway.calls[0][0] == "/v1/internal/jobs/job-123/stages/route_candidate"
+    assert context.heartbeats == 1
+    assert ledger.heartbeats == 1
+    assert ledger.completed is not None
