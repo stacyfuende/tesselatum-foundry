@@ -119,5 +119,5 @@ def test_tenant_scoped_foundry_requires_a_path_root():
             scope=_scope(),
             connection_factory=lambda: None,
             artifacts=_artifacts(),
-            root=Path(".") / "runtime" if False else "runtime",  # type: ignore[arg-type]
+            root="runtime",  # type: ignore[arg-type]
         )
