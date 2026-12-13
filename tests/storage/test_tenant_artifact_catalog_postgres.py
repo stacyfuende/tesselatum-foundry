@@ -147,12 +147,20 @@ def test_catalog_rejects_update_delete_and_truncate(artifact_catalog):
     _put(catalog)
     with connect() as conn:
         with conn.transaction():
+            conn.execute(
+                "SELECT set_config('foundry.tenant_id', 'tenant-a', true), "
+                "set_config('foundry.project_id', 'project-a', true)"
+            )
             with pytest.raises(psycopg.Error, match="immutable"):
                 conn.execute(
                     "UPDATE foundry_artifacts SET created_by='rewritten' "
                     "WHERE artifact_id='roads'"
                 )
         with conn.transaction():
+            conn.execute(
+                "SELECT set_config('foundry.tenant_id', 'tenant-a', true), "
+                "set_config('foundry.project_id', 'project-a', true)"
+            )
             with pytest.raises(psycopg.Error, match="immutable"):
                 conn.execute("DELETE FROM foundry_artifacts WHERE artifact_id='roads'")
         with conn.transaction():
