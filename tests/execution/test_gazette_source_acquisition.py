@@ -83,7 +83,10 @@ class FakeRouteRunner:
 
 def _seed_stops(foundry):
     record = foundry.store_artifact(
-        artifact_id="stops.input", version="1.0.0", content=b'{"type":"FeatureCollection","features":[]}',
+        artifact_id="stops.input", version="1.0.0", content=json.dumps({"type": "FeatureCollection", "features": [
+            {"type": "Feature", "id": "stop-1", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
+            {"type": "Feature", "id": "stop-2", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]}, "properties": {}},
+        ]}).encode(),
         created_by="worker-a",
         media_type="application/vnd.tessellatum.spatial-feature-collection+json",
         format_name="geojson",
