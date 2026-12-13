@@ -80,3 +80,27 @@ def test_local_sdk_composes_exact_runners_for_both_vector_capabilities(tmp_path)
     assert foundry.cell_runner.worker.capability_id == "vector.buffer"
     assert foundry.reproject_runner.worker.capability_id == "vector.reproject"
     assert foundry.recipes.cell_runners == foundry.cell_runners
+
+
+def test_local_sdk_accepts_a_tenant_scoped_definition_store(tmp_path):
+    class InjectedDefinitionStore:
+        def put_cell(self, cell, *, created_by):
+            return {"definition": cell, "created_by": created_by}
+
+        def put_recipe(self, recipe, *, created_by):
+            return {"definition": recipe, "created_by": created_by}
+
+        def get_cell(self, cell_id, version):
+            return {"cell_id": cell_id, "version": version}
+
+        def get_recipe(self, recipe_id, version):
+            return {"recipe_id": recipe_id, "version": version}
+
+    definitions = InjectedDefinitionStore()
+    foundry = LocalFoundry(tmp_path, definition_store=definitions)
+    cell = load_fixture("cell.valid.json")
+    recipe = load_fixture("recipe.valid.json")
+
+    assert foundry.definitions is definitions
+    assert foundry.register_cell(cell, created_by="sdk-test")["definition"] == cell
+    assert foundry.register_recipe(recipe, created_by="sdk-test")["definition"] == recipe
