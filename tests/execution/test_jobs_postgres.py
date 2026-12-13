@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+import os
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import psycopg
+import pytest
+from psycopg.rows import dict_row
+
+from tessellatum_foundry.execution.jobs import JobStateError, PostgresJobRepository
+
+_DSN = os.environ.get("FOUNDRY_POSTGIS_DSN")
+pytestmark = pytest.mark.skipif(not _DSN, reason="FOUNDRY_POSTGIS_DSN is not configured")
+
+
+@pytest.fixture
+def job_repository():
+    schema = "job_test_" + uuid.uuid4().hex
+    with psycopg.connect(_DSN, autocommit=True) as admin:
+        admin.execute(f'CREATE SCHEMA "{schema}"')
+
+    def connect():
+        return psycopg.connect(
+            _DSN,
+            row_factory=dict_row,
+            options=f"-c search_path={schema}",
+        )
+
+    migration = Path(__file__).resolve().parents[2] / "migrations" / "0001_durable_jobs.sql"
+    with connect() as conn:
+        conn.execute(migration.read_text(encoding="utf-8"))
+
+    try:
+        yield PostgresJobRepository(connect), connect
+    finally:
+        with psycopg.connect(_DSN, autocommit=True) as admin:
+            admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
+
+
+def _create(repository, *, key="request-1", request=None):
+    return repository.create(
+        tenant_id="tenant-a",
+        project_id="project-a",
+        operation="gazette.route.reconstruct",
+        idempotency_key=key,
+        request=request or {"route_id": "GN16879-01", "direction": "outbound"},
+    )
+
+
+def test_migration_creates_job_and_event_tables(job_repository):
+    repository, connect = job_repository
+    job, created = _create(repository)
+    assert created is True
+    assert job["status"] == "queued"
+    with connect() as conn:
+        tables = {
+            row["tablename"]
+            for row in conn.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname=current_schema()"
+            ).fetchall()
+        }
+    assert {"foundry_jobs", "foundry_job_events"} <= tables
+
+
+def test_idempotency_returns_existing_job_and_rejects_changed_payload(job_repository):
+    repository, _ = job_repository
+    first, created = _create(repository)
+    second, created_again = _create(repository)
+    assert created is True
+    assert created_again is False
+    assert second["job_id"] == first["job_id"]
+
+    with pytest.raises(JobStateError, match="different request"):
+        _create(repository, request={"route_id": "GN16879-02"})
+
+
+def test_job_reads_and_event_history_are_owner_scoped(job_repository):
+    repository, _ = job_repository
+    job, _ = _create(repository)
+    assert [event["event_type"] for event in repository.list_events(
+        tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"]
+    )] == ["job_queued"]
+
+    with pytest.raises(FileNotFoundError):
+        repository.get(tenant_id="tenant-b", project_id="project-a", job_id=job["job_id"])
+    with pytest.raises(FileNotFoundError):
+        repository.list_events(
+            tenant_id="tenant-b", project_id="project-a", job_id=job["job_id"]
+        )
+
+
+def test_expired_lease_is_requeued_and_checkpoint_is_preserved(job_repository):
+    repository, connect = job_repository
+    job, _ = _create(repository)
+    claimed = repository.claim(worker_id="worker-1", lease_seconds=5)
+    assert claimed["job_id"] == job["job_id"]
+    repository.transition(
+        tenant_id="tenant-a",
+        project_id="project-a",
+        job_id=job["job_id"],
+        expected_status="running",
+        new_status="waiting_for_review",
+        event_type="review_required",
+        worker_id="worker-1",
+        stage="gazette_review",
+        checkpoint={"review_queue_artifact": "artifact:queue:v1"},
+    )
+    # Resume the paused Job, then simulate a worker crash after a checkpoint.
+    with connect() as conn:
+        conn.execute(
+            "UPDATE foundry_jobs SET status='queued', stage='resumed' WHERE job_id=%s",
+            (job["job_id"],),
+        )
+    repository.claim(worker_id="worker-2", lease_seconds=5)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE foundry_jobs SET lease_expires_at=now()-interval '1 second' WHERE job_id=%s",
+            (job["job_id"],),
+        )
+
+    recovered = repository.recover_expired_leases()
+    assert recovered == [job["job_id"]]
+    current = repository.get(tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"])
+    assert current["status"] == "queued"
+    assert current["attempt"] == 2
+    assert current["checkpoint"] == {"review_queue_artifact": "artifact:queue:v1"}
+    assert [event["event_type"] for event in repository.list_events(
+        tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"]
+    )][-1] == "job_lease_expired_requeued"
+
+
+def test_only_one_worker_can_claim_a_queued_job(job_repository):
+    repository, _ = job_repository
+    job, _ = _create()
+    barrier = threading.Barrier(2)
+
+    def claim(worker_id):
+        barrier.wait(timeout=5)
+        return PostgresJobRepository(job_repository[1]).claim(worker_id=worker_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim, ("worker-a", "worker-b")))
+
+    winners = [result for result in results if result is not None]
+    assert len(winners) == 1
+    assert winners[0]["job_id"] == job["job_id"]
+
+
+def test_expired_or_wrong_worker_cannot_heartbeat_or_transition(job_repository):
+    repository, connect = job_repository
+    job, _ = _create()
+    repository.claim(worker_id="worker-a", lease_seconds=5)
+
+    with pytest.raises(JobStateError, match="owned by another worker"):
+        repository.heartbeat(
+            tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"],
+            worker_id="worker-b",
+        )
+
+    with connect() as conn:
+        conn.execute(
+            "UPDATE foundry_jobs SET lease_expires_at=now()-interval '1 second' WHERE job_id=%s",
+            (job["job_id"],),
+        )
+    with pytest.raises(JobStateError, match="expired"):
+        repository.transition(
+            tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"],
+            expected_status="running", new_status="failed", event_type="job_failed",
+            worker_id="worker-a",
+        )
+
+
+def test_terminal_jobs_cannot_be_transitioned_again(job_repository):
+    repository, _ = job_repository
+    job, _ = _create()
+    repository.transition(
+        tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"],
+        expected_status="queued", new_status="cancelled", event_type="job_cancelled",
+    )
+    with pytest.raises(JobStateError, match="Terminal Jobs are immutable"):
+        repository.transition(
+            tenant_id="tenant-a", project_id="project-a", job_id=job["job_id"],
+            expected_status="cancelled", new_status="queued", event_type="retry",
+        )
