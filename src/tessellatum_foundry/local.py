@@ -23,9 +23,11 @@ from tessellatum_foundry.execution.recipes import (
 from tessellatum_foundry.execution.reproject_service import VectorReprojectRunService
 from tessellatum_foundry.execution.network_route_service import NetworkRouteRunService
 from tessellatum_foundry.execution.runs import RunRepository
+from tessellatum_foundry.execution.postgres_runs import PostgresRunRepository
 from tessellatum_foundry.execution.service import VectorBufferRunService
 from tessellatum_foundry.storage.artifacts import FileSystemArtifactStore
 from tessellatum_foundry.storage.definitions import VersionedDefinitionStore
+from tessellatum_foundry.storage.postgres_definitions import PostgresDefinitionStore
 from tessellatum_foundry.validation.contracts import ContractRegistry
 
 
@@ -45,6 +47,8 @@ class LocalFoundry:
         network_route_worker: NetworkRouteWorker | None = None,
         contracts: ContractRegistry | None = None,
         artifact_store: Any | None = None,
+        run_repository: Any | None = None,
+        definition_store: Any | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -57,8 +61,22 @@ class LocalFoundry:
         self.artifacts = artifact_store or FileSystemArtifactStore(
             self.root / "artifacts", self.contracts
         )
-        self.runs = RunRepository(self.root / "control", self.contracts)
-        self.definitions = VersionedDefinitionStore(
+        if run_repository is not None and not all(
+            callable(getattr(run_repository, name, None))
+            for name in (
+                "create_queued_run", "get_run", "transition",
+                "save_validation_report", "get_validation_report", "list_runs",
+                "list_runs_for_recipe_execution", "list_cache_candidates",
+            )
+        ):
+            raise TypeError("run_repository must implement the RunRepository interface.")
+        self.runs = run_repository or RunRepository(self.root / "control", self.contracts)
+        if definition_store is not None and not all(
+            callable(getattr(definition_store, name, None))
+            for name in ("put_cell", "put_recipe", "get_cell", "get_recipe")
+        ):
+            raise TypeError("definition_store must implement the versioned definition interface.")
+        self.definitions = definition_store or VersionedDefinitionStore(
             self.root / "definitions", self.contracts
         )
         self.capabilities = CapabilityRegistry(contracts=self.contracts)
