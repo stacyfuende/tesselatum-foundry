@@ -14,6 +14,12 @@ from pyproj import CRS, Transformer
 from shapely.geometry import LineString, shape
 from shapely.ops import transform, unary_union
 
+from tessellatum_foundry.planning.gazette_graph import (
+    GazetteGraphError,
+    _make_graph,
+    _turn_restriction_violations,
+)
+
 
 class GazetteValidationError(ValueError):
     """Invalid candidate or source-network validation input."""
@@ -55,6 +61,255 @@ def build_required_place_anchor_sequence(
         ],
         {**terminals[end_role], "position": "route_end"},
     ]
+
+
+def build_place_anchor_graph_input(
+    place_anchor_constraints: dict[str, Any], direction: str
+) -> dict[str, dict[str, Any]]:
+    """Build the exact graph snap inputs represented by an approved place review."""
+    required = build_required_place_anchor_sequence(place_anchor_constraints, direction)
+    terminals = place_anchor_constraints["approved_terminal_anchors"]
+    graph_anchors = {
+        role: {
+            "coordinates": terminals[role]["coordinates"],
+            "max_snap_distance_m": terminals[role]["max_snap_distance_m"],
+        }
+        for role in ("origin", "destination")
+    }
+    for anchor in required[1:-1]:
+        graph_anchors[f"instruction:{direction}:{anchor['sequence']}"] = {
+            "coordinates": anchor["coordinates"],
+            "max_snap_distance_m": anchor["max_snap_distance_m"],
+        }
+    return graph_anchors
+
+
+def validate_gazette_route_graph(
+    candidate: dict[str, Any],
+    roads: dict[str, Any],
+    turn_restrictions: list[dict[str, Any]],
+    *,
+    anchor_input: dict[str, dict[str, Any]] | None = None,
+    direction: str = "outbound",
+) -> dict[str, Any]:
+    """Independently verify the candidate's ordered directed-edge path."""
+    if direction not in {"outbound", "return"}:
+        raise GazetteValidationError("Graph validation direction must be outbound or return.")
+    if not isinstance(turn_restrictions, list) or len(turn_restrictions) > 500:
+        raise GazetteValidationError("turn_restrictions must be a list of at most 500 records.")
+    if not isinstance(anchor_input, dict):
+        raise GazetteValidationError("anchor_input must be an object.")
+    features = candidate.get("features") if isinstance(candidate, dict) else None
+    if not isinstance(features, list) or len(features) != 1 or not isinstance(features[0], dict):
+        return {
+            "passed": False,
+            "checks": {
+                "derived_edge_references_resolve": False,
+                "edge_sequence_is_contiguous": False,
+                "directed_edges_available": False,
+                "bus_access_allowed": False,
+                "turn_restrictions_respected": False,
+                "terminal_anchor_nodes_match": not bool(anchor_input),
+                "intermediate_anchor_nodes_visited_in_order": not any(key.startswith("instruction:") for key in anchor_input),
+                "candidate_geometry_matches_derived_edges": False,
+            },
+            "issues": [{"code": "graph_validation_requires_one_direction_feature"}],
+            "review_requirements": [],
+        }
+    properties = features[0].get("properties")
+    edge_ids = properties.get("derived_edge_ids") if isinstance(properties, dict) else None
+    if not isinstance(edge_ids, list) or not edge_ids or len(edge_ids) > 20000 or any(not isinstance(value, str) or not value for value in edge_ids):
+        return {
+            "passed": False,
+            "checks": {
+                "derived_edge_references_resolve": False,
+                "edge_sequence_is_contiguous": False,
+                "directed_edges_available": False,
+                "bus_access_allowed": False,
+                "turn_restrictions_respected": False,
+                "terminal_anchor_nodes_match": not bool(anchor_input),
+                "intermediate_anchor_nodes_visited_in_order": not any(key.startswith("instruction:") for key in anchor_input),
+                "candidate_geometry_matches_derived_edges": False,
+            },
+            "issues": [{"code": "candidate_missing_ordered_derived_edge_ids"}],
+            "review_requirements": [],
+        }
+
+    try:
+        adjacency, by_feature, _, _, anchor_nodes, anchor_diagnostics = _make_graph(roads, anchor_input)
+    except GazetteGraphError as error:
+        raise GazetteValidationError(f"Source graph could not be rebuilt for independent validation: {error}") from error
+    edge_by_id = {
+        edge["edge_id"]: edge
+        for feature_edges in by_feature.values()
+        for edge in feature_edges
+    }
+    traversable_ids = {
+        edge["edge_id"]
+        for edges in adjacency.values()
+        for edge in edges
+    }
+    issues: list[dict[str, Any]] = []
+    path_edges = []
+    edge_references_resolve = True
+    directed_edges_available = True
+    bus_access_allowed = True
+    for edge_id in edge_ids:
+        edge = edge_by_id.get(edge_id)
+        if edge is None:
+            edge_references_resolve = False
+            reverse_id = edge_id[:-8] if edge_id.endswith(":reverse") else edge_id + ":reverse"
+            issue_code = "candidate_edge_direction_not_available" if reverse_id in edge_by_id else "candidate_edge_not_found_in_source_graph"
+            issues.append({"code": issue_code, "derived_edge_id": edge_id})
+            directed_edges_available = False
+            continue
+        if edge_id not in traversable_ids:
+            bus_access_allowed = False
+            issues.append({
+                "code": "candidate_edge_restricted_for_bus_access",
+                "derived_edge_id": edge_id,
+                "source_feature_id": edge["source_feature_id"],
+            })
+        path_edges.append(edge)
+
+    edge_sequence_is_contiguous = len(path_edges) == len(edge_ids)
+    if edge_sequence_is_contiguous:
+        for index, (previous, following) in enumerate(zip(path_edges, path_edges[1:])):
+            if previous["end"] != following["start"]:
+                edge_sequence_is_contiguous = False
+                issues.append({
+                    "code": "candidate_derived_edge_sequence_disconnected",
+                    "edge_index": index,
+                    "previous_edge_id": previous["edge_id"],
+                    "following_edge_id": following["edge_id"],
+                })
+
+    turn_violations = []
+    if len(path_edges) == len(edge_ids):
+        try:
+            turn_violations = _turn_restriction_violations(path_edges, turn_restrictions, "bus")
+        except GazetteGraphError as error:
+            raise GazetteValidationError(f"Turn-restriction validation input is invalid: {error}") from error
+    for violation in turn_violations:
+        issues.append({"code": "candidate_violates_sourced_turn_restriction", **violation})
+    turn_restrictions_respected = not turn_violations
+
+    terminal_anchor_nodes_match = True
+    terminal_anchors_evaluated = "origin" in anchor_input and "destination" in anchor_input
+    if terminal_anchors_evaluated:
+        start_role, end_role = (
+            ("destination", "origin") if direction == "return"
+            else ("origin", "destination")
+        )
+        start_node, end_node = anchor_nodes.get(start_role), anchor_nodes.get(end_role)
+        terminal_anchors_match = (
+            start_node is not None and end_node is not None and bool(path_edges)
+            and path_edges[0]["start"] == start_node
+            and path_edges[-1]["end"] == end_node
+            and anchor_diagnostics.get(start_role, {}).get("status") == "snapped"
+            and anchor_diagnostics.get(end_role, {}).get("status") == "snapped"
+        )
+        if not terminal_anchors_match:
+            issues.append({"code": "candidate_path_does_not_connect_approved_terminal_nodes"})
+
+    intermediate_anchor_nodes_match = True
+    intermediate_keys = sorted(
+        (key for key in anchor_input if key.startswith(f"instruction:{direction}:")),
+        key=lambda key: int(key.rsplit(":", 1)[1]),
+    )
+    previous_position = -1
+    for key in intermediate_keys:
+        node = anchor_nodes.get(key)
+        diagnostic = anchor_diagnostics.get(key, {})
+        position = None
+        if node is not None and path_edges:
+            for index, edge in enumerate(path_edges):
+                if edge["end"] == node:
+                    position = index + 1
+                    break
+                if edge["start"] == node:
+                    position = index
+                    break
+        if (
+            node is None or position is None or position < previous_position
+            or diagnostic.get("status") != "snapped"
+        ):
+            intermediate_anchor_nodes_match = False
+            issues.append({
+                "code": "candidate_path_does_not_visit_approved_intermediate_anchor_in_order",
+                "anchor_key": key,
+                "snap_diagnostic": diagnostic,
+            })
+        if position is not None:
+            previous_position = position
+
+    geometry_matches_derived_edges = False
+    candidate_geometry = features[0].get("geometry")
+    try:
+        candidate_line = shape(candidate_geometry) if isinstance(candidate_geometry, dict) else None
+        if isinstance(candidate_line, LineString) and not candidate_line.is_empty and path_edges and edge_sequence_is_contiguous:
+            edge_coordinates = list(path_edges[0]["coordinates"])
+            for edge in path_edges[1:]:
+                edge_coordinates.extend(edge["coordinates"][1:])
+            derived_line = LineString(edge_coordinates)
+            lon, lat = candidate_line.centroid.x, candidate_line.centroid.y
+            local_crs = CRS.from_proj4(
+                f"+proj=aeqd +lat_0={lat:.8f} +lon_0={lon:.8f} +datum=WGS84 +units=m +no_defs"
+            )
+            project = Transformer.from_crs("EPSG:4326", local_crs, always_xy=True).transform
+            projected_candidate = transform(project, candidate_line)
+            projected_derived = transform(project, derived_line)
+            geometry_matches_derived_edges = (
+                projected_candidate.hausdorff_distance(projected_derived) <= 2.0
+                and abs(projected_candidate.length - projected_derived.length) <= 2.0
+            )
+    except Exception:
+        geometry_matches_derived_edges = False
+    if not geometry_matches_derived_edges:
+        issues.append({"code": "candidate_geometry_does_not_match_ordered_derived_edges"})
+
+    source_feature_ids = properties.get("source_feature_ids", []) if isinstance(properties, dict) else []
+    derived_source_ids = list(dict.fromkeys(edge["source_feature_id"] for edge in path_edges))
+    source_feature_ids_match = source_feature_ids == derived_source_ids
+    if not source_feature_ids_match:
+        issues.append({"code": "candidate_source_feature_sequence_differs_from_derived_edges"})
+
+    direction_metadata_verified = all(edge.get("direction_verified") is True for edge in path_edges)
+    bus_access_metadata_complete = all(edge.get("bus_access_status") != "unknown" for edge in path_edges)
+    review_requirements = []
+    if not direction_metadata_verified:
+        review_requirements.append("One or more source roads lack explicit one-way/direction metadata; verify direction independently.")
+    if not bus_access_metadata_complete:
+        review_requirements.append("One or more source roads lack explicit bus-access evidence; legal bus access remains unverified.")
+    checks = {
+        "derived_edge_references_resolve": edge_references_resolve,
+        "edge_sequence_is_contiguous": edge_sequence_is_contiguous,
+        "directed_edges_available": directed_edges_available,
+        "bus_access_allowed": bus_access_allowed,
+        "turn_restrictions_respected": turn_restrictions_respected,
+        "terminal_anchor_nodes_match": terminal_anchors_match,
+        "intermediate_anchor_nodes_visited_in_order": intermediate_anchor_nodes_match,
+        "candidate_geometry_matches_derived_edges": geometry_matches_derived_edges,
+        "source_feature_sequence_matches": source_feature_ids_match,
+        "direction_metadata_verified": direction_metadata_verified,
+        "bus_access_metadata_complete": bus_access_metadata_complete,
+    }
+    passed = all(checks[key] for key in (
+        "derived_edge_references_resolve", "edge_sequence_is_contiguous",
+        "directed_edges_available", "bus_access_allowed", "turn_restrictions_respected",
+        "terminal_anchor_nodes_match", "intermediate_anchor_nodes_visited_in_order",
+        "candidate_geometry_matches_derived_edges", "source_feature_sequence_matches",
+    ))
+    return {
+        "passed": passed,
+        "checks": checks,
+        "issues": issues,
+        "review_requirements": review_requirements,
+        "derived_edge_count": len(edge_ids),
+        "source_feature_ids": derived_source_ids,
+        "turn_restriction_violation_count": len(turn_violations),
+        "anchor_constraints_evaluated": bool(anchor_input),
+    }
 
 
 def validate_gazette_candidate(
