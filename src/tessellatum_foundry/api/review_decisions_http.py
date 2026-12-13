@@ -60,6 +60,9 @@ def submit_gazette_review_decision(
         tenant_id=principal.tenant_id, project_id=principal.project_id,
         artifact_id=queue_ref["artifact_id"], version=queue_ref["version"],
     )
+    scope = record.get("scope") if isinstance(record, dict) else None
+    if scope != {"tenant_id": principal.tenant_id, "project_id": principal.project_id}:
+        raise ValueError("Queue Artifact catalog returned a record outside the authorized scope.")
     artifact = record.get("artifact") if isinstance(record, dict) else None
     if not isinstance(artifact, dict):
         raise ValueError("Queue Artifact catalog record is malformed.")
