@@ -102,6 +102,9 @@ def create_tenant_scoped_gazette_stage_executor(
 
     def execute(*, scope: WorkerJobScope, artifacts: TenantScopedArtifactStore,
                 payload: dict[str, Any]) -> dict[str, Any]:
+        handler = handlers.get(scope.stage)
+        if handler is None:
+            raise WorkerRuntimeConfigurationError("No implementation is registered for this Gazette stage.")
         if (
             not isinstance(payload, dict)
             or set(payload) != {"request", "checkpoint"}
@@ -113,9 +116,6 @@ def create_tenant_scoped_gazette_stage_executor(
             )
         request = payload["request"]
         checkpoint = payload["checkpoint"]
-        handler = handlers.get(scope.stage)
-        if handler is None:
-            raise WorkerRuntimeConfigurationError("No implementation is registered for this Gazette stage.")
         foundry = create_tenant_scoped_foundry(
             scope=scope,
             connection_factory=connection_factory,
