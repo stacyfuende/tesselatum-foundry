@@ -20,7 +20,8 @@ from .protocol import (
 from .remote_worker import RemoteVectorBufferWorker, RemoteVectorReprojectWorker
 from .runs import RunRepository, RunStateError
 from .jobs import JobStateError, PostgresJobRepository
-from .gazette_route_operation import GazetteRouteOperation, GazetteRouteStageDriver, GazetteStageResult\nfrom .job_worker import (
+from .gazette_route_operation import GazetteRouteOperation, GazetteRouteStageDriver, GazetteStageResult
+from .job_worker import (
     JobExecutionContext,
     JobOperationRegistry,
     JobStep,
@@ -48,7 +49,10 @@ __all__ = [
     "ExecutionResult",
     "ImplementationRegistry",
     "ImplementationRegistryError",
-    "GazetteRouteOperation",\n    "GazetteRouteStageDriver",\n    "GazetteStageResult",\n    "JobExecutionContext",
+    "GazetteRouteOperation",
+    "GazetteRouteStageDriver",
+    "GazetteStageResult",
+    "JobExecutionContext",
     "JobOperationRegistry",
     "JobStateError",
     "JobStep",
