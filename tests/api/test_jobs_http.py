@@ -163,6 +163,31 @@ def test_recent_job_list_is_authenticated_and_project_scoped(api):
     status, invalid = request(api, "GET", "/v1/jobs?limit=1000")
     assert status == 400 and invalid["error"]["code"] == "invalid_request"
 
+def test_recent_job_list_does_not_leak_jobs_between_projects(api):
+    request(
+        api,
+        "POST",
+        "/v1/jobs",
+        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "PROJECT-A"}},
+        idempotency="project-a",
+    )
+    request(
+        api,
+        "POST",
+        "/v1/jobs",
+        token="other-project",
+        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "PROJECT-B"}},
+        idempotency="project-b",
+    )
+
+    status_a, result_a = request(api, "GET", "/v1/jobs", token="good")
+    status_b, result_b = request(api, "GET", "/v1/jobs", token="other-project")
+
+    assert status_a == status_b == 200
+    assert [job["request"]["route_id"] for job in result_a["jobs"]] == ["PROJECT-A"]
+    assert [job["request"]["route_id"] for job in result_b["jobs"]] == ["PROJECT-B"]
+
+
 def test_job_and_event_reads_are_project_scoped(api):
     created, result = request(
         api,
