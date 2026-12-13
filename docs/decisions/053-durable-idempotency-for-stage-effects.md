@@ -41,3 +41,8 @@ Implement a durable idempotency ledger at the receiving Foundry service boundary
 - Header only: rejected because a header without durable receiver-side enforcement provides no guarantee.
 - Job checkpoints as ledger: rejected because an external effect can succeed before the checkpoint commits.
 - Immutable Artifact writes alone: rejected because provider calls and Run creation can repeat, and writes do not coordinate concurrent requests.
+
+
+## Follow-up: lease maintenance and reconciliation resolution
+
+The ledger now supports lease heartbeats that cannot resurrect an expired lease. Reconciliation can be resolved only within the owning tenant/project and only from the reconciliation-required state; the resolver must record an evidence method, evidence reference, actor, and the already-existing result. A resolved result is replayed on subsequent requests. Migration 0003 adds the audit fields. This records reconciliation; it does not authorize a new provider attempt or prove exactly-once execution.

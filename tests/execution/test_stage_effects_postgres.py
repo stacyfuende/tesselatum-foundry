@@ -29,7 +29,7 @@ def ledger():
 
     root = Path(__file__).resolve().parents[2]
     with connect() as conn:
-        for name in ("0001_durable_jobs.sql", "0002_stage_effect_ledger.sql"):
+        for name in ("0001_durable_jobs.sql", "0002_stage_effect_ledger.sql", "0003_stage_effect_reconciliation.sql"):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
     try:
         yield PostgresStageEffectLedger(connect), connect
@@ -124,3 +124,76 @@ def test_uncertain_provider_failure_requires_reconciliation(ledger):
     assert state["status"] == "reconciliation_required"
     with pytest.raises(StageEffectReconciliationRequired):
         _begin(repository)
+
+
+def test_live_effect_lease_can_be_heartbeated_but_not_resurrected(ledger):
+    repository, connect = ledger
+    first = _begin(repository, lease_seconds=5)
+    renewed = repository.heartbeat(
+        effect_id=first["effect_id"], execution_token=first["execution_token"],
+        lease_seconds=30,
+    )
+    assert renewed["lease_expires_at"] > first["lease_expires_at"]
+    with connect() as conn:
+        conn.execute(
+            "UPDATE foundry_stage_effects SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE effect_id=%s",
+            (first["effect_id"],),
+        )
+    with pytest.raises(StageEffectError, match="heartbeat rejected"):
+        repository.heartbeat(
+            effect_id=first["effect_id"], execution_token=first["execution_token"]
+        )
+
+
+def test_reconciliation_can_publish_verified_existing_result_and_replay(ledger):
+    repository, _ = ledger
+    first = _begin(repository)
+    repository.require_reconciliation(
+        effect_id=first["effect_id"], execution_token=first["execution_token"],
+        reason="provider_response_lost",
+    )
+    resolved = repository.resolve_reconciliation(
+        tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"],
+        reconciler_id="operator:reviewer-7",
+        evidence={"method": "provider_lookup", "reference": "provider-request-abc"},
+        result={"artifact_id": "artifact-existing", "run_id": "run-existing"},
+    )
+    assert resolved["status"] == "succeeded"
+    assert resolved["resolved_by"] == "operator:reviewer-7"
+    assert resolved["reconciliation_evidence"] == {
+        "method": "provider_lookup", "reference": "provider-request-abc"
+    }
+    replay = _begin(repository)
+    assert replay["replayed"] is True
+    assert replay["result"] == {
+        "artifact_id": "artifact-existing", "run_id": "run-existing"
+    }
+
+
+def test_reconciliation_cannot_cross_tenant_or_resolve_twice(ledger):
+    repository, _ = ledger
+    first = _begin(repository)
+    repository.require_reconciliation(
+        effect_id=first["effect_id"], execution_token=first["execution_token"],
+        reason="uncertain",
+    )
+    with pytest.raises(StageEffectError, match="not awaiting reconciliation"):
+        repository.resolve_reconciliation(
+            tenant_id="tenant-b", project_id="project-a", effect_id=first["effect_id"],
+            reconciler_id="operator:reviewer-7",
+            evidence={"method": "manual", "reference": "ticket-1"},
+            result={"artifact_id": "artifact-1"},
+        )
+    repository.resolve_reconciliation(
+        tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"],
+        reconciler_id="operator:reviewer-7",
+        evidence={"method": "manual", "reference": "ticket-1"},
+        result={"artifact_id": "artifact-1"},
+    )
+    with pytest.raises(StageEffectError, match="not awaiting reconciliation"):
+        repository.resolve_reconciliation(
+            tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"],
+            reconciler_id="operator:reviewer-8",
+            evidence={"method": "manual", "reference": "ticket-2"},
+            result={"artifact_id": "artifact-2"},
+        )

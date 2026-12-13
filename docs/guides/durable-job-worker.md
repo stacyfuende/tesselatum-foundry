@@ -8,7 +8,7 @@ Job idempotency does not make external stage effects idempotent. The PostgreSQL 
 
 A receiver calls PostgresStageEffectLedger.begin before performing the effect, using a stable key scoped to tenant, project, operation, stage, and request fingerprint. The first caller receives an execution token. A concurrent duplicate is rejected while that lease is live. After the effect is durably published, the receiver stores the stable result using complete; subsequent same-key/same-request calls receive that original result. A changed request under the same key is a conflict.
 
-An expired in-progress effect is moved to reconciliation_required, not automatically retried. A provider may have completed before the worker or service lost its response. The service must reconcile by provider idempotency key, deterministic output identity, or operator inspection before any retry. This is intentionally at-most-one active execution, not a claim of exactly-once provider behavior.
+An expired in-progress effect is moved to reconciliation_required, not automatically retried. A provider may have completed before the worker or service lost its response. The ledger supports lease heartbeats while an execution is live and an explicit reconciliation resolution that records the reconciler, evidence method/reference, and the already-existing result. Reconciliation does not rerun the provider. This is intentionally at-most-one active execution, not a claim of exactly-once provider behavior.
 
 ## Current limitations
 

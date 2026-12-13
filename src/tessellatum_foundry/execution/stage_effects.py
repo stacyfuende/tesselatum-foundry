@@ -106,6 +106,27 @@ class PostgresStageEffectLedger:
             )
         raise StageEffectError("Unexpected stage-effect ledger state.")
 
+    def heartbeat(
+        self, *, effect_id: str, execution_token: str, lease_seconds: int = 120
+    ) -> dict[str, Any]:
+        """Extend a live effect lease without permitting resurrection after expiry."""
+        if not 5 <= lease_seconds <= 3600:
+            raise ValueError("Stage-effect lease must be between 5 and 3600 seconds.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """UPDATE foundry_stage_effects
+                SET lease_expires_at=clock_timestamp()+(%s * interval '1 second'),
+                    updated_at=clock_timestamp()
+                WHERE effect_id=%s AND status='in_progress'
+                  AND execution_token=%s AND lease_expires_at>clock_timestamp()
+                RETURNING *""",
+                (lease_seconds, effect_id, execution_token),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise StageEffectError("Stage-effect heartbeat rejected: owner or lease is invalid.")
+            return self._row(row)
+
     def complete(
         self, *, effect_id: str, execution_token: str, result: dict[str, Any]
     ) -> dict[str, Any]:
@@ -147,6 +168,43 @@ class PostgresStageEffectLedger:
                 raise StageEffectError("Stage effect is not owned by this execution.")
             return self._row(row)
 
+    def resolve_reconciliation(
+        self, *, tenant_id: str, project_id: str, effect_id: str,
+        reconciler_id: str, evidence: dict[str, Any], result: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Record a verified pre-existing provider result; never rerun the effect."""
+        if not all(isinstance(value, str) and value.strip() for value in
+                   (tenant_id, project_id, effect_id, reconciler_id)):
+            raise ValueError("Tenant, project, effect and reconciler identifiers are required.")
+        if not isinstance(evidence, dict) or not all(
+            isinstance(evidence.get(key), str) and evidence[key].strip()
+            for key in ("method", "reference")
+        ):
+            raise ValueError("Reconciliation evidence requires method and reference strings.")
+        if not isinstance(result, dict):
+            raise ValueError("Reconciled stage-effect result must be an object.")
+        evidence_payload = _canonical_json(evidence)
+        result_payload = _canonical_json(result)
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """UPDATE foundry_stage_effects
+                SET status='succeeded', result=%s::jsonb,
+                    reconciliation_evidence=%s::jsonb, resolved_by=%s,
+                    resolved_at=clock_timestamp(), reconciliation_reason=NULL,
+                    completed_at=clock_timestamp(), updated_at=clock_timestamp()
+                WHERE effect_id=%s AND tenant_id=%s AND project_id=%s
+                  AND status='reconciliation_required'
+                RETURNING *""",
+                (result_payload, evidence_payload, reconciler_id,
+                 effect_id, tenant_id, project_id),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise StageEffectError(
+                    "Stage effect is not awaiting reconciliation in this tenant/project."
+                )
+            return self._row(row)
+
     def get(self, *, tenant_id: str, project_id: str, effect_id: str) -> dict[str, Any]:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
@@ -163,11 +221,11 @@ class PostgresStageEffectLedger:
     def _row(row: Any, *, execution_token: str | None = None,
              replayed: bool | None = None) -> dict[str, Any]:
         result = dict(row)
-        for key in ("request", "result"):
+        for key in ("request", "result", "reconciliation_evidence"):
             value = result.get(key)
             if isinstance(value, str):
                 result[key] = json.loads(value)
-        for key in ("created_at", "updated_at", "completed_at", "lease_expires_at"):
+        for key in ("created_at", "updated_at", "completed_at", "lease_expires_at", "resolved_at"):
             if result.get(key) is not None:
                 result[key] = result[key].isoformat()
         result.pop("lease_valid", None)
