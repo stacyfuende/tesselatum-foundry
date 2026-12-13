@@ -80,7 +80,7 @@ def test_resume_binds_verified_decision_to_trusted_principal_and_scope():
     assert result["status"] == "queued"
     assert repository.resume_args["tenant_id"] == "tenant-1"
     assert repository.resume_args["reviewer_subject"] == "https://identity.example|analyst-7"
-    assert verifier.calls[1][1] == "gazette_route_road_review_decisions"
+    assert verifier.calls[1][1] == "gazette_route_review_queue"
     assert verifier.calls[1][2] == payload()["queue_artifact"]
 
 
@@ -121,3 +121,64 @@ def test_resume_rejects_stale_queue_snapshot_before_verifying_decision():
             authorization="Bearer valid", payload=request,
         )
     assert verifier.calls == []
+
+
+
+def test_filesystem_verifier_checks_checksum_role_and_parent_lineage(tmp_path):
+    import hashlib
+
+    from tessellatum_foundry.execution.gazette_review_resume import (
+        FileSystemGazetteReviewArtifactVerifier,
+    )
+    from tessellatum_foundry.storage.artifacts import FileSystemArtifactStore
+
+    store = FileSystemArtifactStore(tmp_path / "artifacts")
+    queue_bytes = b'{"status":"pending"}'
+    queue = store.put_bytes(
+        artifact_id="queue-1", version="1.0.0", content=queue_bytes,
+        created_by="test", media_type="application/json",
+        format_name="review-queue",
+        metadata={"artifact_role": "gazette_route_review_queue"},
+    )
+    parent = {
+        "artifact_id": queue["artifact_id"],
+        "version": queue["version"],
+        "checksum": queue["checksum"]["value"],
+    }
+    decision = store.put_bytes(
+        artifact_id="decision-1", version="1.0.0", content=b'{"status":"reviewed"}',
+        created_by="test", media_type="application/json",
+        format_name="review-decision",
+        metadata={
+            "artifact_role": "gazette_route_review_queue",
+            "parent_queue_artifact": parent,
+        },
+    )
+    verifier = FileSystemGazetteReviewArtifactVerifier(store)
+    verifier.verify_reference(parent, expected_role="gazette_route_review_queue")
+    verifier.verify_reference(
+        {
+            "artifact_id": decision["artifact_id"],
+            "version": decision["version"],
+            "checksum": decision["checksum"]["value"],
+        },
+        expected_role="gazette_route_review_queue",
+        parent_reference=parent,
+    )
+
+    with pytest.raises(ValueError, match="checksum"):
+        verifier.verify_reference(
+            {**parent, "checksum": hashlib.sha256(b"wrong").hexdigest()},
+            expected_role="gazette_route_review_queue",
+        )
+
+    with pytest.raises(ValueError, match="parent"):
+        verifier.verify_reference(
+            {
+                "artifact_id": decision["artifact_id"],
+                "version": decision["version"],
+                "checksum": decision["checksum"]["value"],
+            },
+            expected_role="gazette_route_review_queue",
+            parent_reference={**parent, "checksum": "different"},
+        )
