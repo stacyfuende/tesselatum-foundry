@@ -89,10 +89,13 @@ def create_jobs_server(
             path = urlsplit(self.path).path
             review_match = re.fullmatch(r"/v1/jobs/([^/]+)/review", path)
             if review_match:
-                if artifact_verifier is None:
-                    self._json(503, {"error": {"code": "review_verifier_unavailable"}})
-                    return
                 try:
+                    # Authenticate and authorize before revealing whether the
+                    # review-verification dependency is configured.
+                    self._principal("gazette.review.submit")
+                    if artifact_verifier is None:
+                        self._json(503, {"error": {"code": "review_verifier_unavailable"}})
+                        return
                     job_id = unquote(review_match.group(1))
                     if not _JOB_ID.fullmatch(job_id):
                         self._json(400, {"error": {"code": "invalid_job_id"}})
