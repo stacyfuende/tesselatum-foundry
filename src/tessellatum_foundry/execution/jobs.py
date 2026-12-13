@@ -62,7 +62,7 @@ class PostgresJobRepository:
             raise ValueError("Worker ID and lease between 5 and 3600 seconds are required.")
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("""SELECT * FROM foundry_jobs WHERE status='queued'
-                ORDER BY created_at,job_id FOR UPDATE SKIP LOCKED LIMIT 1""")
+                ORDER BY created_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED""")
             row = cur.fetchone()
             if row is None:
                 return None
