@@ -19,26 +19,35 @@ class Principal:
 
 class Catalog:
     def __init__(self, queue, role):
-        self.content = json.dumps(queue, separators=(",", ":")).encode()
+        self.scope = ("tenant-a", "project-a")
         self.role = role
         self.writes = []
-        self.scope = ("tenant-a", "project-a")
+        self.records = {
+            ("queue-1", "1.0.0"): (
+                json.dumps(queue, separators=(",", ":")).encode(),
+                {"artifact_role": role},
+            )
+        }
 
     def get(self, *, tenant_id, project_id, artifact_id, version):
-        if (tenant_id, project_id) != self.scope or (artifact_id, version) != ("queue-1", "1.0.0"):
+        if (tenant_id, project_id) != self.scope or (artifact_id, version) not in self.records:
             raise FileNotFoundError()
+        content, metadata = self.records[(artifact_id, version)]
         return {"scope": {"tenant_id": tenant_id, "project_id": project_id}, "artifact": {
             "artifact_id": artifact_id, "version": version, "media_type": "application/json",
-            "checksum": {"algorithm": "sha256", "value": hashlib.sha256(self.content).hexdigest()},
-            "metadata": {"artifact_role": self.role},
+            "checksum": {"algorithm": "sha256", "value": hashlib.sha256(content).hexdigest()},
+            "metadata": metadata,
         }}
 
-    def read_bytes(self, **kwargs):
-        self.get(**kwargs)
-        return self.content
+    def read_bytes(self, *, tenant_id, project_id, artifact_id, version):
+        self.get(tenant_id=tenant_id, project_id=project_id, artifact_id=artifact_id, version=version)
+        return self.records[(artifact_id, version)][0]
 
     def put(self, **kwargs):
         self.writes.append(kwargs)
+        self.records[(kwargs["artifact_id"], kwargs["version"])] = (
+            kwargs["content"], kwargs["metadata"]
+        )
         return {"artifact": {
             "artifact_id": kwargs["artifact_id"], "version": kwargs["version"],
             "checksum": {"algorithm": "sha256", "value": hashlib.sha256(kwargs["content"]).hexdigest()},
@@ -51,6 +60,11 @@ def road_queue():
         "instruction": "Thika Road",
         "status": "matched",
         "candidates": [{"source_id": "way/123", "matched_aliases": []}],
+    }, {
+        "instruction_id": "outbound-0001",
+        "instruction": "Uhuru Highway",
+        "status": "matched",
+        "candidates": [{"source_id": "way/456", "matched_aliases": []}],
     }])
 
 
@@ -135,4 +149,46 @@ def test_decision_rejects_client_supplied_reviewer_or_scope():
         submit_gazette_review_decision(
             principal=principal(), artifact_catalog=catalog,
             payload=payload(project_id="project-b"),
+        )
+
+
+
+def test_successive_decisions_accumulate_against_original_paused_queue():
+    catalog = Catalog(road_queue(), "gazette_route_review_queue")
+    first = submit_gazette_review_decision(
+        principal=principal(), artifact_catalog=catalog, payload=payload()
+    )
+    second_payload = payload(
+        decision_artifact_id="decision-2",
+        entry_id="outbound-0001",
+        source_id="way/456",
+        previous_decision_artifact=first["decision_artifact"],
+        rationale="Matches the second gazetted road instruction.",
+    )
+    second = submit_gazette_review_decision(
+        principal=principal(), artifact_catalog=catalog, payload=second_payload
+    )
+    final_queue = json.loads(catalog.records[("decision-2", "1.0.0")][0])
+    assert final_queue["instructions"][0]["selected_source_id"] == "way/123"
+    assert final_queue["instructions"][1]["selected_source_id"] == "way/456"
+    assert second["queue_artifact"] == payload()["queue_artifact"]
+    assert second["previous_decision_artifact"] == first["decision_artifact"]
+    assert catalog.writes[1]["metadata"]["parent_queue_artifact"] == payload()["queue_artifact"]
+
+
+def test_previous_decision_must_be_a_child_of_the_same_queue():
+    catalog = Catalog(road_queue(), "gazette_route_review_queue")
+    catalog.records[("foreign-decision", "1.0.0")] = (
+        catalog.records[("queue-1", "1.0.0")][0],
+        {"artifact_role": "gazette_route_review_queue", "parent_queue_artifact": {
+            "artifact_id": "other-queue", "version": "1.0.0", "checksum": "f" * 64,
+        }},
+    )
+    with pytest.raises(ValueError, match="different queue"):
+        submit_gazette_review_decision(
+            principal=principal(), artifact_catalog=catalog,
+            payload=payload(previous_decision_artifact={
+                "artifact_id": "foreign-decision", "version": "1.0.0",
+                "checksum": hashlib.sha256(catalog.records[("foreign-decision", "1.0.0")][0]).hexdigest(),
+            }),
         )
