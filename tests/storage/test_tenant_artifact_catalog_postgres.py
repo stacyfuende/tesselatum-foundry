@@ -197,7 +197,9 @@ def test_catalog_enables_forced_tenant_project_rls(artifact_catalog):
 
 
 def test_catalog_rls_is_enforced_for_non_superuser_non_bypass_role(artifact_catalog):
-    catalog, _, _ = artifact_catalog
+    catalog, connect, _ = artifact_catalog
+    with connect() as conn:
+        schema = conn.execute("SELECT current_schema()").fetchone()["current_schema"]
     _put(catalog, tenant="tenant-a", project="project-a", content=b"visible")
     _put(catalog, tenant="tenant-b", project="project-a", content=b"hidden")
 
@@ -211,8 +213,7 @@ def test_catalog_rls_is_enforced_for_non_superuser_non_bypass_role(artifact_cata
         )
         admin.execute(
             sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
-                sql.Identifier(admin.info.parameter_status("search_path").split(",")[0].strip('"')),
-                sql.Identifier(role),
+                sql.Identifier(schema), sql.Identifier(role)
             )
         )
         admin.execute(
@@ -221,15 +222,6 @@ def test_catalog_rls_is_enforced_for_non_superuser_non_bypass_role(artifact_cata
             )
         )
 
-    # Reuse the fixture's isolated schema in the restricted connection.
-    schema = None
-    with psycopg.connect(_DSN) as admin:
-        schema = admin.execute(
-            "SELECT n.nspname FROM pg_namespace n "
-            "JOIN pg_class c ON c.relnamespace=n.oid "
-            "WHERE c.relname='foundry_artifacts' AND n.nspname LIKE 'artifact_test_%' "
-            "ORDER BY n.oid DESC LIMIT 1"
-        ).fetchone()[0]
     dsn = make_conninfo(
         _DSN, user=role, password=password, options=f"-c search_path={schema}"
     )
