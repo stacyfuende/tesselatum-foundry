@@ -49,6 +49,7 @@ class PostgresStageEffectLedger:
         checksum = hashlib.sha256(payload.encode()).hexdigest()
         effect_id = "effect:" + uuid.uuid4().hex
         execution_token = uuid.uuid4().hex
+        quarantined_expired_effect = False
 
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
@@ -96,9 +97,14 @@ class PostgresStageEffectLedger:
                 (row["effect_id"],),
             )
             cur.fetchone()
+            quarantined_expired_effect = True
+
+        # Raise only after the transaction commits the quarantine transition.
+        if quarantined_expired_effect:
             raise StageEffectReconciliationRequired(
                 "Stage-effect lease expired; the prior provider effect must be reconciled."
             )
+        raise StageEffectError("Unexpected stage-effect ledger state.")
 
     def complete(
         self, *, effect_id: str, execution_token: str, result: dict[str, Any]
