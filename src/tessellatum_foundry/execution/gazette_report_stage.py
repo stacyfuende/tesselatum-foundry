@@ -63,8 +63,13 @@ def create_gazette_report_handler():
         if not isinstance(candidate_ref, dict):
             raise GazetteReportStageError("Candidate geometry reference is missing.")
         candidate_record = foundry.get_artifact(candidate_ref["artifact_id"], candidate_ref["version"])
-        if _ref(candidate_record) != candidate_ref:
-            raise GazetteReportStageError("Candidate geometry checksum differs from checkpoint.")
+        if (
+            _ref(candidate_record) != candidate_ref
+            or candidate_record.get("metadata", {}).get("artifact_role") != "gazette_route_candidate_geometry"
+            or candidate_record.get("media_type") != "application/vnd.tessellatum.spatial-feature-collection+json"
+            or candidate_record.get("spatial", {}).get("crs") != {"authority": "EPSG", "code": 4326}
+        ):
+            raise GazetteReportStageError("Candidate geometry checksum, role or CRS differs from checkpoint.")
         if reconstruction.get("candidate_geometry_artifact") != candidate_ref:
             raise GazetteReportStageError("Reconstruction report references a different candidate geometry.")
         if validation.get("candidate_artifact") != candidate_ref:
