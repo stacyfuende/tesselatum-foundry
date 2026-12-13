@@ -60,7 +60,7 @@ class PostgresStageEffectLedger:
                         clock_timestamp()+(%s * interval '1 second'))
                 ON CONFLICT (tenant_id,project_id,operation,stage,idempotency_key)
                 DO NOTHING RETURNING *""",
-                (*scope, checksum, payload, execution_token, lease_seconds),
+                (effect_id, *scope, checksum, payload, execution_token, lease_seconds),
             )
             row = cur.fetchone()
             if row is not None:
