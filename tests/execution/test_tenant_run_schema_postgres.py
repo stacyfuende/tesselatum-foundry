@@ -57,7 +57,7 @@ def _insert_run(conn, *, tenant="tenant-a", project="project-a", run_id="run-1")
             creation_sequence, payload
         ) VALUES (
             %s, %s, %s, 'queued', clock_timestamp(), 1,
-            jsonb_build_object('run_id', %s, 'status', 'queued')
+            jsonb_build_object('run_id', %s::text, 'status', 'queued')
         )
         """,
         (tenant, project, run_id, run_id),
