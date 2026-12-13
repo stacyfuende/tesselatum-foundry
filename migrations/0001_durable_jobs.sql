@@ -27,3 +27,18 @@ CREATE TABLE IF NOT EXISTS foundry_job_events (
 );
 CREATE INDEX IF NOT EXISTS foundry_job_events_job_idx ON foundry_job_events(job_id,event_id);
 -- Grant application roles SELECT/INSERT on events only; do not grant UPDATE or DELETE.
+
+
+-- Event records are immutable even if an application role is accidentally granted
+-- broader table privileges. Corrections are represented by new events.
+CREATE OR REPLACE FUNCTION foundry_reject_job_event_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ RAISE EXCEPTION 'foundry_job_events is append-only; % is prohibited', TG_OP
+   USING ERRCODE = '55000';
+END;
+$$;
+DROP TRIGGER IF EXISTS foundry_job_events_immutable ON foundry_job_events;
+CREATE TRIGGER foundry_job_events_immutable
+BEFORE UPDATE OR DELETE ON foundry_job_events
+FOR EACH ROW EXECUTE FUNCTION foundry_reject_job_event_mutation();
