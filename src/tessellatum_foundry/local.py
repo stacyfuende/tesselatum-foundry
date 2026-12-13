@@ -33,7 +33,8 @@ class LocalFoundry:
     """Compose local control-plane services for the registered vector capabilities.
 
     This is a local SDK adapter, not a network API or multi-tenant service.
-    Persistent data is written beneath the caller-supplied root directory.
+    Persistent data is written beneath the caller-supplied root directory unless
+    an explicitly composed repository or ArtifactStore is injected.
     """
 
     def __init__(
@@ -45,6 +46,7 @@ class LocalFoundry:
         network_route_worker: NetworkRouteWorker | None = None,
         contracts: ContractRegistry | None = None,
         artifact_store: Any | None = None,
+        run_repository: Any | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -54,10 +56,19 @@ class LocalFoundry:
             for name in ("put_bytes", "get_artifact", "read_bytes")
         ):
             raise TypeError("artifact_store must implement the immutable ArtifactStore interface.")
+        if run_repository is not None and not all(
+            callable(getattr(run_repository, name, None))
+            for name in (
+                "create_queued_run", "get_run", "transition",
+                "save_validation_report", "get_validation_report",
+                "list_runs_for_recipe_execution", "list_cache_candidates",
+            )
+        ):
+            raise TypeError("run_repository must implement the RunRepository interface.")
         self.artifacts = artifact_store or FileSystemArtifactStore(
             self.root / "artifacts", self.contracts
         )
-        self.runs = RunRepository(self.root / "control", self.contracts)
+        self.runs = run_repository or RunRepository(self.root / "control", self.contracts)
         self.definitions = VersionedDefinitionStore(
             self.root / "definitions", self.contracts
         )
