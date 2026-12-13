@@ -20,7 +20,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def run_repositories():
-    schema = "pg_runs_" + uuid.uuid4().hex
+    schema = "run_repo_test_" + uuid.uuid4().hex
     with psycopg.connect(_DSN, autocommit=True) as admin:
         admin.execute(f'CREATE SCHEMA "{schema}"')
 
@@ -31,7 +31,7 @@ def run_repositories():
             options=f"-c search_path={schema}",
         )
 
-    migration = _ROOT / "migrations" / "0005_tenant_scoped_runs.sql"
+    migration = _ROOT / "migrations" / "0001_tenant_scoped_runs.sql"
     with connect() as conn:
         conn.execute(migration.read_text(encoding="utf-8"))
 
