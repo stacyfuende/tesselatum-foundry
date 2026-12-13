@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from tessellatum_foundry.api.worker_identity import WorkerJobScope
+from tessellatum_foundry.execution.gazette_stage_handlers import (
+    GazetteStageInputError,
+    create_gazette_core_stage_handlers,
+)
+from tessellatum_foundry.local import LocalFoundry
+
+
+@pytest.fixture
+def foundry(tmp_path):
+    return LocalFoundry(tmp_path / "foundry")
+
+
+@pytest.fixture
+def scope():
+    return WorkerJobScope(
+        tenant_id="tenant-a",
+        project_id="project-a",
+        job_id="job-123",
+        worker_id="worker-a",
+        operation="gazette.route.reconstruct",
+        stage="route_candidate",
+        idempotency_key="job-123:route_candidate",
+    )
+
+
+def _store_gazetteer(foundry):
+    document = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "id": "place/1", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]},
+             "properties": {"name": "Kikuyu Town", "source": "test gazetteer", "licence": "CC0"}},
+            {"type": "Feature", "id": "place/2", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]},
+             "properties": {"name": "Eastleigh Section 3", "source": "test gazetteer", "licence": "CC0"}},
+        ],
+    }
+    record = foundry.store_artifact(
+        artifact_id="places.test",
+        version="1.0.0",
+        content=json.dumps(document).encode(),
+        created_by="test",
+        media_type="application/geo+json",
+        format_name="geojson",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                 "geometry_types": ["Point"]},
+        rights={"license_id": "CC0-1.0", "attribution": "test source"},
+        metadata={"artifact_role": "place_gazetteer"},
+    )
+    return {
+        "artifact_id": record["artifact_id"],
+        "version": record["version"],
+        "checksum": record["checksum"]["value"],
+    }
+
+
+def _request(gazetteer):
+    return {
+        "route_id": "GN16879-01",
+        "direction": "outbound",
+        "parsed_route": {
+            "route": {"route_id": "GN16879-01", "origin": "Kikuyu Town",
+                      "destination": "Eastleigh Section 3"},
+            "source": {"notice": "16879"},
+            "directions": [{
+                "direction": "outbound",
+                "instructions": [
+                    {"instruction_type": "road", "source_text": "Waiyaki Way",
+                     "normalized_text": "waiyaki way", "matches": [], "resolution_status": "unresolved"},
+                ],
+            }],
+        },
+        "stops": {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]}, "properties": {}},
+            ],
+        },
+        "gazetteer_artifact": gazetteer,
+    }
+
+
+def test_route_candidate_persists_direction_and_keeps_route_unapproved(foundry, scope):
+    gazetteer = _store_gazetteer(foundry)
+    result = create_gazette_core_stage_handlers()["route_candidate"](
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=_request(gazetteer), checkpoint={},
+    )
+    assert result["outcome"] == "continue"
+    assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
+    reference = result["checkpoint_updates"]["parsed_route_artifact"]
+    record = foundry.get_artifact(reference["artifact_id"], reference["version"])
+    document = json.loads(foundry.read_artifact(record))
+    assert document["direction"] == "outbound"
+    assert len(document["parsed_route"]["directions"]) == 1
+
+
+def test_route_candidate_rejects_non_point_stops(foundry, scope):
+    gazetteer = _store_gazetteer(foundry)
+    request = _request(gazetteer)
+    request["stops"]["features"][0]["geometry"]["type"] = "LineString"
+    with pytest.raises(GazetteStageInputError, match="Point FeatureCollection"):
+        create_gazette_core_stage_handlers()["route_candidate"](
+            foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+            request=request, checkpoint={},
+        )
+
+
+def test_place_review_persists_queue_and_pauses_for_human_review(foundry, scope):
+    gazetteer = _store_gazetteer(foundry)
+    request = _request(gazetteer)
+    checkpoint = {"gazetteer_artifact": {
+        **gazetteer, "artifact_role": "place_gazetteer",
+        "crs": {"authority": "EPSG", "code": 4326},
+    }}
+    result = create_gazette_core_stage_handlers()["place_review"](
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+    assert result["outcome"] == "waiting_for_review"
+    reference = result["checkpoint_updates"]["place_review_queue"]
+    record = foundry.get_artifact(reference["artifact_id"], reference["version"])
+    queue = json.loads(foundry.read_artifact(record))
+    assert queue["route_approval_status"] == "not_approved"
+    assert {entry["role"] for entry in queue["entries"]} >= {"origin", "destination"}
+    assert all(entry["status"] == "pending_review" for entry in queue["entries"])
+
+
+def test_road_review_only_pauses_on_exact_queue_role(foundry, scope):
+    queue = foundry.store_artifact(
+        artifact_id="road.queue", version="1.0.0", content=b'{"workflow":"gazette-route-reconstruction-review"}',
+        created_by="test", media_type="application/json", format_name="json",
+        metadata={"artifact_role": "gazette_route_review_queue"},
+    )
+    ref = {"artifact_id": queue["artifact_id"], "version": queue["version"],
+           "checksum": queue["checksum"]["value"]}
+    result = create_gazette_core_stage_handlers()["road_review"](
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={}, checkpoint={"road_review_queue": ref},
+    )
+    assert result["outcome"] == "waiting_for_review"
+
+
+def test_road_review_rejects_wrong_artifact_role(foundry, scope):
+    record = foundry.store_artifact(
+        artifact_id="wrong.queue", version="1.0.0", content=b"{}",
+        created_by="test", media_type="application/json", format_name="json",
+        metadata={"artifact_role": "other"},
+    )
+    ref = {"artifact_id": record["artifact_id"], "version": record["version"],
+           "checksum": record["checksum"]["value"]}
+    with pytest.raises(GazetteStageInputError, match="unexpected role"):
+        create_gazette_core_stage_handlers()["road_review"](
+            foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+            request={}, checkpoint={"road_review_queue": ref},
+        )
