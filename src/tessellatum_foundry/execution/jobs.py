@@ -123,7 +123,7 @@ class PostgresJobRepository:
                 """UPDATE foundry_jobs SET heartbeat_at=now(),
                 lease_expires_at=now()+(%s * interval '1 second'),updated_at=now()
                 WHERE job_id=%s AND tenant_id=%s AND project_id=%s AND status='running'
-                AND worker_id=%s AND lease_expires_at>now() RETURNING *""",
+                AND worker_id=%s AND lease_expires_at>clock_timestamp() RETURNING *""",
                 (lease_seconds, job_id, tenant_id, project_id, worker_id),
             )
             row = cur.fetchone()
@@ -166,7 +166,7 @@ class PostgresJobRepository:
             if expected_status == "running":
                 if not worker_id or current["worker_id"] != worker_id:
                     raise JobStateError("Only the lease-owning worker may transition this Job.")
-                if current["lease_expires_at"] <= datetime.now(UTC):
+                if not current["lease_valid"]:
                     raise JobStateError("Job lease has expired.")
             release_lease = new_status in _TERMINAL or new_status == "waiting_for_review"
             terminal = new_status in _TERMINAL
@@ -220,7 +220,7 @@ class PostgresJobRepository:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT job_id,worker_id FROM foundry_jobs
-                WHERE status='running' AND lease_expires_at<=now()
+                WHERE status='running' AND lease_expires_at<=clock_timestamp()
                 ORDER BY lease_expires_at,job_id LIMIT %s FOR UPDATE SKIP LOCKED""",
                 (limit,),
             )
