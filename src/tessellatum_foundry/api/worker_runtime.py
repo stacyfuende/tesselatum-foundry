@@ -12,6 +12,12 @@ from tessellatum_foundry.storage.artifact_catalog import TenantScopedArtifactSto
 from tessellatum_foundry.storage.postgres_definitions import PostgresDefinitionStore
 
 
+_GAZETTE_STAGE_HANDLERS = frozenset({
+    "route_candidate", "source_acquisition", "road_review", "place_review",
+    "reconstruction", "validation", "report",
+})
+
+
 class WorkerRuntimeConfigurationError(ValueError):
     """The authenticated worker runtime cannot be safely composed."""
 
@@ -91,7 +97,7 @@ def create_tenant_scoped_gazette_stage_executor(
     if not isinstance(handlers, Mapping) or not handlers:
         raise WorkerRuntimeConfigurationError("At least one explicit Gazette stage handler is required.")
     for stage, handler in handlers.items():
-        if not isinstance(stage, str) or not stage.strip() or not callable(handler):
+        if stage not in _GAZETTE_STAGE_HANDLERS or not callable(handler):
             raise WorkerRuntimeConfigurationError("Gazette stage handlers must be named callables.")
 
     def execute(*, scope: WorkerJobScope, artifacts: TenantScopedArtifactStore,
