@@ -324,3 +324,23 @@ def test_independent_graph_validation_detects_bus_restricted_road_edge():
     assert result["passed"] is False
     assert result["checks"]["bus_access_allowed"] is False
     assert any(issue["code"] == "candidate_edge_restricted_for_bus_access" for issue in result["issues"])
+
+
+def test_independent_graph_validation_rejects_reversed_geometry_with_forward_edge_ids():
+    roads = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature", "id": "road-a",
+            "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.82, -1.3]]},
+            "properties": {"name": "Alpha Road", "oneway": "yes"},
+        }],
+    }
+    _, by_feature, _, _, _, _ = _make_graph(roads)
+    edge_id = by_feature["road-a"][0]["edge_id"]
+    candidate = _candidate_from_derived_path(roads, [edge_id])
+    candidate["features"][0]["geometry"]["coordinates"].reverse()
+
+    result = validate_gazette_route_graph(candidate, roads, [])
+
+    assert result["passed"] is False
+    assert result["checks"]["candidate_geometry_matches_derived_edges"] is False
