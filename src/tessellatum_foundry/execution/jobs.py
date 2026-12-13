@@ -65,7 +65,7 @@ class PostgresJobRepository:
             if created:
                 cur.execute(
                     """INSERT INTO foundry_job_events(job_id,event_type,detail)
-                    VALUES (%s,'job_queued',jsonb_build_object('operation',%s))""",
+                    VALUES (%s,'job_queued',jsonb_build_object('operation',%s::text))""",
                     (identifier, operation),
                 )
             else:
