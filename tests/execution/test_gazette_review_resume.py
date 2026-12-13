@@ -172,7 +172,7 @@ def test_filesystem_verifier_checks_checksum_role_and_parent_lineage(tmp_path):
             expected_role="gazette_route_review_queue",
         )
 
-    with pytest.raises(ValueError, match="parent"):
+    with pytest.raises(ValueError, match="direct child"):
         verifier.verify_reference(
             {
                 "artifact_id": decision["artifact_id"],
