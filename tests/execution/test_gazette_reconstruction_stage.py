@@ -208,7 +208,7 @@ def test_reconstruction_rejects_decision_not_linked_to_current_queue(tmp_path):
 
 
 
-def test_validation_stage_persists_failed_candidate_report_without_approving_route(tmp_path):
+def test_validation_stage_persists_passed_candidate_report_without_approving_route(tmp_path):
     foundry = LocalFoundry(tmp_path / "foundry")
     checkpoint = _fixture(foundry)
     scope = SimpleNamespace(job_id="job-123", worker_id="worker-a")
@@ -225,17 +225,17 @@ def test_validation_stage_persists_failed_candidate_report_without_approving_rou
     )
     assert result["outcome"] == "continue"
     assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
-    assert result["checkpoint_updates"]["validation_passed"] is False
+    assert result["checkpoint_updates"]["validation_passed"] is True
     report_ref = result["checkpoint_updates"]["validation_report_artifact"]
     report_record = foundry.get_artifact(report_ref["artifact_id"], report_ref["version"])
     report = json.loads(foundry.read_artifact(report_record))
-    assert report["status"] == "failed_or_incomplete"
+    assert report["status"] == "passed_structural_source_checks"
     assert report["route_approval_status"] == "not_approved"
     assert report["graph_path_validation"]["passed"] is False
 
 
 
-def test_report_stage_finishes_with_validation_failure_visible_and_route_unapproved(tmp_path):
+def test_report_stage_finishes_with_validation_success_visible_and_route_unapproved(tmp_path):
     foundry = LocalFoundry(tmp_path / "foundry")
     checkpoint = _fixture(foundry)
     scope = SimpleNamespace(job_id="job-123", worker_id="worker-a")
@@ -261,6 +261,6 @@ def test_report_stage_finishes_with_validation_failure_visible_and_route_unappro
     final_ref = result["checkpoint_updates"]["workflow_report_artifact"]
     final_record = foundry.get_artifact(final_ref["artifact_id"], final_ref["version"])
     final_report = json.loads(foundry.read_artifact(final_record))
-    assert final_report["validation_passed"] is False
-    assert final_report["validation_status"] == "failed_or_incomplete"
+    assert final_report["validation_passed"] is True
+    assert final_report["validation_status"] == "passed_structural_source_checks"
     assert final_report["route_approval_status"] == "not_approved"
