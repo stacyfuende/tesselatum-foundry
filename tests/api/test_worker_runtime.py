@@ -78,11 +78,12 @@ def test_gazette_stage_executor_dispatches_only_registered_stage_handlers(tmp_pa
     artifacts = _artifacts()
     received = {}
 
-    def route_candidate_handler(*, foundry, scope, artifacts, payload):
+    def route_candidate_handler(*, foundry, scope, artifacts, request, checkpoint):
         received["scope"] = scope
         received["foundry"] = foundry
         received["artifacts"] = artifacts
-        received["payload"] = payload
+        received["request"] = request
+        received["checkpoint"] = checkpoint
         return {"candidate": "created"}
 
     executor = create_tenant_scoped_gazette_stage_executor(
@@ -90,13 +91,19 @@ def test_gazette_stage_executor_dispatches_only_registered_stage_handlers(tmp_pa
         runtime_root=lambda scope: tmp_path / scope.job_id,
         handlers={"route_candidate": route_candidate_handler},
     )
-    payload = {"route_id": "GN16879-01"}
-    result = executor(scope=_scope(), artifacts=artifacts, payload=payload)
+    request = {"route_id": "GN16879-01"}
+    checkpoint = {"next_stage": "route_candidate"}
+    result = executor(
+        scope=_scope(),
+        artifacts=artifacts,
+        payload={"request": request, "checkpoint": checkpoint},
+    )
 
     assert result == {"candidate": "created"}
     assert received["scope"] == _scope()
     assert received["artifacts"] is artifacts
-    assert received["payload"] == payload
+    assert received["request"] == request
+    assert received["checkpoint"] == checkpoint
     assert received["foundry"].runs.tenant_id == "tenant-a"
     assert received["foundry"].definitions.project_id == "project-a"
 
