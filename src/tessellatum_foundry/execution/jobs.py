@@ -1,13 +1,17 @@
 """PostgreSQL-backed durable orchestration Job repository (psycopg 3)."""
 from __future__ import annotations
+
 import hashlib
 import json
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, Callable
+from typing import Any
+
 
 class JobStateError(RuntimeError):
     """Invalid Job lifecycle or lease operation."""
+
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
 _ALLOWED = {
@@ -16,19 +20,31 @@ _ALLOWED = {
     "waiting_for_review": {"queued", "cancelled"},
 }
 
+
 def _canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
+
 class PostgresJobRepository:
     """Transactional repository. connection_factory must return psycopg dict-row connections."""
+
     def __init__(self, connection_factory: Callable[[], Any]) -> None:
         self._connect = connection_factory
 
-    def create(self, *, tenant_id: str, project_id: str, operation: str,
-               idempotency_key: str, request: dict[str, Any],
-               job_id: str | None = None) -> tuple[dict[str, Any], bool]:
-        if not all(isinstance(v, str) and v.strip() for v in
-                   (tenant_id, project_id, operation, idempotency_key)):
+    def create(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        operation: str,
+        idempotency_key: str,
+        request: dict[str, Any],
+        job_id: str | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        if not all(
+            isinstance(value, str) and value.strip()
+            for value in (tenant_id, project_id, operation, idempotency_key)
+        ):
             raise ValueError("Tenant, project, operation and idempotency key are required.")
         if not isinstance(request, dict):
             raise ValueError("Job request must be an object.")
@@ -36,74 +52,110 @@ class PostgresJobRepository:
         checksum = hashlib.sha256(payload.encode()).hexdigest()
         identifier = job_id or "job:" + uuid.uuid4().hex
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute("""INSERT INTO foundry_jobs
+            cur.execute(
+                """INSERT INTO foundry_jobs
                 (job_id,tenant_id,project_id,operation,status,idempotency_key,request_checksum,request)
                 VALUES (%s,%s,%s,%s,'queued',%s,%s,%s::jsonb)
                 ON CONFLICT (tenant_id,project_id,operation,idempotency_key)
                 DO NOTHING RETURNING *""",
-                (identifier,tenant_id,project_id,operation,idempotency_key,checksum,payload))
+                (identifier, tenant_id, project_id, operation, idempotency_key, checksum, payload),
+            )
             row = cur.fetchone()
             created = row is not None
             if created:
-                cur.execute("""INSERT INTO foundry_job_events(job_id,event_type,detail)
+                cur.execute(
+                    """INSERT INTO foundry_job_events(job_id,event_type,detail)
                     VALUES (%s,'job_queued',jsonb_build_object('operation',%s))""",
-                    (identifier,operation))
+                    (identifier, operation),
+                )
             else:
-                cur.execute("""SELECT * FROM foundry_jobs WHERE tenant_id=%s AND project_id=%s
+                cur.execute(
+                    """SELECT * FROM foundry_jobs WHERE tenant_id=%s AND project_id=%s
                     AND operation=%s AND idempotency_key=%s FOR UPDATE""",
-                    (tenant_id,project_id,operation,idempotency_key))
+                    (tenant_id, project_id, operation, idempotency_key),
+                )
                 row = cur.fetchone()
                 if row["request_checksum"].strip() != checksum:
-                    raise JobStateError("Idempotency key was already used with a different request.")
+                    raise JobStateError(
+                        "Idempotency key was already used with a different request."
+                    )
             return self._row(row), created
 
     def claim(self, *, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
         if not worker_id or not 5 <= lease_seconds <= 3600:
             raise ValueError("Worker ID and lease between 5 and 3600 seconds are required.")
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute("""SELECT * FROM foundry_jobs WHERE status='queued'
-                ORDER BY created_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED""")
+            cur.execute(
+                """SELECT * FROM foundry_jobs WHERE status='queued'
+                ORDER BY created_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED"""
+            )
             row = cur.fetchone()
             if row is None:
                 return None
-            cur.execute("""UPDATE foundry_jobs SET status='running',worker_id=%s,
+            cur.execute(
+                """UPDATE foundry_jobs SET status='running',worker_id=%s,
                 lease_expires_at=now()+(%s * interval '1 second'),heartbeat_at=now(),
                 started_at=COALESCE(started_at,now()),updated_at=now()
-                WHERE job_id=%s RETURNING *""", (worker_id,lease_seconds,row["job_id"]))
+                WHERE job_id=%s RETURNING *""",
+                (worker_id, lease_seconds, row["job_id"]),
+            )
             claimed = cur.fetchone()
-            cur.execute("""INSERT INTO foundry_job_events(job_id,event_type,worker_id,detail)
+            cur.execute(
+                """INSERT INTO foundry_job_events(job_id,event_type,worker_id,detail)
                 VALUES (%s,'job_claimed',%s,jsonb_build_object('lease_seconds',%s))""",
-                (row["job_id"],worker_id,lease_seconds))
+                (row["job_id"], worker_id, lease_seconds),
+            )
             return self._row(claimed)
 
-    def heartbeat(self, *, tenant_id: str, project_id: str, job_id: str,
-                  worker_id: str, lease_seconds: int = 60) -> dict[str, Any]:
+    def heartbeat(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        job_id: str,
+        worker_id: str,
+        lease_seconds: int = 60,
+    ) -> dict[str, Any]:
         if not 5 <= lease_seconds <= 3600:
             raise ValueError("Lease must be between 5 and 3600 seconds.")
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute("""UPDATE foundry_jobs SET heartbeat_at=now(),
+            cur.execute(
+                """UPDATE foundry_jobs SET heartbeat_at=now(),
                 lease_expires_at=now()+(%s * interval '1 second'),updated_at=now()
                 WHERE job_id=%s AND tenant_id=%s AND project_id=%s AND status='running'
                 AND worker_id=%s AND lease_expires_at>now() RETURNING *""",
-                (lease_seconds,job_id,tenant_id,project_id,worker_id))
+                (lease_seconds, job_id, tenant_id, project_id, worker_id),
+            )
             row = cur.fetchone()
             if row is None:
                 raise JobStateError("Job lease is absent, expired, or owned by another worker.")
             return self._row(row)
 
-    def transition(self, *, tenant_id: str, project_id: str, job_id: str,
-                   expected_status: str, new_status: str, event_type: str,
-                   worker_id: str | None = None, stage: str | None = None,
-                   checkpoint: dict[str, Any] | None = None,
-                   run_ids: list[str] | None = None,
-                   artifact_refs: list[dict[str, Any]] | None = None,
-                   error: dict[str, Any] | None = None,
-                   detail: dict[str, Any] | None = None) -> dict[str, Any]:
-        if new_status not in _ALLOWED.get(expected_status,set()):
+    def transition(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        job_id: str,
+        expected_status: str,
+        new_status: str,
+        event_type: str,
+        worker_id: str | None = None,
+        stage: str | None = None,
+        checkpoint: dict[str, Any] | None = None,
+        run_ids: list[str] | None = None,
+        artifact_refs: list[dict[str, Any]] | None = None,
+        error: dict[str, Any] | None = None,
+        detail: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if new_status not in _ALLOWED.get(expected_status, set()):
             raise JobStateError(f"Invalid Job transition: {expected_status} -> {new_status}.")
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute("""SELECT * FROM foundry_jobs WHERE job_id=%s AND tenant_id=%s
-                AND project_id=%s FOR UPDATE""", (job_id,tenant_id,project_id))
+            cur.execute(
+                """SELECT * FROM foundry_jobs WHERE job_id=%s AND tenant_id=%s
+                AND project_id=%s FOR UPDATE""",
+                (job_id, tenant_id, project_id),
+            )
             current = cur.fetchone()
             if current is None:
                 raise FileNotFoundError(f"Job {job_id} was not found.")
@@ -116,9 +168,10 @@ class PostgresJobRepository:
                     raise JobStateError("Only the lease-owning worker may transition this Job.")
                 if current["lease_expires_at"] <= datetime.now(UTC):
                     raise JobStateError("Job lease has expired.")
-            release_lease = new_status in _TERMINAL or new_status == 'waiting_for_review'
+            release_lease = new_status in _TERMINAL or new_status == "waiting_for_review"
             terminal = new_status in _TERMINAL
-            cur.execute("""UPDATE foundry_jobs SET status=%s,stage=COALESCE(%s,stage),
+            cur.execute(
+                """UPDATE foundry_jobs SET status=%s,stage=COALESCE(%s,stage),
                 checkpoint=COALESCE(%s::jsonb,checkpoint),run_ids=COALESCE(%s::jsonb,run_ids),
                 artifact_refs=COALESCE(%s::jsonb,artifact_refs),error=%s::jsonb,
                 worker_id=CASE WHEN %s THEN NULL ELSE worker_id END,
@@ -126,61 +179,88 @@ class PostgresJobRepository:
                 heartbeat_at=CASE WHEN %s THEN NULL ELSE heartbeat_at END,
                 finished_at=CASE WHEN %s THEN now() ELSE NULL END,updated_at=now()
                 WHERE job_id=%s RETURNING *""",
-                (new_status,stage,_canonical_json(checkpoint) if checkpoint is not None else None,
-                 _canonical_json(run_ids) if run_ids is not None else None,
-                 _canonical_json(artifact_refs) if artifact_refs is not None else None,
-                 _canonical_json(error) if error is not None else None,
-                 release_lease,release_lease,release_lease,terminal,job_id))
+                (
+                    new_status,
+                    stage,
+                    _canonical_json(checkpoint) if checkpoint is not None else None,
+                    _canonical_json(run_ids) if run_ids is not None else None,
+                    _canonical_json(artifact_refs) if artifact_refs is not None else None,
+                    _canonical_json(error) if error is not None else None,
+                    release_lease,
+                    release_lease,
+                    release_lease,
+                    terminal,
+                    job_id,
+                ),
+            )
             updated = cur.fetchone()
-            cur.execute("""INSERT INTO foundry_job_events(job_id,event_type,stage,worker_id,detail)
+            cur.execute(
+                """INSERT INTO foundry_job_events(job_id,event_type,stage,worker_id,detail)
                 VALUES (%s,%s,%s,%s,%s::jsonb)""",
-                (job_id,event_type,stage,worker_id,_canonical_json(detail or {})))
+                (job_id, event_type, stage, worker_id, _canonical_json(detail or {})),
+            )
             return self._row(updated)
 
     def get(self, *, tenant_id: str, project_id: str, job_id: str) -> dict[str, Any]:
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute("""SELECT * FROM foundry_jobs WHERE job_id=%s
-                AND tenant_id=%s AND project_id=%s""",(job_id,tenant_id,project_id))
+            cur.execute(
+                """SELECT * FROM foundry_jobs WHERE job_id=%s
+                AND tenant_id=%s AND project_id=%s""",
+                (job_id, tenant_id, project_id),
+            )
             row = cur.fetchone()
             if row is None:
                 raise FileNotFoundError(f"Job {job_id} was not found.")
             return self._row(row)
-
 
     def recover_expired_leases(self, *, limit: int = 50) -> list[str]:
         """Requeue expired leases for at-least-once recovery; checkpoints remain intact."""
         if not 1 <= limit <= 500:
             raise ValueError("Recovery batch must be between 1 and 500.")
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute("""SELECT job_id,worker_id FROM foundry_jobs
+            cur.execute(
+                """SELECT job_id,worker_id FROM foundry_jobs
                 WHERE status='running' AND lease_expires_at<=now()
                 ORDER BY lease_expires_at,job_id LIMIT %s FOR UPDATE SKIP LOCKED""",
-                (limit,))
+                (limit,),
+            )
             expired = cur.fetchall()
             recovered = []
             for row in expired:
-                cur.execute("""UPDATE foundry_jobs SET status='queued',worker_id=NULL,
+                cur.execute(
+                    """UPDATE foundry_jobs SET status='queued',worker_id=NULL,
                     lease_expires_at=NULL,heartbeat_at=NULL,attempt=attempt+1,updated_at=now()
-                    WHERE job_id=%s RETURNING job_id""", (row["job_id"],))
+                    WHERE job_id=%s RETURNING job_id""",
+                    (row["job_id"],),
+                )
                 recovered_id = cur.fetchone()["job_id"]
-                cur.execute("""INSERT INTO foundry_job_events
+                cur.execute(
+                    """INSERT INTO foundry_job_events
                     (job_id,event_type,worker_id,detail)
                     VALUES (%s,'job_lease_expired_requeued',%s,
                     jsonb_build_object('at_least_once',true))""",
-                    (recovered_id,row["worker_id"]))
+                    (recovered_id, row["worker_id"]),
+                )
                 recovered.append(recovered_id)
             return recovered
 
-    def list_events(self, *, tenant_id: str, project_id: str, job_id: str) -> list[dict[str, Any]]:
+    def list_events(
+        self, *, tenant_id: str, project_id: str, job_id: str
+    ) -> list[dict[str, Any]]:
         """Return append-only event history only after owner-scoped Job authorization."""
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute("""SELECT 1 FROM foundry_jobs
+            cur.execute(
+                """SELECT 1 FROM foundry_jobs
                 WHERE job_id=%s AND tenant_id=%s AND project_id=%s""",
-                (job_id,tenant_id,project_id))
+                (job_id, tenant_id, project_id),
+            )
             if cur.fetchone() is None:
                 raise FileNotFoundError(f"Job {job_id} was not found.")
-            cur.execute("""SELECT event_id,occurred_at,event_type,stage,worker_id,detail
-                FROM foundry_job_events WHERE job_id=%s ORDER BY event_id""", (job_id,))
+            cur.execute(
+                """SELECT event_id,occurred_at,event_type,stage,worker_id,detail
+                FROM foundry_job_events WHERE job_id=%s ORDER BY event_id""",
+                (job_id,),
+            )
             return [
                 {**dict(row), "occurred_at": row["occurred_at"].isoformat()}
                 for row in cur.fetchall()
@@ -189,13 +269,20 @@ class PostgresJobRepository:
     @staticmethod
     def _row(row: Any) -> dict[str, Any]:
         result = dict(row)
-        for key in ("request","checkpoint","error","run_ids","artifact_refs"):
+        for key in ("request", "checkpoint", "error", "run_ids", "artifact_refs"):
             value = result.get(key)
-            if isinstance(value,str):
+            if isinstance(value, str):
                 result[key] = json.loads(value)
-        for key in ("created_at","updated_at","started_at","finished_at","lease_expires_at","heartbeat_at"):
+        for key in (
+            "created_at",
+            "updated_at",
+            "started_at",
+            "finished_at",
+            "lease_expires_at",
+            "heartbeat_at",
+        ):
             if result.get(key) is not None:
                 result[key] = result[key].isoformat()
-        if isinstance(result.get("request_checksum"),str):
+        if isinstance(result.get("request_checksum"), str):
             result["request_checksum"] = result["request_checksum"].strip()
         return result
