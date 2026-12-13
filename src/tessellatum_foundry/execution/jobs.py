@@ -290,6 +290,18 @@ class PostgresJobRepository:
             )
             return self._row(updated)
 
+    def list_recent(self, *, tenant_id: str, project_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        """List the newest Jobs visible to one trusted tenant/project scope."""
+        if not all(isinstance(value, str) and value.strip() for value in (tenant_id, project_id)):
+            raise ValueError("Tenant and project scope are required.")
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+            raise ValueError("Job list limit must be between 1 and 100.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM foundry_jobs WHERE tenant_id=%s AND project_id=%s ORDER BY updated_at DESC, job_id DESC LIMIT %s",
+                (tenant_id, project_id, limit),
+            )
+            return [self._row(row) for row in cur.fetchall()]
     def get(self, *, tenant_id: str, project_id: str, job_id: str) -> dict[str, Any]:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(

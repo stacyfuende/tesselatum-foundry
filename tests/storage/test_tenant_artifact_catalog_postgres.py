@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import os
 import uuid
+
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 from pathlib import Path
 
 import psycopg
@@ -191,3 +194,80 @@ def test_catalog_enables_forced_tenant_project_rls(artifact_catalog):
     assert "foundry.project_id" in row["qual"]
     assert "foundry.tenant_id" in row["with_check"]
     assert "foundry.project_id" in row["with_check"]
+
+
+def test_catalog_rls_is_enforced_for_non_superuser_non_bypass_role(artifact_catalog):
+    catalog, connect, _ = artifact_catalog
+    with connect() as conn:
+        schema = conn.execute("SELECT current_schema()").fetchone()["current_schema"]
+    _put(catalog, tenant="tenant-a", project="project-a", content=b"visible")
+    _put(catalog, tenant="tenant-b", project="project-a", content=b"hidden")
+
+    role = "foundry_rls_" + uuid.uuid4().hex
+    password = uuid.uuid4().hex
+    with psycopg.connect(_DSN, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(role), sql.Literal(password)
+            )
+        )
+        admin.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+                sql.Identifier(schema), sql.Identifier(role)
+            )
+        )
+        admin.execute(
+            sql.SQL("GRANT SELECT, INSERT ON {} TO {}").format(
+                sql.Identifier(schema, "foundry_artifacts"), sql.Identifier(role)
+            )
+        )
+
+    dsn = make_conninfo(
+        _DSN, user=role, password=password, options=f"-c search_path={schema}"
+    )
+    try:
+        with psycopg.connect(dsn) as restricted:
+            role_flags = restricted.execute(
+                "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user"
+            ).fetchone()
+            assert role_flags == (False, False)
+
+            with restricted.transaction():
+                restricted.execute(
+                    "SELECT set_config('foundry.tenant_id', 'tenant-a', true), "
+                    "set_config('foundry.project_id', 'project-a', true)"
+                )
+                rows = restricted.execute(
+                    "SELECT tenant_id, project_id FROM foundry_artifacts ORDER BY tenant_id"
+                ).fetchall()
+                assert rows == [("tenant-a", "project-a")]
+
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    with restricted.transaction():
+                        restricted.execute(
+                            """
+                            INSERT INTO foundry_artifacts (
+                                tenant_id, project_id, artifact_id, version, created_by,
+                                media_type, size_bytes, checksum_sha256, storage_provider,
+                                object_key, metadata
+                            ) VALUES (
+                                'tenant-b', 'project-a', 'injected', '1.0.0', 'worker',
+                                'application/geo+json', 1, %s, 'test-memory', 'object',
+                                '{}'::jsonb
+                            )
+                            """,
+                            ("c" * 64,),
+                        )
+    finally:
+        with psycopg.connect(_DSN, autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {}.foundry_artifacts FROM {}").format(
+                    sql.Identifier(schema), sql.Identifier(role)
+                )
+            )
+            admin.execute(
+                sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA {} FROM {}").format(
+                    sql.Identifier(schema), sql.Identifier(role)
+                )
+            )
+            admin.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))

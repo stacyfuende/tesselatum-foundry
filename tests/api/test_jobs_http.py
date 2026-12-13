@@ -20,7 +20,7 @@ class Resolver:
                 audience="foundry-api",
                 tenant_id="tenant-a",
                 project_id="project-a",
-                actions=frozenset({"jobs:create", "jobs:read"}),
+                actions=frozenset({"jobs:create", "jobs:read", "gazette.review.submit"}),
             ),
             "other-project": AuthenticatedPrincipal(
                 issuer="https://identity.example.test/",
@@ -28,7 +28,7 @@ class Resolver:
                 audience="foundry-api",
                 tenant_id="tenant-a",
                 project_id="project-b",
-                actions=frozenset({"jobs:read"}),
+                actions=frozenset({"jobs:create", "jobs:read"}),
             ),
             "no-create": AuthenticatedPrincipal(
                 issuer="https://identity.example.test/",
@@ -48,11 +48,14 @@ class MemoryJobs:
     def __init__(self):
         self.rows = {}
         self.scopes = []
+        self.next_job_number = 1
 
     def create(self, *, tenant_id, project_id, operation, idempotency_key, request):
         self.scopes.append((tenant_id, project_id))
+        job_id = f"job:test-{self.next_job_number}"
+        self.next_job_number += 1
         job = {
-            "job_id": "job:test-1",
+            "job_id": job_id,
             "tenant_id": tenant_id,
             "project_id": project_id,
             "operation": operation,
@@ -61,6 +64,10 @@ class MemoryJobs:
         }
         self.rows[job["job_id"]] = job
         return job, True
+
+    def list_recent(self, *, tenant_id, project_id, limit=50):
+        self.scopes.append((tenant_id, project_id))
+        return [job for job in self.rows.values() if (job["tenant_id"], job["project_id"]) == (tenant_id, project_id)][:limit]
 
     def get(self, *, tenant_id, project_id, job_id):
         job = self.rows.get(job_id)
@@ -148,6 +155,42 @@ def test_job_creation_rejects_invalid_credentials_and_missing_action(api):
     assert status == 403
 
 
+def test_recent_job_list_is_authenticated_and_project_scoped(api):
+    request(api, "POST", "/v1/jobs", payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}})
+    status, result = request(api, "GET", "/v1/jobs?limit=10")
+    assert status == 200 and len(result["jobs"]) == 1
+    assert result["jobs"][0]["project_id"] == "project-a"
+    assert api[1].scopes[-1] == ("tenant-a", "project-a")
+    status, denied = request(api, "GET", "/v1/jobs", token="expired")
+    assert status == 401 and denied["error"]["code"] == "unauthorized"
+    status, invalid = request(api, "GET", "/v1/jobs?limit=1000")
+    assert status == 400 and invalid["error"]["code"] == "invalid_request"
+
+def test_recent_job_list_does_not_leak_jobs_between_projects(api):
+    request(
+        api,
+        "POST",
+        "/v1/jobs",
+        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "PROJECT-A"}},
+        idempotency="project-a",
+    )
+    request(
+        api,
+        "POST",
+        "/v1/jobs",
+        token="other-project",
+        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "PROJECT-B"}},
+        idempotency="project-b",
+    )
+
+    status_a, result_a = request(api, "GET", "/v1/jobs", token="good")
+    status_b, result_b = request(api, "GET", "/v1/jobs", token="other-project")
+
+    assert status_a == status_b == 200
+    assert [job["request"]["route_id"] for job in result_a["jobs"]] == ["PROJECT-A"]
+    assert [job["request"]["route_id"] for job in result_b["jobs"]] == ["PROJECT-B"]
+
+
 def test_job_and_event_reads_are_project_scoped(api):
     created, result = request(
         api,
@@ -195,3 +238,22 @@ def test_review_resume_endpoint_fails_closed_without_artifact_verifier(api):
 
     assert status == 503
     assert result["error"]["code"] == "review_verifier_unavailable"
+
+
+def test_review_resume_checks_authorization_before_verifier_configuration(api):
+    payload = {
+        "queue_artifact": {"artifact_id": "queue-1", "version": "1.0.0", "checksum": "a" * 64},
+        "decision_artifact": {"artifact_id": "decision-1", "version": "1.0.0", "checksum": "b" * 64},
+    }
+
+    status, result = request(
+        api, "POST", "/v1/jobs/job:test-1/review", token="expired", payload=payload
+    )
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+    status, result = request(
+        api, "POST", "/v1/jobs/job:test-1/review", token="no-create", payload=payload
+    )
+    assert status == 403
+    assert result["error"]["code"] == "forbidden"

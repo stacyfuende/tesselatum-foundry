@@ -19,7 +19,6 @@ An expired in-progress effect is moved to reconciliation_required, not automatic
 - Do not expose the Job or stage-effect ledger through the current service-token API as if it were multi-tenant.
 - Apply migrations only through the approved migration process. No live migration or deployment is implied.
 
-
 ## Receiver-call idempotency guard
 
 The Gazette HTTP stage driver can be wrapped in
@@ -42,7 +41,6 @@ ledger and wrap the driver explicitly; the existing API token is not a tenant
 identity. No worker entrypoint or automatic deployment is enabled by this
 adapter.
 
-
 ## Gazette worker composition
 
 `create_gazette_job_worker` is the explicit composition root for the
@@ -53,10 +51,76 @@ duration for the Job and stage-effect records. The worker identity is a
 server-side machine identity; tenant and project scope come from the claimed
 PostgreSQL Job row.
 
-The factory intentionally does not create a database connection, apply
-migrations, start a polling loop, or deploy a worker. A production process
-still needs approved PostgreSQL connection configuration, a trusted server
-credential for the route API, durable Artifact storage, receiver-side
-idempotency in that API, and an operational reconciliation path for uncertain
-provider outcomes. The existing local Artifact store and single shared API
-token are not sufficient evidence of multi-tenant production isolation.
+The tenant-scoped gateway runtime also exposes
+`create_gazette_stage_handlers` in
+`tessellatum_foundry.execution.gazette_runtime_handlers`. It composes
+concrete handlers for route-candidate validation, route-first OSM source
+acquisition, road review, place review, reconstruction, validation and
+reporting. The caller supplies a configured `NetworkRouteWorker` to
+`create_tenant_scoped_gazette_stage_executor`; source acquisition accepts
+an injectable Overpass transport. The executor then creates a fresh
+tenant-scoped Foundry facade from the authenticated Job scope for each stage.
+
+The handler factory is implementation, not deployment proof. The worker
+process still requires approved PostgreSQL connection configuration, trusted
+machine-credential verification, durable Artifact object storage, a private
+runtime-root factory, provider/network configuration and an operational
+reconciliation path. The existing local Artifact store and a single shared
+API token are not sufficient evidence of multi-tenant production isolation.
+
+## PostgreSQL connection pooling
+
+The runtime can use the bounded synchronous psycopg pool factory in
+`tessellatum_foundry.storage.postgres_pool`. Install the `postgis` extra,
+provide a PostgreSQL conninfo through the deployment's secret/configuration
+mechanism, and compose the tenant-bound repositories with the pool's
+connection context manager:
+
+```python
+from tessellatum_foundry.api.worker_runtime import (
+    create_tenant_scoped_gazette_stage_executor,
+)
+from tessellatum_foundry.execution.gazette_runtime_handlers import (
+    create_gazette_stage_handlers,
+)
+from tessellatum_foundry.storage.postgres_pool import (
+    create_postgres_connection_pool,
+)
+
+pool = create_postgres_connection_pool(
+    postgres_conninfo,
+    min_size=1,
+    max_size=8,
+    timeout=10,
+    max_waiting=32,
+)
+gazette_handlers = create_gazette_stage_handlers(
+    overpass_transport=overpass_transport,
+)
+stage_executor = create_tenant_scoped_gazette_stage_executor(
+    connection_factory=pool.connection,
+    runtime_root=runtime_root,
+    handlers=gazette_handlers,
+    network_route_worker=network_route_worker,
+)
+
+# Keep the pool open for the full worker-process lifetime. Start/await the
+# approved worker process using stage_executor here; close the pool only when
+# that process is shutting down.
+try:
+    run_worker_process(stage_executor=stage_executor)
+finally:
+    pool.close()
+```
+
+`postgres_conninfo`, `overpass_transport`, `runtime_root`,
+`network_route_worker` and the worker-process launcher are deployment-
+supplied dependencies, not values or credentials to hardcode. The pool
+configures psycopg dictionary rows for the PostgreSQL adapters, bounds both
+open connections and waiting borrowers, and returns connections through
+context-managed checkouts. Tenant/project settings remain transaction-local
+and are set by each repository; a pooled connection is never itself a tenant
+boundary. Use a dedicated application database role without `SUPERUSER` or
+`BYPASSRLS`, grant only the required schema/table privileges, and keep
+credentials/TLS settings outside source control. The factory does not apply
+migrations, create database roles, or choose a hosting provider.

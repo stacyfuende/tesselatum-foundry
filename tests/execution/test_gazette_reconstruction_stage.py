@@ -1,0 +1,266 @@
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from tessellatum_foundry.execution.gazette_reconstruction_stage import (
+    GazetteReconstructionStageError,
+    create_gazette_reconstruction_handler,
+)
+from tessellatum_foundry.execution.gazette_validation_stage import (
+    create_gazette_validation_handler,
+)
+from tessellatum_foundry.execution.gazette_report_stage import (
+    create_gazette_report_handler,
+)
+from tessellatum_foundry.local import LocalFoundry
+
+
+_RIGHTS = {
+    "license_id": "ODbL-1.0",
+    "attribution": "© OpenStreetMap contributors",
+    "source_uri": "https://www.openstreetmap.org/copyright",
+}
+
+
+def _ref(record):
+    return {
+        "artifact_id": record["artifact_id"],
+        "version": record["version"],
+        "checksum": record["checksum"]["value"],
+    }
+
+
+def _store(foundry, artifact_id, document, *, role, media_type="application/json",
+           spatial=None, metadata=None, rights=_RIGHTS):
+    return foundry.store_artifact(
+        artifact_id=artifact_id, version="1.0.0",
+        content=json.dumps(document, ensure_ascii=False, allow_nan=False).encode(),
+        created_by="test", media_type=media_type, format_name="json",
+        spatial=spatial, rights=rights,
+        metadata={"artifact_role": role, **(metadata or {})},
+    )
+
+
+def _fixture(foundry):
+    roads = _store(
+        foundry, "roads", {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature", "id": "way/101",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.9, -1.2]]},
+                "properties": {"osm_id": 101, "osm_type": "way", "name": "Waiyaki Way",
+                               "highway": "primary", "oneway": "yes", "route_way_requested": True},
+            }],
+        },
+        role="derived_road_network",
+        media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                 "geometry_types": ["LineString"]},
+        metadata={"acquisition_id": "acq-1"},
+    )
+    restrictions = _store(
+        foundry, "restrictions", {"type": "FeatureCollection", "features": []},
+        role="turn_restriction_relations",
+        metadata={"acquisition_id": "acq-1"},
+    )
+    roads_ref, restrictions_ref = _ref(roads), _ref(restrictions)
+
+    road_queue = {
+        "workflow": "gazette-route-reconstruction-review",
+        "route_id": "GN16879-01", "direction": "outbound", "status": "instructions_selected",
+        "instructions": [{
+            "instruction_id": "outbound-0000", "sequence": 0,
+            "source_text": "Waiyaki Way", "resolution_status": "matched",
+            "candidates": [{"source_id": "way/101", "decision": "select", "review": {
+                "decision": "select", "reviewer": "reviewer-1",
+                "reviewed_at": "2026-12-13T00:00:00Z", "rationale": "Exact road name match",
+            }}],
+            "status": "selected", "selected_source_id": "way/101",
+        }],
+        "non_road_instructions": [],
+        "route_specification": {
+            "source": {"publication": "Kenya Gazette", "notice_number": "16879"},
+            "route": {"route_id": "GN16879-01", "origin": "Kikuyu Town",
+                      "destination": "Eastleigh Section 3"},
+            "direction": {"direction": "outbound", "instructions": [{
+                "instruction_type": "road", "source_text": "Waiyaki Way",
+                "normalized_text": "waiyaki way", "sequence": 0,
+            }]},
+        },
+    }
+    original_road = _store(
+        foundry, "road-queue", road_queue, role="gazette_route_review_queue",
+        metadata={
+            "route_id": "GN16879-01", "direction": "outbound",
+            "source_roads_artifact": roads_ref,
+            "source_restrictions_artifact": restrictions_ref,
+        },
+    )
+    decision_road = _store(
+        foundry, "road-decision", road_queue, role="gazette_route_review_queue",
+        metadata={
+            "route_id": "GN16879-01", "direction": "outbound",
+            "source_roads_artifact": roads_ref,
+            "source_restrictions_artifact": restrictions_ref,
+            "parent_queue_artifact": _ref(original_road),
+            "review_revision": 1,
+        },
+    )
+
+    gazetteer = _store(
+        foundry, "gazetteer", {"type": "FeatureCollection", "features": []},
+        role="place_gazetteer",
+        media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                 "geometry_types": ["Point"]},
+        metadata={},
+        rights={"license_id": "CC0-1.0", "attribution": "Test source",
+                "source_uri": "https://example.org/places"},
+    )
+    gazetteer_ref = _ref(gazetteer)
+    place_queue = {
+        "workflow": "gazette-place-identity-review", "version": "1.0.0",
+        "route_id": "GN16879-01",
+        "gazetteer_artifact": {
+            **gazetteer_ref, "artifact_role": "place_gazetteer",
+            "crs": {"authority": "EPSG", "code": 4326},
+        },
+        "entries": [
+            {"entry_id": "terminal-origin", "role": "origin", "sequence": None,
+             "status": "selected", "selected_source_id": "place/1",
+             "candidates": [{"source_id": "place/1", "coordinates": [36.8, -1.3],
+                             "anchor_approved": True, "max_snap_distance_m": 50,
+                             "review": {"reviewer": "reviewer-1"}}]},
+            {"entry_id": "terminal-destination", "role": "destination", "sequence": None,
+             "status": "selected", "selected_source_id": "place/2",
+             "candidates": [{"source_id": "place/2", "coordinates": [36.9, -1.2],
+                             "anchor_approved": True, "max_snap_distance_m": 50,
+                             "review": {"reviewer": "reviewer-1"}}]},
+        ],
+        "status": "place_anchors_approved",
+        "geometry_constraint_status": "approved_terminal_only",
+        "route_approval_status": "not_approved",
+    }
+    original_place = _store(
+        foundry, "place-queue", place_queue, role="gazette_place_review_queue",
+        metadata={"route_id": "GN16879-01", "source_gazetteer_artifact": gazetteer_ref},
+        rights=gazetteer["rights"] if isinstance(gazetteer, dict) else gazetteer.get("rights"),
+    )
+    decision_place = _store(
+        foundry, "place-decision", place_queue, role="gazette_place_review_queue",
+        metadata={
+            "route_id": "GN16879-01",
+            "source_gazetteer_artifact": gazetteer_ref,
+            "parent_queue_artifact": _ref(original_place),
+            "review_revision": 1,
+        },
+        rights=original_place.get("rights"),
+    )
+    return {
+        "road_review_queue": _ref(original_road),
+        "road_review_decision": _ref(decision_road),
+        "place_review_queue": _ref(original_place),
+        "place_review_decision": _ref(decision_place),
+        "osm_artifacts": {"roads": roads_ref, "restrictions": restrictions_ref},
+    }
+
+
+def test_reconstruction_uses_only_reviewed_source_artifacts_and_keeps_route_unapproved(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _fixture(foundry)
+    result = create_gazette_reconstruction_handler()(
+        foundry=foundry,
+        scope=SimpleNamespace(job_id="job-123", worker_id="worker-a"),
+        artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    assert result["outcome"] == "continue"
+    assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
+    candidate_ref = result["checkpoint_updates"]["candidate_artifact"]
+    candidate_record = foundry.get_artifact(candidate_ref["artifact_id"], candidate_ref["version"])
+    candidate = json.loads(foundry.read_artifact(candidate_record))
+    assert candidate["type"] == "FeatureCollection"
+    assert candidate_record["metadata"]["artifact_role"] == "gazette_route_candidate_geometry"
+    assert candidate_record["metadata"]["roads_artifact"] == checkpoint["osm_artifacts"]["roads"]
+    report_ref = result["checkpoint_updates"]["reconstruction_report_artifact"]
+    report_record = foundry.get_artifact(report_ref["artifact_id"], report_ref["version"])
+    report = json.loads(foundry.read_artifact(report_record))
+    assert report["route_approval_status"] == "not_approved"
+    assert report["candidate_geometry_artifact"] == candidate_ref
+
+
+def test_reconstruction_rejects_decision_not_linked_to_current_queue(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _fixture(foundry)
+    checkpoint["road_review_queue"]["checksum"] = "0" * 64
+    with pytest.raises(GazetteReconstructionStageError, match="exact queued review"):
+        create_gazette_reconstruction_handler()(
+            foundry=foundry,
+            scope=SimpleNamespace(job_id="job-123", worker_id="worker-a"),
+            artifacts=foundry.artifacts,
+            request={"route_id": "GN16879-01", "direction": "outbound"},
+            checkpoint=checkpoint,
+        )
+
+
+
+def test_validation_stage_persists_passed_candidate_report_without_approving_route(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _fixture(foundry)
+    scope = SimpleNamespace(job_id="job-123", worker_id="worker-a")
+    reconstructed = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    checkpoint.update(reconstructed["checkpoint_updates"])
+    result = create_gazette_validation_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    assert result["outcome"] == "continue"
+    assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
+    assert result["checkpoint_updates"]["validation_passed"] is True
+    report_ref = result["checkpoint_updates"]["validation_report_artifact"]
+    report_record = foundry.get_artifact(report_ref["artifact_id"], report_ref["version"])
+    report = json.loads(foundry.read_artifact(report_record))
+    assert report["status"] == "passed_structural_source_checks"
+    assert report["route_approval_status"] == "not_approved"
+    assert report["graph_path_validation"]["passed"] is True
+
+
+
+def test_report_stage_finishes_with_validation_success_visible_and_route_unapproved(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _fixture(foundry)
+    scope = SimpleNamespace(job_id="job-123", worker_id="worker-a")
+    reconstruction = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    checkpoint.update(reconstruction["checkpoint_updates"])
+    validation = create_gazette_validation_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    checkpoint.update(validation["checkpoint_updates"])
+    result = create_gazette_report_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    assert result["outcome"] == "succeeded"
+    assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
+    final_ref = result["checkpoint_updates"]["workflow_report_artifact"]
+    final_record = foundry.get_artifact(final_ref["artifact_id"], final_ref["version"])
+    final_report = json.loads(foundry.read_artifact(final_record))
+    assert final_report["validation_passed"] is True
+    assert final_report["validation_status"] == "passed_structural_source_checks"
+    assert final_report["route_approval_status"] == "not_approved"

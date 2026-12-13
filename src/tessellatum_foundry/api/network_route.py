@@ -164,84 +164,12 @@ def _route_cell(stops_artifact: dict[str, Any], parameters: dict[str, Any]) -> d
 def _normalize_osm_turn_restrictions(
     relations: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Convert only fully resolved OSM via-node relations to graph rules.
+    """API compatibility wrapper around the shared conservative normalizer."""
+    from tessellatum_foundry.planning.osm_restrictions import (
+        normalize_osm_turn_restrictions,
+    )
 
-    Incomplete, via-way, and unsupported OSM relations remain source evidence;
-    they are never guessed into executable turn constraints.
-    """
-    if not isinstance(relations, list) or len(relations) > 500:
-        raise ValueError("OSM restriction collection must contain at most 500 relations.")
-    supported = {
-        "no_left_turn", "no_right_turn", "no_straight_on", "no_u_turn",
-        "no_entry", "no_exit", "only_straight_on", "only_right_turn",
-        "only_left_turn", "only_u_turn",
-    }
-    normalized = []
-    unresolved = []
-    for index, relation in enumerate(relations):
-        reason = None
-        if not isinstance(relation, dict) or relation.get("type") != "relation":
-            reason = "not_an_osm_relation"
-        tags = relation.get("tags", {}) if isinstance(relation, dict) else {}
-        members = relation.get("members", []) if isinstance(relation, dict) else []
-        restriction = tags.get("restriction") if isinstance(tags, dict) else None
-        if reason is None and not isinstance(tags, dict):
-            reason = "missing_relation_tags"
-        if reason is None and (tags.get("type") != "restriction" or restriction not in supported):
-            reason = "unsupported_or_missing_restriction_tag"
-        if reason is None and not isinstance(members, list):
-            reason = "missing_relation_members"
-        from_members = [
-            member for member in members
-            if isinstance(member, dict) and member.get("type") == "way" and member.get("role") == "from"
-        ] if reason is None else []
-        to_members = [
-            member for member in members
-            if isinstance(member, dict) and member.get("type") == "way" and member.get("role") == "to"
-        ] if reason is None else []
-        via_members = [
-            member for member in members
-            if isinstance(member, dict) and member.get("type") == "node" and member.get("role") == "via"
-        ] if reason is None else []
-        if reason is None and (len(from_members) != 1 or len(to_members) != 1 or len(via_members) != 1):
-            reason = "requires_one_from_way_one_to_way_and_one_via_node"
-        if reason is None:
-            member_refs = (from_members[0].get("ref"), to_members[0].get("ref"))
-            if any(
-                isinstance(ref, bool) or not isinstance(ref, int) or ref <= 0
-                for ref in member_refs
-            ):
-                reason = "from_or_to_way_reference_is_invalid"
-        via = via_members[0] if reason is None else {}
-        lon, lat = via.get("lon"), via.get("lat")
-        if reason is None and (
-            isinstance(lon, bool) or isinstance(lat, bool)
-            or not isinstance(lon, (int, float)) or not isinstance(lat, (int, float))
-            or not math.isfinite(lon) or not math.isfinite(lat)
-            or not -180 <= lon <= 180 or not -90 <= lat <= 90
-        ):
-            reason = "via_node_coordinates_unavailable"
-        if reason is not None:
-            unresolved.append({
-                "relation_id": relation.get("id") if isinstance(relation, dict) else None,
-                "reason": reason,
-            })
-            continue
-        exceptions = tags.get("except", "")
-        normalized.append({
-            "id": relation.get("id"),
-            "source_id": f"relation/{relation.get('id')}",
-            "from_feature_id": f"way/{from_members[0].get('ref')}",
-            "to_feature_id": f"way/{to_members[0].get('ref')}",
-            "via_coordinates": [float(lon), float(lat)],
-            "restriction": restriction,
-            "except": [
-                item.strip() for item in exceptions.replace(",", ";").split(";")
-                if item.strip()
-            ] if isinstance(exceptions, str) else [],
-        })
-    return normalized, unresolved
-
+    return normalize_osm_turn_restrictions(relations)
 
 def create_server(
     *,
@@ -512,6 +440,47 @@ def create_server(
                     self._json(422, {"error": {"code": "report_integrity_check_failed", "message": "Stored report bytes failed integrity verification; retrieval was stopped."}})
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError):
                     self._json(422, {"error": {"code": "report_retrieval_failed", "message": "The stored report could not be decoded as valid JSON."}})
+                return
+            artifact_content_prefix = "/v1/spatial/artifacts/"
+            if path.startswith(artifact_content_prefix) and path.endswith("/content"):
+                supplied = self.headers.get("Authorization", "")
+                if not hmac.compare_digest(supplied, f"Bearer {api_token}"):
+                    self._json(401, {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}})
+                    return
+                reference = path[len(artifact_content_prefix):-len("/content")]
+                parts = reference.split("/")
+                if len(parts) != 2 or not all(parts) or any(part in {".", ".."} for part in parts):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "Use an exact artifact ID and version."}})
+                    return
+                artifact_id, version = (unquote(part) for part in parts)
+                if (
+                    len(artifact_id) > 255 or len(version) > 128
+                    or any(ch in artifact_id + version for ch in "/\\\\")
+                    or not all(all(ch.isalnum() or ch in "._:-+" for ch in part) for part in (artifact_id, version))
+                ):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "Artifact ID or version contains unsupported characters."}})
+                    return
+                try:
+                    artifact = foundry.get_artifact(artifact_id, version)
+                    media_type = artifact.get("media_type")
+                    if media_type not in {"application/json", _ROUTE_MEDIA}:
+                        self._json(415, {"error": {"code": "unsupported_artifact_type", "message": "Only JSON and Foundry spatial FeatureCollection Artifacts can be retrieved."}})
+                        return
+                    content = foundry.read_artifact(artifact)
+                    self.send_response(200)
+                    self.send_header("Content-Type", f"{media_type}; charset=utf-8")
+                    self.send_header("Content-Length", str(len(content)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("X-Artifact-Id", artifact["artifact_id"])
+                    self.send_header("X-Artifact-Version", artifact["version"])
+                    self.send_header("X-Artifact-Checksum", artifact["checksum"]["value"])
+                    self.end_headers()
+                    self.wfile.write(content)
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "artifact_not_found", "message": "The requested Artifact version does not exist."}})
+                except ArtifactIntegrityError:
+                    self._json(422, {"error": {"code": "artifact_integrity_check_failed", "message": "Stored Artifact bytes failed integrity verification; retrieval was stopped."}})
                 return
             artifact_prefix = "/v1/spatial/artifacts/"
             if path.startswith(artifact_prefix) and path.endswith("/inspect"):

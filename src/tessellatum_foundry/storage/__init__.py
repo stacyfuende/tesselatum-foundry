@@ -12,6 +12,7 @@ from .artifacts import (
     FileSystemArtifactStore,
     ImmutableArtifactError,
 )
+from .postgres_definitions import PostgresDefinitionStore
 from .definitions import (
     DefinitionIntegrityError,
     ImmutableDefinitionError,
@@ -36,6 +37,7 @@ __all__ = [
     "ImmutableDefinitionError",
     "ImmutableEvidenceRecordError",
     "PostgresArtifactCatalog",
+    "PostgresDefinitionStore",
     "TenantScopedArtifactStore",
     "VersionedDefinitionStore",
 ]

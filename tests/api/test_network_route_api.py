@@ -1883,6 +1883,64 @@ def post_endpoint(base_url, path, payload, token=TOKEN):
         return error.code, json.loads(error.read())
 
 
+def get_artifact_content(base_url, artifact_id, version, token=TOKEN):
+    path = f"/v1/spatial/artifacts/{urllib.parse.quote(artifact_id, safe='')}/{urllib.parse.quote(version, safe='')}/content"
+    request = urllib.request.Request(
+        f"{base_url}{path}",
+        headers={"Authorization": f"Bearer {token}"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read()
+
+
+def test_artifact_content_retrieval_returns_exact_immutable_json_and_checksum(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    from tessellatum_foundry import LocalFoundry
+    foundry = LocalFoundry(tmp_path / "data", network_route_worker=FakeRouteWorker())
+    payload = {"artifact_role": "gazette_route_review_queue", "instructions": [{"instruction_id": "step-1"}]}
+    artifact = foundry.store_artifact(
+        artifact_id="test.review.queue",
+        version="1.0.0",
+        content=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        created_by="test",
+        media_type="application/json",
+        format_name="JSON",
+        metadata={"artifact_role": "gazette_route_review_queue"},
+    )
+    try:
+        status, headers, content = get_artifact_content(base_url, artifact["artifact_id"], artifact["version"])
+        unauthorized, _, _ = get_artifact_content(base_url, artifact["artifact_id"], artifact["version"], token="wrong")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 200
+    assert json.loads(content) == payload
+    assert headers["X-Artifact-Id"] == artifact["artifact_id"]
+    assert headers["X-Artifact-Version"] == artifact["version"]
+    assert headers["X-Artifact-Checksum"] == artifact["checksum"]["value"]
+    assert headers["Cache-Control"] == "no-store"
+    assert unauthorized == 401
+
+
+def test_artifact_content_retrieval_rejects_unknown_artifact(tmp_path):
+    server, thread, base_url = start_server(tmp_path)
+    try:
+        status, _, content = get_artifact_content(base_url, "missing.artifact", "1.0.0")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 404
+    assert json.loads(content)["error"]["code"] == "artifact_not_found"
+
+
 def get_endpoint(base_url, path, token=TOKEN):
     request = urllib.request.Request(
         f"{base_url}{path}",
