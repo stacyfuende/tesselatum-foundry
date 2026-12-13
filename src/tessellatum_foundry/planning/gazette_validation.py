@@ -97,6 +97,8 @@ def validate_gazette_route_graph(
         raise GazetteValidationError("Graph validation direction must be outbound or return.")
     if not isinstance(turn_restrictions, list) or len(turn_restrictions) > 500:
         raise GazetteValidationError("turn_restrictions must be a list of at most 500 records.")
+    if anchor_input is None:
+        anchor_input = {}
     if not isinstance(anchor_input, dict):
         raise GazetteValidationError("anchor_input must be an object.")
     features = candidate.get("features") if isinstance(candidate, dict) else None
