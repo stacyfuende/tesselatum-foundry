@@ -6,6 +6,7 @@ principal; browser-supplied tenant, project, reviewer, or timestamp is ignored.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import UTC, datetime
@@ -107,7 +108,7 @@ def submit_gazette_review_decision(
         state_artifact_id, state_version = state_ref["artifact_id"], state_ref["version"]
 
     reviewer = principal.issuer + "|" + principal.subject
-    request_fingerprint = __import__("hashlib").sha256(
+    request_fingerprint = hashlib.sha256(
         json.dumps(
             {"principal": reviewer, "payload": payload},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
@@ -131,6 +132,7 @@ def submit_gazette_review_decision(
         if (
             existing_scope != {"tenant_id": principal.tenant_id, "project_id": principal.project_id}
             or not isinstance(existing_artifact, dict)
+            or not isinstance(existing_metadata, dict)
             or existing_artifact.get("media_type") != _JSON
             or existing_metadata.get("artifact_role") != role
             or existing_metadata.get("parent_queue_artifact") != parent
