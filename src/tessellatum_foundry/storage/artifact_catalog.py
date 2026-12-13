@@ -15,6 +15,8 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
+from tessellatum_foundry.validation.contracts import ContractRegistry
+
 from tessellatum_foundry.storage.artifacts import ArtifactIntegrityError
 
 
@@ -255,6 +257,7 @@ class PostgresArtifactCatalog:
             "size_bytes": row["size_bytes"],
             "checksum": {"algorithm": "sha256", "value": row["checksum_sha256"].strip()},
             "storage": {
+                "uri": "foundry-object://" + row["storage_provider"] + "/" + row["object_key"],
                 "provider": row["storage_provider"],
                 "object_key": row["object_key"],
             },
@@ -270,3 +273,57 @@ class PostgresArtifactCatalog:
             "scope": {"tenant_id": row["tenant_id"], "project_id": row["project_id"]},
             "artifact": artifact,
         }
+
+
+class TenantScopedArtifactStore:
+    """ArtifactStore-compatible facade bound to one trusted tenant/project."""
+
+    def __init__(self, catalog: PostgresArtifactCatalog, *, tenant_id: str,
+                 project_id: str, contracts: ContractRegistry | None = None) -> None:
+        if not all(
+            callable(getattr(catalog, name, None))
+            for name in ("put", "get", "read_bytes", "_scope")
+        ):
+            raise TypeError("A tenant-scoped Artifact catalog is required.")
+        self.catalog = catalog
+        self.tenant_id, self.project_id = catalog._scope(tenant_id, project_id)
+        self.contracts = contracts or ContractRegistry()
+
+    def put_bytes(self, *, artifact_id: str, version: str, content: bytes,
+                  created_by: str, media_type: str, format_name: str,
+                  spatial: dict[str, Any] | None = None,
+                  rights: dict[str, Any] | None = None,
+                  metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        record = self.catalog.put(
+            tenant_id=self.tenant_id, project_id=self.project_id,
+            artifact_id=artifact_id, version=version, content=content,
+            created_by=created_by, media_type=media_type, format_name=format_name,
+            spatial=spatial, rights=rights, metadata=metadata,
+        )["artifact"]
+        self.contracts.validate("artifact.schema.json", record)
+        return record
+
+    def get_artifact(self, artifact_id: str, version: str) -> dict[str, Any]:
+        record = self.catalog.get(
+            tenant_id=self.tenant_id, project_id=self.project_id,
+            artifact_id=artifact_id, version=version,
+        )["artifact"]
+        self.contracts.validate("artifact.schema.json", record)
+        return record
+
+    def read_bytes(self, artifact: dict[str, Any]) -> bytes:
+        if not isinstance(artifact, dict):
+            raise TypeError("Artifact metadata must be an object.")
+        artifact_id, version = artifact.get("artifact_id"), artifact.get("version")
+        if not isinstance(artifact_id, str) or not isinstance(version, str):
+            raise ValueError("Artifact ID and version are required.")
+        canonical = self.get_artifact(artifact_id, version)
+        if (artifact.get("checksum") != canonical.get("checksum")
+                or artifact.get("storage") != canonical.get("storage")):
+            raise ArtifactIntegrityError(
+                "Artifact reference differs from the scoped immutable catalog record."
+            )
+        return self.catalog.read_bytes(
+            tenant_id=self.tenant_id, project_id=self.project_id,
+            artifact_id=artifact_id, version=version,
+        )
