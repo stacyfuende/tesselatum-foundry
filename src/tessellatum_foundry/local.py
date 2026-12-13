@@ -31,7 +31,8 @@ class LocalFoundry:
     """Compose local control-plane services for the registered vector capabilities.
 
     This is a local SDK adapter, not a network API or multi-tenant service.
-    Persistent data is written beneath the caller-supplied root directory.
+    Persistent data is written beneath the caller-supplied root directory unless
+    a Run repository is explicitly injected by the trusted composition root.
     """
 
     def __init__(
@@ -53,7 +54,7 @@ class LocalFoundry:
             callable(getattr(run_repository, name, None))
             for name in (
                 "create_queued_run", "get_run", "transition",
-                "save_validation_report", "get_validation_report",
+                "save_validation_report", "get_validation_report", "list_runs",
                 "list_runs_for_recipe_execution", "list_cache_candidates",
             )
         ):
