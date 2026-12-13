@@ -13,6 +13,8 @@ from .idempotent_gazette_driver import IdempotentGazetteRouteStageDriver
 from .gazette_worker import create_gazette_gateway_job_worker, create_gazette_job_worker
 from .gazette_worker_gateway import WorkerGatewayGazetteRouteStageDriver, WorkerGatewayStageError
 from .gazette_stage_handlers import GazetteStageInputError, create_gazette_core_stage_handlers
+from .gazette_source_acquisition import create_gazette_source_acquisition_handler
+from .gazette_runtime_handlers import create_gazette_stage_handlers
 from .gazette_route_operation import GazetteRouteOperation, GazetteRouteStageDriver, GazetteStageResult
 from .gazette_review_resume import (
     FileSystemGazetteReviewArtifactVerifier,
@@ -25,7 +27,7 @@ from .network_route_service import NetworkRouteRunService
 from .recipes import RecipeExecutionPreconditionError, RecipeExecutionResult, RecipeExecutionService
 
 __all__ = [
-    "CapabilityRegistry", "CapabilityRegistryError", "GazetteStageInputError", "create_gazette_core_stage_handlers", "IdempotentGazetteRouteStageDriver", "create_gazette_job_worker", "create_gazette_gateway_job_worker", "WorkerGatewayGazetteRouteStageDriver", "WorkerGatewayStageError", "DockerWorker", "DockerVectorReprojectWorker",
+    "CapabilityRegistry", "CapabilityRegistryError", "GazetteStageInputError", "create_gazette_core_stage_handlers", "create_gazette_source_acquisition_handler", "create_gazette_stage_handlers", "IdempotentGazetteRouteStageDriver", "create_gazette_job_worker", "create_gazette_gateway_job_worker", "WorkerGatewayGazetteRouteStageDriver", "WorkerGatewayStageError", "DockerWorker", "DockerVectorReprojectWorker",
     "ExecutionPreconditionError", "ExecutionResult", "ImplementationRegistry", "ImplementationRegistryError",
     "FileSystemGazetteReviewArtifactVerifier", "PostgresGazetteReviewArtifactVerifier",
     "GazetteRouteOperation", "GazetteRouteStageDriver", "GazetteStageResult", "JobExecutionContext",
