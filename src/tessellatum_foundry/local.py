@@ -23,11 +23,9 @@ from tessellatum_foundry.execution.recipes import (
 from tessellatum_foundry.execution.reproject_service import VectorReprojectRunService
 from tessellatum_foundry.execution.network_route_service import NetworkRouteRunService
 from tessellatum_foundry.execution.runs import RunRepository
-from tessellatum_foundry.execution.postgres_runs import PostgresRunRepository
 from tessellatum_foundry.execution.service import VectorBufferRunService
 from tessellatum_foundry.storage.artifacts import FileSystemArtifactStore
 from tessellatum_foundry.storage.definitions import VersionedDefinitionStore
-from tessellatum_foundry.storage.postgres_definitions import PostgresDefinitionStore
 from tessellatum_foundry.validation.contracts import ContractRegistry
 
 
@@ -35,7 +33,8 @@ class LocalFoundry:
     """Compose local control-plane services for the registered vector capabilities.
 
     This is a local SDK adapter, not a network API or multi-tenant service.
-    Persistent data is written beneath the caller-supplied root directory.
+    Persistent data is written beneath the caller-supplied root directory unless
+    trusted persistent stores are injected.
     """
 
     def __init__(
