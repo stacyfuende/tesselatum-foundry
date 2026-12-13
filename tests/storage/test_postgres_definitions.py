@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import os
 import uuid
+
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 from pathlib import Path
 
 import psycopg
@@ -152,3 +155,87 @@ def test_postgres_definition_catalog_has_forced_tenant_project_rls(definition_st
     assert "foundry.project_id" in row["qual"]
     assert "foundry.tenant_id" in row["with_check"]
     assert "foundry.project_id" in row["with_check"]
+
+
+def test_definition_catalog_enforces_rls_for_non_bypass_application_role(definition_stores):
+    store, _, connect = definition_stores
+    with connect() as conn:
+        schema = conn.execute("SELECT current_schema()").fetchone()["current_schema"]
+
+    cell = _fixture("cell.valid.json")
+    record = store.put_cell(cell, created_by="rls-test")
+    other_tenant_store = PostgresDefinitionStore(
+        connect, tenant_id="tenant-b", project_id="project-a"
+    )
+    other_tenant_store.put_cell(cell, created_by="rls-test")
+
+    role = "foundry_definitions_rls_" + uuid.uuid4().hex
+    password = uuid.uuid4().hex
+    with psycopg.connect(_DSN, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(role), sql.Literal(password)
+            )
+        )
+        admin.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+                sql.Identifier(schema), sql.Identifier(role)
+            )
+        )
+        admin.execute(
+            sql.SQL("GRANT SELECT, INSERT ON {} TO {}").format(
+                sql.Identifier(schema, "foundry_definitions"), sql.Identifier(role)
+            )
+        )
+
+    dsn = make_conninfo(_DSN, user=role, password=password, options=f"-c search_path={schema}")
+    try:
+        with psycopg.connect(dsn) as restricted:
+            assert restricted.execute(
+                "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user"
+            ).fetchone() == (False, False)
+            with restricted.transaction():
+                restricted.execute(
+                    "SELECT set_config('foundry.tenant_id', 'tenant-a', true), "
+                    "set_config('foundry.project_id', 'project-a', true)"
+                )
+                rows = restricted.execute(
+                    "SELECT tenant_id, project_id FROM foundry_definitions ORDER BY tenant_id"
+                ).fetchall()
+                assert rows == [("tenant-a", "project-a")]
+
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    with restricted.transaction():
+                        restricted.execute(
+                            """
+                            INSERT INTO foundry_definitions (
+                                tenant_id, project_id, kind, definition_id, version,
+                                created_at, created_by, checksum_sha256, payload
+                            ) VALUES (
+                                'tenant-b', 'project-a', %s, %s, %s,
+                                %s, %s, %s, %s::jsonb
+                            )
+                            """,
+                            (
+                                record["kind"],
+                                record["definition_ref"]["definition_id"],
+                                record["definition_ref"]["version"],
+                                record["created_at"],
+                                record["created_by"],
+                                record["checksum"]["value"],
+                                json.dumps(record),
+                            ),
+                        )
+    finally:
+        with psycopg.connect(_DSN, autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA {} FROM {}").format(
+                    sql.Identifier(schema), sql.Identifier(role)
+                )
+            )
+            admin.execute(
+                sql.SQL("REVOKE ALL ON SCHEMA {} FROM {}").format(
+                    sql.Identifier(schema), sql.Identifier(role)
+                )
+            )
+            admin.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
