@@ -93,6 +93,16 @@ A successful response includes the Foundry Run ID, route geometry, ordered leg m
 
 The example omits other provider and validation fields. Treat route and legs as separate outputs; do not reconstruct metrics from geometry.
 
+## Immutable Artifact content retrieval
+
+Trusted backend services may retrieve an exact immutable JSON or spatial FeatureCollection Artifact version:
+
+`GET /v1/spatial/artifacts/{artifact_id}/{version}/content`
+
+The response body is the original stored bytes. It includes `X-Artifact-Id`, `X-Artifact-Version` and `X-Artifact-Checksum` headers so the caller can retain the exact evidence reference. The endpoint verifies the stored Artifact integrity before returning content and sends `Cache-Control: no-store`. It returns 404 for an unknown version, 415 for unsupported media types and 422 when integrity verification fails.
+
+This endpoint uses the same single service token as the rest of this HTTP API. It is intended for a trusted backend only; it is not a browser-facing or tenant-authorized Artifact browser. A multi-tenant operator UI must retrieve content through the authenticated tenant-scoped gateway and ArtifactStore, not expose this service token to a browser.
+
 ## RouteTool integration boundary
 
 RouteTool (or another product) should call this endpoint only from its own server-side route handler. Its browser must never receive `FOUNDRY_API_TOKEN` or `OPENROUTESERVICE_API_KEY`.
