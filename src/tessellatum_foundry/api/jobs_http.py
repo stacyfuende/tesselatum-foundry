@@ -83,9 +83,9 @@ def create_jobs_server(
             try:
                 principal = self._principal("jobs:create")
                 payload = self._body()
+                reject_untrusted_scope(payload, principal)
                 if set(payload) != {"operation", "request"}:
                     raise ValueError("Supply exactly operation and request.")
-                reject_untrusted_scope(payload, principal)
                 operation = payload["operation"]
                 request = payload["request"]
                 if not isinstance(operation, str) or not operation.strip():
