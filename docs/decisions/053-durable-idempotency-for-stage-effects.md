@@ -22,16 +22,19 @@ Implement a durable idempotency ledger at the receiving Foundry service boundary
 7. Use PostgreSQL as the authoritative ledger alongside Jobs. The filesystem Artifact store is not a distributed idempotency ledger.
 8. Enforce trusted tenant/project scope at the service boundary; never trust browser-supplied scope.
 
-## Retry semantics
+## Implemented in this increment
 
-- Completed replay returns the same Artifact references and does not start a new Run or acquisition.
-- Expired in-progress work is reconciled before retry. Reuse provider idempotency keys where supported; otherwise record a distinct provider attempt and reconcile before another call.
-- Checksum mismatch is a hard conflict.
-- Unreconcilable effects fail closed for operator intervention; they are not silently repeated.
+- Added migration 0002_stage_effect_ledger.sql for scoped effect keys, request checksums, execution leases, terminal results, and reconciliation state.
+- Added PostgresStageEffectLedger: atomic first-claim, same-key replay, checksum conflict, live-lease exclusion, completion, and fail-closed reconciliation.
+- Added PostgreSQL integration tests for replay, conflicting payloads, concurrent duplicates, expired leases, stale completion, and uncertain provider failure.
 
-## Consequences
+## Retry semantics and remaining work
 
-Job-level idempotency and stage-effect idempotency are separate guarantees. Stable worker fingerprints are necessary but insufficient without receiver-side enforcement. The route API needs a PostgreSQL-backed stage ledger and trusted scope injection before Gazette Jobs are production-safe. Existing synchronous endpoints are not replay-safe until the ledger is implemented and tested. No live migration, deployment, or external acquisition is authorized.
+- Completed replay returns the same stored result and does not start a new Run or acquisition.
+- Expired in-progress work is quarantined for reconciliation. It is never blindly repeated.
+- This is not exactly-once provider execution. Provider-specific idempotency/reconciliation and deterministic Artifact publication still need integration at each effect boundary.
+- The current route API does not yet invoke the ledger. Trusted principal resolution and API composition wiring remain prerequisites before exposing it.
+- No live migration, deployment, or external acquisition is authorized.
 
 ## Alternatives considered
 

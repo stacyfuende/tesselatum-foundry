@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import os
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import psycopg
+import pytest
+from psycopg.rows import dict_row
+
+from tessellatum_foundry.execution.stage_effects import (
+    PostgresStageEffectLedger, StageEffectConflict, StageEffectError,
+    StageEffectInProgress, StageEffectReconciliationRequired,
+)
+
+_DSN = os.environ.get("FOUNDRY_POSTGIS_DSN")
+pytestmark = pytest.mark.skipif(not _DSN, reason="FOUNDRY_POSTGIS_DSN is not configured")
+
+
+@pytest.fixture
+def ledger():
+    schema = "effect_test_" + uuid.uuid4().hex
+    with psycopg.connect(_DSN, autocommit=True) as admin:
+        admin.execute(f'CREATE SCHEMA "{schema}"')
+
+    def connect():
+        return psycopg.connect(_DSN, row_factory=dict_row, options=f"-c search_path={schema}")
+
+    root = Path(__file__).resolve().parents[2]
+    with connect() as conn:
+        for name in ("0001_durable_jobs.sql", "0002_stage_effect_ledger.sql"):
+            conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
+    try:
+        yield PostgresStageEffectLedger(connect), connect
+    finally:
+        with psycopg.connect(_DSN, autocommit=True) as admin:
+            admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
+
+
+def _begin(repository, *, key="stage-1", request=None, lease_seconds=120):
+    return repository.begin(
+        tenant_id="tenant-a", project_id="project-a",
+        operation="gazette.route.reconstruct", stage="source_acquisition",
+        idempotency_key=key,
+        request=request or {"route_id": "GN16879-01", "direction": "outbound"},
+        lease_seconds=lease_seconds,
+    )
+
+
+def test_first_execution_and_completed_replay(ledger):
+    repository, _ = ledger
+    first = _begin(repository)
+    assert first["status"] == "in_progress" and first["replayed"] is False
+    completed = repository.complete(
+        effect_id=first["effect_id"], execution_token=first["execution_token"],
+        result={"artifact_id": "artifact-1", "run_id": "run-1"},
+    )
+    assert completed["status"] == "succeeded"
+    replay = _begin(repository)
+    assert replay["status"] == "succeeded" and replay["replayed"] is True
+    assert replay["result"] == {"artifact_id": "artifact-1", "run_id": "run-1"}
+
+
+def test_same_key_with_changed_payload_conflicts(ledger):
+    repository, _ = ledger
+    _begin(repository)
+    with pytest.raises(StageEffectConflict):
+        _begin(repository, request={"route_id": "GN16879-02", "direction": "outbound"})
+
+
+def test_concurrent_duplicate_cannot_start_second_execution(ledger):
+    repository, _ = ledger
+    first = _begin(repository)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(_begin, repository), pool.submit(_begin, repository)]
+    for future in futures:
+        with pytest.raises(StageEffectInProgress):
+            future.result()
+    assert first["status"] == "in_progress"
+
+
+def test_expired_effect_is_quarantined_not_reexecuted(ledger):
+    repository, connect = ledger
+    first = _begin(repository, lease_seconds=5)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE foundry_stage_effects SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE effect_id=%s",
+            (first["effect_id"],),
+        )
+    with pytest.raises(StageEffectReconciliationRequired):
+        _begin(repository)
+    state = repository.get(
+        tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"]
+    )
+    assert state["status"] == "reconciliation_required"
+    assert state["reconciliation_reason"] == "execution_lease_expired"
+    with pytest.raises(StageEffectReconciliationRequired):
+        _begin(repository)
+
+
+def test_expired_execution_cannot_commit_result(ledger):
+    repository, connect = ledger
+    first = _begin(repository)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE foundry_stage_effects SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE effect_id=%s",
+            (first["effect_id"],),
+        )
+    with pytest.raises(StageEffectError, match="lease expired"):
+        repository.complete(
+            effect_id=first["effect_id"], execution_token=first["execution_token"],
+            result={"artifact_id": "must-not-commit"},
+        )
+
+
+def test_uncertain_provider_failure_requires_reconciliation(ledger):
+    repository, _ = ledger
+    first = _begin(repository)
+    state = repository.require_reconciliation(
+        effect_id=first["effect_id"], execution_token=first["execution_token"],
+        reason="provider_response_lost",
+    )
+    assert state["status"] == "reconciliation_required"
+    with pytest.raises(StageEffectReconciliationRequired):
+        _begin(repository)
