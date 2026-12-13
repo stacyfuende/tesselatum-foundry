@@ -198,7 +198,7 @@ def test_required_place_anchor_sequence_rejects_duplicate_instruction_sequences(
 
 
 def _candidate_from_derived_path(roads, edge_ids, *, anchor_input=None):
-    adjacency, by_feature, _, _, _, _ = _make_graph(roads, anchor_input or {})
+    _, by_feature, _, _, _, _ = _make_graph(roads, anchor_input or {})
     edges = {
         edge["edge_id"]: edge
         for feature_edges in by_feature.values()
