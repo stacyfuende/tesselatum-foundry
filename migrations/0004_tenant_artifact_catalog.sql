@@ -48,3 +48,19 @@ DROP TRIGGER IF EXISTS foundry_artifacts_no_truncate ON foundry_artifacts;
 CREATE TRIGGER foundry_artifacts_no_truncate
     BEFORE TRUNCATE ON foundry_artifacts
     FOR EACH STATEMENT EXECUTE FUNCTION foundry_reject_artifact_catalog_truncate();
+
+-- Enforce tenant/project isolation in PostgreSQL as well as in repository predicates.
+-- The transaction-local settings are set by PostgresArtifactCatalog for each operation.
+ALTER TABLE foundry_artifacts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE foundry_artifacts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS foundry_artifacts_tenant_project_isolation ON foundry_artifacts;
+CREATE POLICY foundry_artifacts_tenant_project_isolation
+    ON foundry_artifacts
+    USING (
+        tenant_id = NULLIF(current_setting('foundry.tenant_id', true), '')
+        AND project_id = NULLIF(current_setting('foundry.project_id', true), '')
+    )
+    WITH CHECK (
+        tenant_id = NULLIF(current_setting('foundry.tenant_id', true), '')
+        AND project_id = NULLIF(current_setting('foundry.project_id', true), '')
+    );

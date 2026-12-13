@@ -130,6 +130,7 @@ class PostgresArtifactCatalog:
         # transaction fails, this can leave a harmless unreferenced object.
         object_key = self.object_store.put(content)
         with self._connect() as conn, conn.cursor() as cur:
+            self._set_database_scope(cur, scope)
             cur.execute(
                 """INSERT INTO foundry_artifacts (
                     tenant_id, project_id, artifact_id, version, created_by,
@@ -188,6 +189,7 @@ class PostgresArtifactCatalog:
         self._required(artifact_id, "artifact_id")
         self._required(version, "version")
         with self._connect() as conn, conn.cursor() as cur:
+            self._set_database_scope(cur, scope)
             cur.execute(
                 """SELECT * FROM foundry_artifacts
                 WHERE tenant_id=%s AND project_id=%s
@@ -214,6 +216,16 @@ class PostgresArtifactCatalog:
                 f"Artifact {artifact_id}@{version} failed checksum verification."
             )
         return content
+
+    @staticmethod
+    def _set_database_scope(cur: Any, scope: tuple[str, str]) -> None:
+        """Bind RLS context to this transaction; it resets automatically at commit."""
+        cur.execute(
+            """SELECT
+                set_config('foundry.tenant_id', %s, true),
+                set_config('foundry.project_id', %s, true)""",
+            scope,
+        )
 
     @staticmethod
     def _scope(tenant_id: str, project_id: str) -> tuple[str, str]:

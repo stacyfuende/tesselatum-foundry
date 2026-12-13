@@ -158,3 +158,28 @@ def test_catalog_rejects_update_delete_and_truncate(artifact_catalog):
         with conn.transaction():
             with pytest.raises(psycopg.Error, match="append-only"):
                 conn.execute("TRUNCATE foundry_artifacts")
+
+
+def test_catalog_enables_forced_tenant_project_rls(artifact_catalog):
+    _, connect, _ = artifact_catalog
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT c.relrowsecurity, c.relforcerowsecurity,
+                   p.policyname, p.qual, p.with_check
+            FROM pg_class AS c
+            JOIN pg_namespace AS n ON n.oid = c.relnamespace
+            JOIN pg_policies AS p
+              ON p.schemaname = n.nspname AND p.tablename = c.relname
+            WHERE n.nspname = current_schema()
+              AND c.relname = 'foundry_artifacts'
+              AND p.policyname = 'foundry_artifacts_tenant_project_isolation'
+            """
+        ).fetchone()
+    assert row is not None
+    assert row["relrowsecurity"] is True
+    assert row["relforcerowsecurity"] is True
+    assert "foundry.tenant_id" in row["qual"]
+    assert "foundry.project_id" in row["qual"]
+    assert "foundry.tenant_id" in row["with_check"]
+    assert "foundry.project_id" in row["with_check"]

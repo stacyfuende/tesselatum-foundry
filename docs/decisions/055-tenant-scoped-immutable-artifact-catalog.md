@@ -36,12 +36,22 @@ an external object store.
   authenticated worker Job claim, never from request JSON.
 - Artifact IDs are not globally addressable through the catalog repository.
 - Checksums and byte lengths are verified on reads.
-- Database roles and deployment connection pools still require least-privilege
-  configuration; application-scoped SQL is not a substitute for DB role
-  isolation or a fully configured RLS policy.
+- PostgreSQL row-level security is enabled and forced on foundry_artifacts.
+  A policy requires transaction-local foundry.tenant_id and
+  foundry.project_id settings for both reads and writes. The catalog sets
+  these with set_config(..., true) inside every operation transaction, so
+  pooled connections do not retain a prior request's scope.
+- The runtime database role must not be a superuser and must not have
+  BYPASSRLS; superusers and BYPASSRLS roles bypass row-level security even
+  when it is forced. Use a least-privilege application role and keep migration
+  credentials separate. The integration assertion checks that RLS and the
+  policy are installed; if CI connects as a superuser, that run does not prove
+  row filtering under the runtime role.
 - The existing local API composition is unchanged and remains single-service,
   filesystem-backed, and not multi-tenant.
 - Migration 0004 is committed as source only; no live database was migrated.
+  RLS enforcement must be verified using the actual non-superuser runtime role
+  before the catalog is exposed to tenant-facing traffic.
 
 ## Consequences
 
