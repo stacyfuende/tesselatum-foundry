@@ -36,9 +36,10 @@ def submit_gazette_review_decision(
         "queue_artifact", "decision_artifact_id", "decision_artifact_version",
         "review_type", "entry_id", "source_id", "decision", "rationale",
     }
-    if set(payload) - (expected_fields | {"max_snap_distance_m"}):
+    optional_fields = {"max_snap_distance_m", "previous_decision_artifact"}
+    if set(payload) - (expected_fields | optional_fields):
         raise ValueError("Request contains unsupported fields.")
-    if set(payload) - {"max_snap_distance_m"} != expected_fields:
+    if set(payload) - optional_fields != expected_fields:
         raise ValueError("Request is missing required review decision fields.")
 
     queue_ref = payload["queue_artifact"]
@@ -74,12 +75,43 @@ def submit_gazette_review_decision(
     metadata = artifact.get("metadata") or {}
     if metadata.get("artifact_role") != role:
         raise ValueError("Queue Artifact has an unexpected review role.")
+    parent = {
+        "artifact_id": queue_ref["artifact_id"],
+        "version": queue_ref["version"],
+        "checksum": queue_ref["checksum"],
+    }
+    state_ref = payload.get("previous_decision_artifact")
+    if state_ref is None:
+        state_artifact_id, state_version = queue_ref["artifact_id"], queue_ref["version"]
+    else:
+        if not isinstance(state_ref, dict) or set(state_ref) != {"artifact_id", "version", "checksum"}:
+            raise ValueError("previous_decision_artifact must contain artifact_id, version and checksum.")
+        if not all(isinstance(state_ref[k], str) and state_ref[k].strip() for k in state_ref):
+            raise ValueError("previous_decision_artifact fields must be non-empty strings.")
+        state_record = artifact_catalog.get(
+            tenant_id=principal.tenant_id, project_id=principal.project_id,
+            artifact_id=state_ref["artifact_id"], version=state_ref["version"],
+        )
+        state_scope = state_record.get("scope") if isinstance(state_record, dict) else None
+        state_artifact = state_record.get("artifact") if isinstance(state_record, dict) else None
+        if state_scope != {"tenant_id": principal.tenant_id, "project_id": principal.project_id} or not isinstance(state_artifact, dict):
+            raise ValueError("Previous decision Artifact is outside the authorized scope or malformed.")
+        state_checksum = state_artifact.get("checksum", {})
+        state_metadata = state_artifact.get("metadata") or {}
+        if state_checksum.get("algorithm") != "sha256" or state_checksum.get("value") != state_ref["checksum"]:
+            raise ValueError("Previous decision Artifact checksum does not match.")
+        if state_artifact.get("media_type") != _JSON or state_metadata.get("artifact_role") != role:
+            raise ValueError("Previous decision Artifact has an unexpected role or media type.")
+        if state_metadata.get("parent_queue_artifact") != parent:
+            raise ValueError("Previous decision Artifact belongs to a different queue snapshot.")
+        state_artifact_id, state_version = state_ref["artifact_id"], state_ref["version"]
+
     raw = artifact_catalog.read_bytes(
         tenant_id=principal.tenant_id, project_id=principal.project_id,
-        artifact_id=queue_ref["artifact_id"], version=queue_ref["version"],
+        artifact_id=state_artifact_id, version=state_version,
     )
     if not isinstance(raw, bytes):
-        raise ValueError("Queue Artifact content is invalid.")
+        raise ValueError("Review Artifact content is invalid.")
     queue = json.loads(raw.decode("utf-8"))
     expected_workflow = (
         "gazette-route-reconstruction-review" if review_type == "road"
@@ -113,11 +145,6 @@ def submit_gazette_review_decision(
     encoded = json.dumps(
         updated, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
-    parent = {
-        "artifact_id": queue_ref["artifact_id"],
-        "version": queue_ref["version"],
-        "checksum": queue_ref["checksum"],
-    }
     saved = artifact_catalog.put(
         tenant_id=principal.tenant_id,
         project_id=principal.project_id,
@@ -132,6 +159,7 @@ def submit_gazette_review_decision(
             "parent_queue_artifact": parent,
             "review_type": review_type,
             "reviewer_subject": reviewer,
+            "previous_decision_artifact": state_ref,
         },
     )
     saved_artifact = saved.get("artifact") if isinstance(saved, dict) else None
@@ -144,6 +172,7 @@ def submit_gazette_review_decision(
             "checksum": saved_artifact["checksum"]["value"],
         },
         "queue_artifact": parent,
+        "previous_decision_artifact": state_ref,
         "review_type": review_type,
     }
 
