@@ -10,6 +10,7 @@ from tessellatum_foundry.api.worker_runtime import create_tenant_scoped_gazette_
 from tessellatum_foundry.execution.gazette_worker_gateway import (
     WorkerGatewayGazetteRouteStageDriver,
 )
+from tests.api.test_worker_gateway import StageEffectLedger
 
 
 class Resolver:
@@ -108,6 +109,7 @@ def test_worker_gateway_composes_and_executes_stage_with_same_trusted_scope(tmp_
         job_repository=JobRepository(),
         artifact_catalog=ArtifactCatalog(),
         stage_executor=stage_executor,
+        stage_effect_ledger=StageEffectLedger(),
         port=0,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
