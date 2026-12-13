@@ -15,7 +15,7 @@ class JobStateError(RuntimeError):
 _TERMINAL = {"succeeded", "failed", "cancelled"}
 _ALLOWED = {
     "queued": {"running", "cancelled"},
-    "running": {"waiting_for_review", "succeeded", "failed", "cancelled"},
+    "running": {"running", "queued", "waiting_for_review", "succeeded", "failed", "cancelled"},
     "waiting_for_review": {"queued", "cancelled"},
 }
 
@@ -168,7 +168,7 @@ class PostgresJobRepository:
                     raise JobStateError("Only the lease-owning worker may transition this Job.")
                 if not current["lease_valid"]:
                     raise JobStateError("Job lease has expired.")
-            release_lease = new_status in _TERMINAL or new_status == "waiting_for_review"
+            release_lease = new_status in _TERMINAL or new_status in {"queued", "waiting_for_review"}
             terminal = new_status in _TERMINAL
             cur.execute(
                 """UPDATE foundry_jobs SET status=%s,stage=COALESCE(%s,stage),
