@@ -195,13 +195,15 @@ def test_job_event_history_rejects_update_and_delete(job_repository):
     repository, connect = job_repository
     job, _ = _create(repository)
     with connect() as conn:
-        with pytest.raises(psycopg.Error, match="append-only"):
-            conn.execute(
-                "UPDATE foundry_job_events SET event_type='rewritten' WHERE job_id=%s",
-                (job["job_id"],),
-            )
-        with pytest.raises(psycopg.Error, match="append-only"):
-            conn.execute(
-                "DELETE FROM foundry_job_events WHERE job_id=%s",
-                (job["job_id"],),
-            )
+        with conn.transaction():
+            with pytest.raises(psycopg.Error, match="append-only"):
+                conn.execute(
+                    "UPDATE foundry_job_events SET event_type='rewritten' WHERE job_id=%s",
+                    (job["job_id"],),
+                )
+        with conn.transaction():
+            with pytest.raises(psycopg.Error, match="append-only"):
+                conn.execute(
+                    "DELETE FROM foundry_job_events WHERE job_id=%s",
+                    (job["job_id"],),
+                )
