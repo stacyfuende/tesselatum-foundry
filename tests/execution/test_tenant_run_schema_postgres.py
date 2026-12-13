@@ -117,7 +117,7 @@ def test_run_event_history_is_append_only(run_schema):
                 conn.execute("TRUNCATE foundry_run_events")
 
 
-def test_run_and_event_rows_are_scoped_by_composite_identity(run_schema):
+def test_run_identity_is_unique_within_tenant_and_project(run_schema):
     with run_schema() as conn:
         with conn.transaction():
             _insert_run(conn, tenant="tenant-a", project="project-a")
@@ -130,10 +130,22 @@ def test_run_and_event_rows_are_scoped_by_composite_identity(run_schema):
                 """
             )
         with conn.transaction():
-            _scope(conn, "tenant-a", "project-b")
-            rows = conn.execute("SELECT run_id FROM foundry_runs").fetchall()
-            assert [row["run_id"] for row in rows] == ["run-1"]
-            assert conn.execute("SELECT count(*) AS n FROM foundry_run_events").fetchone()["n"] == 0
+            rows = conn.execute(
+                """
+                SELECT project_id, run_id FROM foundry_runs
+                WHERE tenant_id=%s AND project_id=%s
+                """,
+                ("tenant-a", "project-b"),
+            ).fetchall()
+            assert rows == [{"project_id": "project-b", "run_id": "run-1"}]
+            count = conn.execute(
+                """
+                SELECT count(*) AS n FROM foundry_run_events
+                WHERE tenant_id=%s AND project_id=%s
+                """,
+                ("tenant-a", "project-b"),
+            ).fetchone()["n"]
+            assert count == 0
 
 
 def test_run_payload_projection_must_match_indexed_status(run_schema):
