@@ -224,8 +224,24 @@ class PostgresRunRepository:
             event = {"timestamp": utc_timestamp(), "event_type": event_type}
             if event_detail:
                 event["detail"] = event_detail
-            # Event projection is reconstructed from the append-only ledger.
-            self.contracts.validate("run.schema.json", {**updated, "events": []})
+            cur.execute(
+                """SELECT occurred_at, event_type, detail
+                FROM foundry_run_events
+                WHERE tenant_id=%s AND project_id=%s AND run_id=%s
+                ORDER BY event_sequence""",
+                (self.tenant_id, self.project_id, run_id),
+            )
+            previous_events = [
+                {
+                    "timestamp": item["occurred_at"].isoformat(),
+                    "event_type": item["event_type"],
+                    **({"detail": item["detail"]} if item["detail"] is not None else {}),
+                }
+                for item in cur.fetchall()
+            ]
+            self.contracts.validate(
+                "run.schema.json", {**updated, "events": [*previous_events, event]}
+            )
             cur.execute(
                 """UPDATE foundry_runs
                 SET status=%s, payload=%s::jsonb, updated_at=clock_timestamp()
