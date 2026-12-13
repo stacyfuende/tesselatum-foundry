@@ -1,6 +1,8 @@
+from tessellatum_foundry.planning.gazette_graph import _make_graph
 from tessellatum_foundry.planning.gazette_validation import (
     build_required_place_anchor_sequence,
     validate_gazette_candidate,
+    validate_gazette_route_graph,
 )
 
 
@@ -193,3 +195,132 @@ def test_required_place_anchor_sequence_rejects_duplicate_instruction_sequences(
         assert "unique integer" in str(error)
     else:
         raise AssertionError("Duplicate Gazette instruction anchors must be rejected.")
+
+
+def _candidate_from_derived_path(roads, edge_ids, *, anchor_input=None):
+    adjacency, by_feature, _, _, _, _ = _make_graph(roads, anchor_input or {})
+    edges = {
+        edge["edge_id"]: edge
+        for feature_edges in by_feature.values()
+        for edge in feature_edges
+    }
+    path = [edges[edge_id] for edge_id in edge_ids]
+    coordinates = list(path[0]["coordinates"])
+    for edge in path[1:]:
+        coordinates.extend(edge["coordinates"][1:])
+    return {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": coordinates},
+            "properties": {
+                "derived_edge_ids": edge_ids,
+                "source_feature_ids": list(dict.fromkeys(edge["source_feature_id"] for edge in path)),
+            },
+        }],
+    }
+
+
+def test_independent_graph_validation_accepts_exact_directed_edge_path_and_anchors():
+    roads = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature", "id": "road-a",
+            "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.82, -1.3]]},
+            "properties": {"name": "Alpha Road", "oneway": "yes", "access": "yes", "bus": "yes"},
+        }],
+    }
+    anchors = {
+        "origin": {"coordinates": [36.8, -1.3], "max_snap_distance_m": 10},
+        "destination": {"coordinates": [36.82, -1.3], "max_snap_distance_m": 10},
+        "instruction:outbound:1": {"coordinates": [36.81, -1.3], "max_snap_distance_m": 10},
+    }
+    _, by_feature, _, _, _, _ = _make_graph(roads, anchors)
+    edge_ids = [edge["edge_id"] for edge in by_feature["road-a"] if edge["edge_id"].endswith(":0:0") or edge["edge_id"].endswith(":1:0")]
+    candidate = _candidate_from_derived_path(roads, edge_ids, anchor_input=anchors)
+
+    result = validate_gazette_route_graph(candidate, roads, [], anchor_input=anchors, direction="outbound")
+
+    assert result["passed"] is True
+    assert result["checks"]["directed_edges_available"] is True
+    assert result["checks"]["terminal_anchor_nodes_match"] is True
+    assert result["checks"]["intermediate_anchor_nodes_visited_in_order"] is True
+    assert result["checks"]["candidate_geometry_matches_derived_edges"] is True
+
+
+def test_independent_graph_validation_detects_prohibited_turn_transition():
+    roads = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature", "id": "road-a",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.81, -1.3]]},
+                "properties": {"name": "Alpha Road"},
+            },
+            {
+                "type": "Feature", "id": "road-b",
+                "geometry": {"type": "LineString", "coordinates": [[36.81, -1.3], [36.82, -1.3]]},
+                "properties": {"name": "Beta Road"},
+            },
+        ],
+    }
+    _, by_feature, _, _, _, _ = _make_graph(roads)
+    candidate = _candidate_from_derived_path(
+        roads, [by_feature["road-a"][0]["edge_id"], by_feature["road-b"][0]["edge_id"]]
+    )
+    restrictions = [{
+        "id": 55, "source_id": "relation/55",
+        "from_feature_id": "road-a", "to_feature_id": "road-b",
+        "via_coordinates": [36.81, -1.3], "restriction": "no_straight_on", "except": [],
+    }]
+
+    result = validate_gazette_route_graph(candidate, roads, restrictions)
+
+    assert result["passed"] is False
+    assert result["checks"]["turn_restrictions_respected"] is False
+    assert result["issues"][0]["code"] == "candidate_violates_sourced_turn_restriction"
+
+
+def test_independent_graph_validation_detects_reverse_traversal_of_oneway_road():
+    roads = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature", "id": "road-a",
+            "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.82, -1.3]]},
+            "properties": {"name": "Alpha Road", "oneway": "yes"},
+        }],
+    }
+    candidate = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": [[36.82, -1.3], [36.8, -1.3]]},
+            "properties": {"derived_edge_ids": ["road-a:0:0:reverse"], "source_feature_ids": ["road-a"]},
+        }],
+    }
+
+    result = validate_gazette_route_graph(candidate, roads, [])
+
+    assert result["passed"] is False
+    assert result["checks"]["directed_edges_available"] is False
+    assert result["issues"][0]["code"] == "candidate_edge_direction_not_available"
+
+
+def test_independent_graph_validation_detects_bus_restricted_road_edge():
+    roads = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature", "id": "road-a",
+            "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.82, -1.3]]},
+            "properties": {"name": "Alpha Road", "access": "no"},
+        }],
+    }
+    _, by_feature, _, _, _, _ = _make_graph(roads)
+    edge_id = by_feature["road-a"][0]["edge_id"]
+    candidate = _candidate_from_derived_path(roads, [edge_id])
+
+    result = validate_gazette_route_graph(candidate, roads, [])
+
+    assert result["passed"] is False
+    assert result["checks"]["bus_access_allowed"] is False
+    assert any(issue["code"] == "candidate_edge_restricted_for_bus_access" for issue in result["issues"])
