@@ -102,6 +102,17 @@ def create_tenant_scoped_gazette_stage_executor(
 
     def execute(*, scope: WorkerJobScope, artifacts: TenantScopedArtifactStore,
                 payload: dict[str, Any]) -> dict[str, Any]:
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"request", "checkpoint"}
+            or not isinstance(payload.get("request"), dict)
+            or not isinstance(payload.get("checkpoint"), dict)
+        ):
+            raise WorkerRuntimeConfigurationError(
+                "Gateway payload must contain request and checkpoint objects only."
+            )
+        request = payload["request"]
+        checkpoint = payload["checkpoint"]
         handler = handlers.get(scope.stage)
         if handler is None:
             raise WorkerRuntimeConfigurationError("No implementation is registered for this Gazette stage.")
@@ -118,7 +129,8 @@ def create_tenant_scoped_gazette_stage_executor(
             foundry=foundry,
             scope=scope,
             artifacts=artifacts,
-            payload=payload,
+            request=request,
+            checkpoint=checkpoint,
         )
         if not isinstance(result, dict):
             raise TypeError("Gazette stage handler must return a JSON object.")
