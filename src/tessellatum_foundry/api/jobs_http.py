@@ -36,8 +36,12 @@ def create_jobs_server(
     """Create an independently mountable Jobs API with injected trust and storage."""
     if principal_resolver is None or repository is None:
         raise ValueError("A trusted principal resolver and Job repository are required.")
-    if not 1 <= max_concurrency <= 64:
-        raise ValueError("max_concurrency must be between 1 and 64.")
+    if (
+        not isinstance(max_concurrency, int)
+        or isinstance(max_concurrency, bool)
+        or not 1 <= max_concurrency <= 64
+    ):
+        raise ValueError("max_concurrency must be an integer between 1 and 64.")
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "FoundryJobsAPI/1.0"
@@ -111,6 +115,8 @@ def create_jobs_server(
                 self._json(409, {"error": {"code": "job_conflict", "message": str(error)}})
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as error:
                 self._json(400, {"error": {"code": "invalid_request", "message": str(error)}})
+            except Exception:
+                self._json(500, {"error": {"code": "internal_error", "message": "Foundry could not create the Job."}})
 
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
@@ -148,6 +154,8 @@ def create_jobs_server(
             except FileNotFoundError:
                 # Do not disclose whether a Job exists in another tenant/project.
                 self._json(404, {"error": {"code": "job_not_found"}})
+            except Exception:
+                self._json(500, {"error": {"code": "internal_error", "message": "Foundry could not retrieve the Job."}})
 
     class BoundedServer(ThreadingHTTPServer):
         daemon_threads = True
