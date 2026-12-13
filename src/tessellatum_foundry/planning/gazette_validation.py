@@ -11,7 +11,7 @@ import math
 from typing import Any
 
 from pyproj import CRS, Transformer
-from shapely.geometry import LineString, shape
+from shapely.geometry import LineString, Point, shape
 from shapely.ops import transform, unary_union
 
 from tessellatum_foundry.planning.gazette_graph import (
@@ -261,9 +261,13 @@ def validate_gazette_route_graph(
             project = Transformer.from_crs("EPSG:4326", local_crs, always_xy=True).transform
             projected_candidate = transform(project, candidate_line)
             projected_derived = transform(project, derived_line)
+            start_gap_m = Point(projected_candidate.coords[0]).distance(Point(projected_derived.coords[0]))
+            end_gap_m = Point(projected_candidate.coords[-1]).distance(Point(projected_derived.coords[-1]))
             geometry_matches_derived_edges = (
                 projected_candidate.hausdorff_distance(projected_derived) <= 2.0
                 and abs(projected_candidate.length - projected_derived.length) <= 2.0
+                and start_gap_m <= 2.0
+                and end_gap_m <= 2.0
             )
     except Exception:
         geometry_matches_derived_edges = False
