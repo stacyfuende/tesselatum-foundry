@@ -13,6 +13,7 @@ The JSON files in this directory are the canonical structural contracts. They us
 | cell.schema.json | One immutable Geo-Cell computation declaration |
 | recipe.schema.json | One immutable DAG of exact Geo-Cell versions |
 | run.schema.json | One execution attempt and its provenance |
+| job.schema.json | One durable orchestration outcome, separate from its compute Runs |
 | validation-report.schema.json | Evidence for validating a specific subject and stage |
 | evidence-record.schema.json | Source-neutral OSINT source, acquisition, observation, claim, assessment and change-event lineage |
 
