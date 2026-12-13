@@ -9,6 +9,9 @@ from tessellatum_foundry.execution.gazette_reconstruction_stage import (
     GazetteReconstructionStageError,
     create_gazette_reconstruction_handler,
 )
+from tessellatum_foundry.execution.gazette_validation_stage import (
+    create_gazette_validation_handler,
+)
 from tessellatum_foundry.local import LocalFoundry
 
 
@@ -199,3 +202,30 @@ def test_reconstruction_rejects_decision_not_linked_to_current_queue(tmp_path):
             request={"route_id": "GN16879-01", "direction": "outbound"},
             checkpoint=checkpoint,
         )
+
+
+
+def test_validation_stage_persists_failed_candidate_report_without_approving_route(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _fixture(foundry)
+    scope = SimpleNamespace(job_id="job-123", worker_id="worker-a")
+    reconstructed = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    checkpoint.update(reconstructed["checkpoint_updates"])
+    result = create_gazette_validation_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    assert result["outcome"] == "continue"
+    assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
+    assert result["checkpoint_updates"]["validation_passed"] is False
+    report_ref = result["checkpoint_updates"]["validation_report_artifact"]
+    report_record = foundry.get_artifact(report_ref["artifact_id"], report_ref["version"])
+    report = json.loads(foundry.read_artifact(report_record))
+    assert report["status"] == "failed_or_incomplete"
+    assert report["route_approval_status"] == "not_approved"
+    assert report["graph_path_validation"]["passed"] is False
