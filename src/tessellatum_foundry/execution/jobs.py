@@ -150,7 +150,8 @@ class PostgresJobRepository:
     ) -> dict[str, Any]:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                """SELECT * FROM foundry_jobs WHERE job_id=%s AND tenant_id=%s
+                """SELECT *, (lease_expires_at > clock_timestamp()) AS lease_valid
+                FROM foundry_jobs WHERE job_id=%s AND tenant_id=%s
                 AND project_id=%s FOR UPDATE""",
                 (job_id, tenant_id, project_id),
             )
