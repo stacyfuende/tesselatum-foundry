@@ -31,7 +31,8 @@ class LocalFoundry:
     """Compose local control-plane services for the registered vector capabilities.
 
     This is a local SDK adapter, not a network API or multi-tenant service.
-    Persistent data is written beneath the caller-supplied root directory.
+    Persistent data is written beneath the caller-supplied root directory unless
+    a trusted persistent store is injected.
     """
 
     def __init__(
@@ -41,6 +42,7 @@ class LocalFoundry:
         worker: VectorBufferWorker | None = None,
         reproject_worker: VectorReprojectWorker | None = None,
         contracts: ContractRegistry | None = None,
+        definition_store: Any | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -49,7 +51,12 @@ class LocalFoundry:
             self.root / "artifacts", self.contracts
         )
         self.runs = RunRepository(self.root / "control", self.contracts)
-        self.definitions = VersionedDefinitionStore(
+        if definition_store is not None and not all(
+            callable(getattr(definition_store, name, None))
+            for name in ("put_cell", "put_recipe", "get_cell", "get_recipe")
+        ):
+            raise TypeError("definition_store must implement the versioned definition interface.")
+        self.definitions = definition_store or VersionedDefinitionStore(
             self.root / "definitions", self.contracts
         )
         self.capabilities = CapabilityRegistry(contracts=self.contracts)
