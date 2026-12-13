@@ -153,11 +153,29 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
             parent_refs=[_artifact_reference(gazetteer_record)],
             rights=gazetteer_record.get("rights"),
         )
+        stops_record = foundry.store_artifact(
+            artifact_id=f"gazette-job-{scope.job_id}-stops",
+            version="1.0.0",
+            content=_json_bytes(stops),
+            created_by=scope.worker_id,
+            media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+            format_name="Foundry Spatial Feature Collection JSON",
+            spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                     "geometry_types": ["Point"]},
+            metadata={
+                "artifact_role": "gazette_route_stops",
+                "job_id": scope.job_id,
+                "route_id": request["route_id"],
+                "direction": request["direction"],
+            },
+        )
+        stops_ref = _artifact_reference(stops_record)
         return {
             "outcome": "continue",
             "checkpoint_updates": {
                 "parsed_route": parsed,
                 "parsed_route_artifact": parsed_ref,
+                "stops_artifact": stops_ref,
                 "gazetteer_artifact": {
                     **{key: gazetteer_ref[key] for key in ("artifact_id", "version", "checksum")},
                     "artifact_role": "place_gazetteer",
@@ -165,7 +183,10 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
                 },
                 "route_approval_status": "not_approved",
             },
-            "artifact_refs": [{"artifact_id": parsed_ref["artifact_id"], "version": parsed_ref["version"]}],
+            "artifact_refs": [
+                {"artifact_id": parsed_ref["artifact_id"], "version": parsed_ref["version"]},
+                {"artifact_id": stops_ref["artifact_id"], "version": stops_ref["version"]},
+            ],
             "detail": {"stage": "route_inputs_validated", "instruction_count": len(direction["instructions"])},
         }
 
