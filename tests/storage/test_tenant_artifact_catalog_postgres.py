@@ -243,20 +243,21 @@ def test_catalog_rls_is_enforced_for_non_superuser_non_bypass_role(artifact_cata
                 assert rows == [("tenant-a", "project-a")]
 
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                    restricted.execute(
-                        """
-                        INSERT INTO foundry_artifacts (
-                            tenant_id, project_id, artifact_id, version, created_by,
-                            media_type, size_bytes, checksum_sha256, storage_provider,
-                            object_key, metadata
-                        ) VALUES (
-                            'tenant-b', 'project-a', 'injected', '1.0.0', 'worker',
-                            'application/geo+json', 1, %s, 'test-memory', 'object',
-                            '{}'::jsonb
+                    with restricted.transaction():
+                        restricted.execute(
+                            """
+                            INSERT INTO foundry_artifacts (
+                                tenant_id, project_id, artifact_id, version, created_by,
+                                media_type, size_bytes, checksum_sha256, storage_provider,
+                                object_key, metadata
+                            ) VALUES (
+                                'tenant-b', 'project-a', 'injected', '1.0.0', 'worker',
+                                'application/geo+json', 1, %s, 'test-memory', 'object',
+                                '{}'::jsonb
+                            )
+                            """,
+                            ("c" * 64,),
                         )
-                        """,
-                        ("c" * 64,),
-                    )
     finally:
         with psycopg.connect(_DSN, autocommit=True) as admin:
             admin.execute(
