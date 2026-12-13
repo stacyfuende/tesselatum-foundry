@@ -153,11 +153,18 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
         gazetteer_record, _ = _read_verified_artifact(foundry, gazetteer_ref)
         gazetteer_metadata = gazetteer_record.get("metadata", {})
         spatial = gazetteer_record.get("spatial", {})
+        gazetteer_rights = gazetteer_record.get("rights") or {}
         if (
             gazetteer_metadata.get("artifact_role") != "place_gazetteer"
             or spatial.get("crs") != {"authority": "EPSG", "code": 4326}
+            or not all(
+                isinstance(gazetteer_rights.get(key), str) and gazetteer_rights[key].strip()
+                for key in ("source_uri", "license_id", "attribution")
+            )
         ):
-            raise GazetteStageInputError("Gazetteer must be an immutable WGS84 place_gazetteer Artifact.")
+            raise GazetteStageInputError(
+                "Gazetteer must be an immutable WGS84 place_gazetteer Artifact with source URI, licence and attribution."
+            )
         route_document = {
             "route_id": request["route_id"],
             "direction": request["direction"],
@@ -232,11 +239,18 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
         )
         metadata = gazetteer_record.get("metadata", {})
         spatial = gazetteer_record.get("spatial", {})
+        gazetteer_rights = gazetteer_record.get("rights") or {}
         if (
             metadata.get("artifact_role") != "place_gazetteer"
             or spatial.get("crs") != {"authority": "EPSG", "code": 4326}
+            or not all(
+                isinstance(gazetteer_rights.get(key), str) and gazetteer_rights[key].strip()
+                for key in ("source_uri", "license_id", "attribution")
+            )
         ):
-            raise GazetteStageInputError("Place review requires a WGS84 place_gazetteer Artifact.")
+            raise GazetteStageInputError(
+                "Place review requires a WGS84 place_gazetteer Artifact with source URI, licence and attribution."
+            )
         try:
             gazetteer = json.loads(gazetteer_bytes.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
