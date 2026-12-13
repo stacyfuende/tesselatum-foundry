@@ -7,7 +7,6 @@ fingerprints or inspect persisted immutable Artifacts before repeating work.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -54,7 +53,7 @@ class JobOperation(Protocol):
         self,
         job: dict[str, Any],
         checkpoint: dict[str, Any],
-        context: "JobExecutionContext",
+        context: JobExecutionContext,
     ) -> JobStep:
         """Perform one bounded, restart-safe stage and return its next checkpoint."""
         ...
