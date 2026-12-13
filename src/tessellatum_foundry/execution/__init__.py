@@ -11,6 +11,10 @@ from .stage_effects import PostgresStageEffectLedger, StageEffectConflict, Stage
 from .idempotent_gazette_driver import IdempotentGazetteRouteStageDriver
 from .gazette_worker import create_gazette_job_worker
 from .gazette_route_operation import GazetteRouteOperation, GazetteRouteStageDriver, GazetteStageResult
+from .gazette_review_resume import (
+    FileSystemGazetteReviewArtifactVerifier,
+    PostgresGazetteReviewArtifactVerifier,
+)
 from .job_worker import JobExecutionContext, JobOperationRegistry, JobStep, JobWorker
 from .service import ExecutionPreconditionError, ExecutionResult, VectorBufferRunService
 from .reproject_service import VectorReprojectRunService
@@ -20,6 +24,7 @@ from .recipes import RecipeExecutionPreconditionError, RecipeExecutionResult, Re
 __all__ = [
     "CapabilityRegistry", "CapabilityRegistryError", "IdempotentGazetteRouteStageDriver", "create_gazette_job_worker", "DockerWorker", "DockerVectorReprojectWorker",
     "ExecutionPreconditionError", "ExecutionResult", "ImplementationRegistry", "ImplementationRegistryError",
+    "FileSystemGazetteReviewArtifactVerifier", "PostgresGazetteReviewArtifactVerifier",
     "GazetteRouteOperation", "GazetteRouteStageDriver", "GazetteStageResult", "JobExecutionContext",
     "JobOperationRegistry", "JobStateError", "JobStep", "JobWorker", "PostgresJobRepository",
     "PostgresStageEffectLedger", "StageEffectConflict", "StageEffectError", "StageEffectInProgress",

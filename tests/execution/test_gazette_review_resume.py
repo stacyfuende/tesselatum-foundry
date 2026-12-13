@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from tessellatum_foundry.api.identity import (
@@ -7,7 +9,10 @@ from tessellatum_foundry.api.identity import (
     AuthenticationError,
     AuthorizationError,
 )
-from tessellatum_foundry.execution.gazette_review_resume import resume_gazette_review_job
+from tessellatum_foundry.execution.gazette_review_resume import (
+    PostgresGazetteReviewArtifactVerifier,
+    resume_gazette_review_job,
+)
 
 
 class Resolver:
@@ -44,8 +49,10 @@ class Verifier:
     def __init__(self):
         self.calls = []
 
-    def verify_reference(self, reference, *, expected_role, parent_reference=None):
-        self.calls.append((reference, expected_role, parent_reference))
+    def verify_reference(
+        self, reference, *, tenant_id, project_id, expected_role, parent_reference=None
+    ):
+        self.calls.append((reference, tenant_id, project_id, expected_role, parent_reference))
 
 
 def principal(actions=frozenset({"gazette.review.submit"})):
@@ -80,8 +87,10 @@ def test_resume_binds_verified_decision_to_trusted_principal_and_scope():
     assert result["status"] == "queued"
     assert repository.resume_args["tenant_id"] == "tenant-1"
     assert repository.resume_args["reviewer_subject"] == "https://identity.example|analyst-7"
-    assert verifier.calls[1][1] == "gazette_route_review_queue"
-    assert verifier.calls[1][2] == payload()["queue_artifact"]
+    assert verifier.calls[0][1:4] == (
+        "tenant-1", "project-1", "gazette_route_review_queue"
+    )
+    assert verifier.calls[1][4] == payload()["queue_artifact"]
 
 
 def test_resume_rejects_invalid_or_expired_credential():
@@ -123,62 +132,113 @@ def test_resume_rejects_stale_queue_snapshot_before_verifying_decision():
     assert verifier.calls == []
 
 
+class FakeCatalog:
+    def __init__(self, record, content):
+        self.record = record
+        self.content = content
+        self.lookup = None
 
-def test_filesystem_verifier_checks_checksum_role_and_parent_lineage(tmp_path):
-    import hashlib
+    def get(self, **kwargs):
+        self.lookup = kwargs
+        return self.record
 
-    from tessellatum_foundry.execution.gazette_review_resume import (
-        FileSystemGazetteReviewArtifactVerifier,
-    )
-    from tessellatum_foundry.storage.artifacts import FileSystemArtifactStore
+    def read_bytes(self, **kwargs):
+        assert kwargs["tenant_id"] == self.lookup["tenant_id"]
+        return self.content
 
-    store = FileSystemArtifactStore(tmp_path / "artifacts")
-    queue_bytes = b'{"status":"pending"}'
-    queue = store.put_bytes(
-        artifact_id="queue-1", version="1.0.0", content=queue_bytes,
-        created_by="test", media_type="application/json",
-        format_name="review-queue",
-        metadata={"artifact_role": "gazette_route_review_queue"},
-    )
-    parent = {
-        "artifact_id": queue["artifact_id"],
-        "version": queue["version"],
-        "checksum": queue["checksum"]["value"],
+
+def _artifact_record(artifact_id, content, *, role, parent=None):
+    return {
+        "artifact_id": artifact_id,
+        "version": "1.0.0",
+        "created_by": "analyst",
+        "media_type": "application/json",
+        "size_bytes": len(content),
+        "checksum": {"algorithm": "sha256", "value": hashlib.sha256(content).hexdigest()},
+        "storage": {"provider": "test", "object_key": "opaque"},
+        "metadata": {
+            "artifact_role": role,
+            **({"parent_queue_artifact": parent} if parent else {}),
+        },
     }
-    decision = store.put_bytes(
-        artifact_id="decision-1", version="1.0.0", content=b'{"status":"reviewed"}',
-        created_by="test", media_type="application/json",
-        format_name="review-decision",
-        metadata={
-            "artifact_role": "gazette_route_review_queue",
-            "parent_queue_artifact": parent,
-        },
-    )
-    verifier = FileSystemGazetteReviewArtifactVerifier(store)
-    verifier.verify_reference(parent, expected_role="gazette_route_review_queue")
-    verifier.verify_reference(
-        {
-            "artifact_id": decision["artifact_id"],
-            "version": decision["version"],
-            "checksum": decision["checksum"]["value"],
-        },
-        expected_role="gazette_route_review_queue",
-        parent_reference=parent,
-    )
 
-    with pytest.raises(ValueError, match="checksum"):
-        verifier.verify_reference(
-            {**parent, "checksum": hashlib.sha256(b"wrong").hexdigest()},
+
+def test_postgres_verifier_uses_authoritative_scope_and_checks_parent_and_bytes():
+    queue_bytes = b'{"queue":true}'
+    queue_ref = {
+        "artifact_id": "queue-1",
+        "version": "1.0.0",
+        "checksum": hashlib.sha256(queue_bytes).hexdigest(),
+    }
+    decision_bytes = b'{"decision":"selected"}'
+    decision_ref = {
+        "artifact_id": "decision-1",
+        "version": "1.0.0",
+        "checksum": hashlib.sha256(decision_bytes).hexdigest(),
+    }
+    decision_record = _artifact_record(
+        "decision-1", decision_bytes,
+        role="gazette_route_review_queue",
+        parent=queue_ref,
+    )
+    catalog = FakeCatalog(
+        {"scope": {"tenant_id": "tenant-1", "project_id": "project-1"},
+         "artifact": decision_record},
+        decision_bytes,
+    )
+    verifier = PostgresGazetteReviewArtifactVerifier(catalog)
+    verifier.verify_reference(
+        decision_ref,
+        tenant_id="tenant-1",
+        project_id="project-1",
+        expected_role="gazette_route_review_queue",
+        parent_reference=queue_ref,
+    )
+    assert catalog.lookup == {
+        "tenant_id": "tenant-1", "project_id": "project-1",
+        "artifact_id": "decision-1", "version": "1.0.0",
+    }
+
+
+def test_postgres_verifier_fails_closed_on_cross_tenant_catalog_record():
+    content = b'{"queue":true}'
+    reference = {
+        "artifact_id": "queue-1",
+        "version": "1.0.0",
+        "checksum": hashlib.sha256(content).hexdigest(),
+    }
+    record = _artifact_record("queue-1", content, role="gazette_route_review_queue")
+    catalog = FakeCatalog(
+        {"scope": {"tenant_id": "tenant-other", "project_id": "project-1"},
+         "artifact": record},
+        content,
+    )
+    with pytest.raises(ValueError, match="outside the authorized scope"):
+        PostgresGazetteReviewArtifactVerifier(catalog).verify_reference(
+            reference,
+            tenant_id="tenant-1",
+            project_id="project-1",
             expected_role="gazette_route_review_queue",
         )
 
-    with pytest.raises(ValueError, match="direct child"):
-        verifier.verify_reference(
-            {
-                "artifact_id": decision["artifact_id"],
-                "version": decision["version"],
-                "checksum": decision["checksum"]["value"],
-            },
+
+def test_postgres_verifier_rejects_corrupt_object_bytes():
+    content = b'{"queue":true}'
+    reference = {
+        "artifact_id": "queue-1",
+        "version": "1.0.0",
+        "checksum": hashlib.sha256(content).hexdigest(),
+    }
+    record = _artifact_record("queue-1", content, role="gazette_route_review_queue")
+    catalog = FakeCatalog(
+        {"scope": {"tenant_id": "tenant-1", "project_id": "project-1"},
+         "artifact": record},
+        b"corrupt",
+    )
+    with pytest.raises(ValueError, match="bytes do not match"):
+        PostgresGazetteReviewArtifactVerifier(catalog).verify_reference(
+            reference,
+            tenant_id="tenant-1",
+            project_id="project-1",
             expected_role="gazette_route_review_queue",
-            parent_reference={**parent, "checksum": "different"},
         )

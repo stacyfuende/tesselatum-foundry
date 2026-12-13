@@ -17,18 +17,20 @@ class GazetteReviewArtifactVerifier(Protocol):
         self,
         reference: dict[str, str],
         *,
+        tenant_id: str,
+        project_id: str,
         expected_role: str,
         parent_reference: dict[str, str] | None = None,
     ) -> None:
-        """Raise when checksum, role, existence or parent lineage is invalid."""
+        """Raise when scoped checksum, role, existence or parent lineage is invalid."""
         ...
 
 
 class FileSystemGazetteReviewArtifactVerifier:
-    """Verify review Artifact metadata, bytes, role and direct parent lineage.
+    """Development-only verifier for the single-tenant local filesystem store.
 
-    The injected store must expose get_artifact(artifact_id, version) and
-    read_bytes(record), as FileSystemArtifactStore does.
+    This adapter does not provide tenant isolation. Multi-tenant API composition
+    must use PostgresGazetteReviewArtifactVerifier instead.
     """
 
     def __init__(self, artifact_store: Any) -> None:
@@ -38,33 +40,101 @@ class FileSystemGazetteReviewArtifactVerifier:
         self,
         reference: dict[str, str],
         *,
+        tenant_id: str,
+        project_id: str,
         expected_role: str,
         parent_reference: dict[str, str] | None = None,
     ) -> None:
-        if not isinstance(reference, dict) or set(reference) != {"artifact_id", "version", "checksum"}:
-            raise ValueError("Artifact reference must contain artifact_id, version and checksum.")
-        if not all(isinstance(reference[key], str) and reference[key].strip() for key in reference):
-            raise ValueError("Artifact reference fields must be non-empty strings.")
+        del tenant_id, project_id  # Local adapter is explicitly single-tenant.
+        _validate_reference(reference)
         record = self._store.get_artifact(reference["artifact_id"], reference["version"])
-        checksum = record.get("checksum", {})
-        if checksum.get("algorithm") != "sha256" or checksum.get("value") != reference["checksum"]:
-            raise ValueError("Artifact checksum does not match the submitted reference.")
-        if record.get("media_type") != "application/json":
-            raise ValueError("Review Artifact must use application/json.")
-        metadata = record.get("metadata") or {}
-        if metadata.get("artifact_role") != expected_role:
-            raise ValueError("Artifact has an unexpected review role.")
-        # Reading through the store verifies the immutable object bytes against
-        # the checksum recorded in Artifact metadata.
+        _verify_record(
+            record,
+            reference=reference,
+            expected_role=expected_role,
+            parent_reference=parent_reference,
+        )
         self._store.read_bytes(record)
-        if parent_reference is not None:
-            expected_parent = {
-                "artifact_id": parent_reference["artifact_id"],
-                "version": parent_reference["version"],
-                "checksum": parent_reference["checksum"],
-            }
-            if metadata.get("parent_queue_artifact") != expected_parent:
-                raise ValueError("Decision Artifact is not a direct child of the paused queue snapshot.")
+
+
+class PostgresGazetteReviewArtifactVerifier:
+    """Tenant/project-scoped review verifier backed by the immutable catalog."""
+
+    def __init__(self, artifact_catalog: Any) -> None:
+        if artifact_catalog is None:
+            raise ValueError("A tenant-scoped Artifact catalog is required.")
+        self._catalog = artifact_catalog
+
+    def verify_reference(
+        self,
+        reference: dict[str, str],
+        *,
+        tenant_id: str,
+        project_id: str,
+        expected_role: str,
+        parent_reference: dict[str, str] | None = None,
+    ) -> None:
+        _validate_reference(reference)
+        record = self._catalog.get(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            artifact_id=reference["artifact_id"],
+            version=reference["version"],
+        )
+        scope = record.get("scope") if isinstance(record, dict) else None
+        if scope != {"tenant_id": tenant_id, "project_id": project_id}:
+            raise ValueError("Artifact catalog returned a record outside the authorized scope.")
+        artifact = record.get("artifact")
+        if not isinstance(artifact, dict):
+            raise ValueError("Artifact catalog record is malformed.")
+        _verify_record(
+            artifact,
+            reference=reference,
+            expected_role=expected_role,
+            parent_reference=parent_reference,
+        )
+        content = self._catalog.read_bytes(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            artifact_id=reference["artifact_id"],
+            version=reference["version"],
+        )
+        import hashlib
+
+        if not isinstance(content, bytes) or hashlib.sha256(content).hexdigest() != reference["checksum"]:
+            raise ValueError("Review Artifact bytes do not match the submitted checksum.")
+
+
+def _validate_reference(reference: dict[str, str]) -> None:
+    if not isinstance(reference, dict) or set(reference) != {"artifact_id", "version", "checksum"}:
+        raise ValueError("Artifact reference must contain artifact_id, version and checksum.")
+    if not all(isinstance(reference[key], str) and reference[key].strip() for key in reference):
+        raise ValueError("Artifact reference fields must be non-empty strings.")
+
+
+def _verify_record(
+    record: dict[str, Any],
+    *,
+    reference: dict[str, str],
+    expected_role: str,
+    parent_reference: dict[str, str] | None,
+) -> None:
+    checksum = record.get("checksum", {})
+    if checksum.get("algorithm") != "sha256" or checksum.get("value") != reference["checksum"]:
+        raise ValueError("Artifact checksum does not match the submitted reference.")
+    if record.get("media_type") != "application/json":
+        raise ValueError("Review Artifact must use application/json.")
+    metadata = record.get("metadata") or {}
+    if metadata.get("artifact_role") != expected_role:
+        raise ValueError("Artifact has an unexpected review role.")
+    if parent_reference is not None:
+        expected_parent = {
+            "artifact_id": parent_reference["artifact_id"],
+            "version": parent_reference["version"],
+            "checksum": parent_reference["checksum"],
+        }
+        if metadata.get("parent_queue_artifact") != expected_parent:
+            raise ValueError("Decision Artifact is not a direct child of the paused queue snapshot.")
 
 
 def resume_gazette_review_job(
@@ -75,11 +145,7 @@ def resume_gazette_review_job(
     authorization: str | None,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Authenticate reviewer, verify immutable evidence, then atomically requeue.
-
-    This is a service boundary, not an HTTP route. A host API may call it only
-    after supplying its verified bearer credential and trusted Artifact adapter.
-    """
+    """Authenticate reviewer, verify immutable evidence, then atomically requeue."""
     principal = resolve_principal(
         resolver, authorization, action="gazette.review.submit"
     )
@@ -115,16 +181,15 @@ def resume_gazette_review_job(
         if queue_artifact.get(key) != expected_queue.get(key):
             raise ValueError("Submitted decision targets a different review queue snapshot.")
 
+    scope = {"tenant_id": principal.tenant_id, "project_id": principal.project_id}
     artifact_verifier.verify_reference(
         queue_artifact,
-        expected_role=(
-            "gazette_route_review_queue"
-            if waiting_stage == "road_review"
-            else "gazette_place_review_queue"
-        ),
+        **scope,
+        expected_role=decision_role,
     )
     artifact_verifier.verify_reference(
         decision_artifact,
+        **scope,
         expected_role=decision_role,
         parent_reference=queue_artifact,
     )
