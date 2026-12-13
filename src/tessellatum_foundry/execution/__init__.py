@@ -17,6 +17,7 @@ from .protocol import (
 )
 from .remote_worker import RemoteVectorBufferWorker, RemoteVectorReprojectWorker
 from .runs import RunRepository, RunStateError
+from .postgres_runs import PostgresRunRepository
 from .service import (
     ExecutionPreconditionError,
     ExecutionResult,
@@ -43,6 +44,7 @@ __all__ = [
     "RecipeExecutionService",
     "RemoteVectorBufferWorker",
     "RemoteVectorReprojectWorker",
+    "PostgresRunRepository",
     "RunRepository",
     "SpatialWorkerIdentity",
     "RunStateError",
