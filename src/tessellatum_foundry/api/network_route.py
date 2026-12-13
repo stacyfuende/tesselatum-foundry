@@ -441,6 +441,47 @@ def create_server(
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, KeyError):
                     self._json(422, {"error": {"code": "report_retrieval_failed", "message": "The stored report could not be decoded as valid JSON."}})
                 return
+            artifact_content_prefix = "/v1/spatial/artifacts/"
+            if path.startswith(artifact_content_prefix) and path.endswith("/content"):
+                supplied = self.headers.get("Authorization", "")
+                if not hmac.compare_digest(supplied, f"Bearer {api_token}"):
+                    self._json(401, {"error": {"code": "unauthorized", "message": "Valid service credentials are required."}})
+                    return
+                reference = path[len(artifact_content_prefix):-len("/content")]
+                parts = reference.split("/")
+                if len(parts) != 2 or not all(parts) or any(part in {".", ".."} for part in parts):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "Use an exact artifact ID and version."}})
+                    return
+                artifact_id, version = (unquote(part) for part in parts)
+                if (
+                    len(artifact_id) > 255 or len(version) > 128
+                    or any(ch in artifact_id + version for ch in "/\\\\")
+                    or not all(all(ch.isalnum() or ch in "._:-+" for ch in part) for part in (artifact_id, version))
+                ):
+                    self._json(400, {"error": {"code": "invalid_artifact_reference", "message": "Artifact ID or version contains unsupported characters."}})
+                    return
+                try:
+                    artifact = foundry.get_artifact(artifact_id, version)
+                    media_type = artifact.get("media_type")
+                    if media_type not in {"application/json", _ROUTE_MEDIA}:
+                        self._json(415, {"error": {"code": "unsupported_artifact_type", "message": "Only JSON and Foundry spatial FeatureCollection Artifacts can be retrieved."}})
+                        return
+                    content = foundry.read_artifact(artifact)
+                    self.send_response(200)
+                    self.send_header("Content-Type", f"{media_type}; charset=utf-8")
+                    self.send_header("Content-Length", str(len(content)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("X-Artifact-Id", artifact["artifact_id"])
+                    self.send_header("X-Artifact-Version", artifact["version"])
+                    self.send_header("X-Artifact-Checksum", artifact["checksum"]["value"])
+                    self.end_headers()
+                    self.wfile.write(content)
+                except FileNotFoundError:
+                    self._json(404, {"error": {"code": "artifact_not_found", "message": "The requested Artifact version does not exist."}})
+                except ArtifactIntegrityError:
+                    self._json(422, {"error": {"code": "artifact_integrity_check_failed", "message": "Stored Artifact bytes failed integrity verification; retrieval was stopped."}})
+                return
             artifact_prefix = "/v1/spatial/artifacts/"
             if path.startswith(artifact_prefix) and path.endswith("/inspect"):
                 supplied = self.headers.get("Authorization", "")
