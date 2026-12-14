@@ -36,6 +36,23 @@ The worker gateway request envelope contains only `request` and `checkpoint` obj
 - PostgreSQL RLS must be tested using the intended non-superuser, non-`BYPASSRLS` application role before production use. CI now exercises row visibility and cross-tenant insert rejection for Artifact, Run/Run-event/Validation Report and Definition persistence.
 - No live database migration or service deployment is authorized by this ADR.
 
+## Immutable object storage adapter
+
+A private Supabase Storage adapter is available for deployments that already
+operate a Supabase project. It stores Artifact bytes under SHA-256-derived
+object keys, refuses overwrite, verifies an existing object before treating a
+retry as successful, bounds object size and request time, and requires HTTPS.
+The adapter uses a server-side service-role key and does not create buckets,
+change bucket policy, or expose credentials to clients.
+
+Before composition, provision a **private** bucket and configure
+`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and
+`FOUNDRY_ARTIFACT_BUCKET` as server-side secrets. Bucket provisioning,
+storage policy review, database migrations, and service deployment are
+separate operational actions. The adapter is not production-ready until
+integration tests verify the chosen bucket policy, service role and object
+retention behavior in the target Supabase project.
+
 ## Consequences
 
 The internal gateway can host the concrete Gazette stage handlers through one tenant-scoped Foundry facade instead of an unscoped filesystem-backed runtime. The durable worker has a distinct authenticated gateway client path, separating machine-to-machine worker identity from the legacy GIS service token. Production readiness remains contingent on deployment-specific identity, storage, network-provider and process configuration, plus controlled end-to-end verification.
