@@ -46,7 +46,7 @@ class FakeFoundry:
         return self.contents[(record["artifact_id"], record["version"])]
 
 
-def _seed_stops(foundry):
+def _seed_stops(foundry, job_id):
     stops = {
         "type": "FeatureCollection",
         "features": [
@@ -63,7 +63,7 @@ def _seed_stops(foundry):
         format_name="geojson",
         spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
                  "geometry_types": ["Point"]},
-        metadata={"artifact_role": "gazette_route_stops"},
+        metadata={"artifact_role": "gazette_route_stops", "job_id": job_id, "route_id": "GN16879-01", "direction": "outbound"},
     )
     return {
         "artifact_id": record["artifact_id"], "version": record["version"],
@@ -89,7 +89,7 @@ def _parsed_route():
     }
 
 
-def _seed_parsed_route(foundry, parsed=None):
+def _seed_parsed_route(foundry, job_id, parsed=None):
     record = foundry.store_artifact(
         artifact_id="parsed-route",
         version="1.0.0",
@@ -102,7 +102,7 @@ def _seed_parsed_route(foundry, parsed=None):
         created_by="worker-a",
         media_type="application/json",
         format_name="json",
-        metadata={"artifact_role": "gazette_parsed_route_direction"},
+        metadata={"artifact_role": "gazette_parsed_route_direction", "job_id": job_id, "route_id": "GN16879-01", "direction": "outbound"},
     )
     return {
         "artifact_id": record["artifact_id"],
@@ -125,8 +125,8 @@ def _overpass_response():
 
 def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
     foundry = FakeFoundry()
-    stops_ref = _seed_stops(foundry)
-    parsed_ref = _seed_parsed_route(foundry)
+    stops_ref = _seed_stops(foundry, "job-123")
+    parsed_ref = _seed_parsed_route(foundry, "job-123")
     calls = []
 
     def transport(endpoint, payload, timeout, user_agent):
@@ -175,8 +175,8 @@ def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
 
 def test_empty_osm_place_result_is_preserved_as_an_unresolved_gazetteer():
     foundry = FakeFoundry()
-    stops_ref = _seed_stops(foundry)
-    parsed_ref = _seed_parsed_route(foundry)
+    stops_ref = _seed_stops(foundry, "job-124")
+    parsed_ref = _seed_parsed_route(foundry, "job-124")
     handler = create_gazette_place_acquisition_handler(
         overpass_transport=lambda *_: json.dumps({"elements": []}).encode()
     )
@@ -196,8 +196,8 @@ def test_empty_osm_place_result_is_preserved_as_an_unresolved_gazetteer():
 
 def test_place_acquisition_rejects_invalid_stop_artifact_before_external_request():
     foundry = FakeFoundry()
-    stops_ref = _seed_stops(foundry)
-    parsed_ref = _seed_parsed_route(foundry)
+    stops_ref = _seed_stops(foundry, "job-125")
+    parsed_ref = _seed_parsed_route(foundry, "job-125")
     record = foundry.get_artifact(stops_ref["artifact_id"], stops_ref["version"])
     invalid = json.loads(foundry.read_artifact(record))
     invalid["features"][0]["geometry"]["coordinates"][0] = 999
@@ -239,9 +239,9 @@ def test_named_user_route_stops_are_candidates_with_separate_provenance():
         format_name="geojson",
         spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
                  "geometry_types": ["Point"]},
-        metadata={"artifact_role": "gazette_route_stops"},
+        metadata={"artifact_role": "gazette_route_stops", "job_id": "job-126", "route_id": "GN16879-01", "direction": "outbound"},
     )
-    parsed_ref = _seed_parsed_route(foundry)
+    parsed_ref = _seed_parsed_route(foundry, "job-126")
     stops_ref = {
         "artifact_id": stops_record["artifact_id"],
         "version": stops_record["version"],
