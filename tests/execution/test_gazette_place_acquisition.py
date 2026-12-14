@@ -191,6 +191,7 @@ def test_empty_osm_place_result_is_preserved_as_an_unresolved_gazetteer():
 def test_place_acquisition_rejects_invalid_stop_artifact_before_external_request():
     foundry = FakeFoundry()
     stops_ref = _seed_stops(foundry)
+    parsed_ref = _seed_parsed_route(foundry)
     record = foundry.get_artifact(stops_ref["artifact_id"], stops_ref["version"])
     invalid = json.loads(foundry.read_artifact(record))
     invalid["features"][0]["geometry"]["coordinates"][0] = 999
@@ -207,7 +208,7 @@ def test_place_acquisition_rejects_invalid_stop_artifact_before_external_request
             scope=SimpleNamespace(job_id="job-125", worker_id="worker-a"),
             artifacts=None,
             request={"route_id": "GN16879-01", "direction": "outbound"},
-            checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
+            checkpoint={"parsed_route": _parsed_route(), "parsed_route_artifact": parsed_ref, "stops_artifact": stops_ref},
         )
     assert called == []
 
@@ -233,6 +234,7 @@ def test_named_user_route_stops_are_candidates_with_separate_provenance():
         spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
                  "geometry_types": ["Point"]},
     )
+    parsed_ref = _seed_parsed_route(foundry)
     stops_ref = {
         "artifact_id": stops_record["artifact_id"],
         "version": stops_record["version"],
@@ -246,7 +248,7 @@ def test_named_user_route_stops_are_candidates_with_separate_provenance():
         scope=SimpleNamespace(job_id="job-126", worker_id="worker-a"),
         artifacts=None,
         request={"route_id": "GN16879-01", "direction": "outbound"},
-        checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
+        checkpoint={"parsed_route": _parsed_route(), "parsed_route_artifact": parsed_ref, "stops_artifact": stops_ref},
     )
     gazetteer_ref = result["checkpoint_updates"]["gazetteer_artifact"]
     gazetteer_record = foundry.get_artifact(gazetteer_ref["artifact_id"], gazetteer_ref["version"])
