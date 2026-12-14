@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 from typing import Any
+from urllib.parse import quote
 
 from tessellatum_foundry.planning.gazette_route import resolve_place_references
 from tessellatum_foundry.sources.openstreetmap import (
@@ -53,6 +54,7 @@ def _store(
     rights: dict[str, Any],
     spatial: dict[str, Any] | None = None,
     extra_metadata: dict[str, Any] | None = None,
+    parent_refs: list[dict[str, str]] | None = None,
 ) -> dict[str, str]:
     record = foundry.store_artifact(
         artifact_id=artifact_id,
@@ -63,6 +65,7 @@ def _store(
         format_name=format_name,
         spatial=spatial,
         rights=rights,
+        parent_refs=parent_refs or [],
         metadata={
             "artifact_role": role,
             "job_id": job_id,
@@ -175,10 +178,14 @@ def create_gazette_place_acquisition_handler(
         osm_candidate_count = len(feature_collection["features"])
         # Named RouteTool stops are retained as explicitly user-supplied
         # candidates, never silently treated as authoritative OSM features.
-        for stop in stops["features"]:
+        for stop_index, stop in enumerate(stops["features"]):
             properties = stop.get("properties", {})
             if not isinstance(properties, dict):
                 continue
+            stop_id = stop.get("id", f"stop-{stop_index + 1}")
+            stop_id = str(stop_id).strip()
+            if not stop_id:
+                stop_id = f"stop-{stop_index + 1}"
             name = next(
                 (properties.get(key).strip() for key in ("name", "stop_name", "label")
                  if isinstance(properties.get(key), str) and properties[key].strip()),
@@ -188,13 +195,21 @@ def create_gazette_place_acquisition_handler(
                 continue
             feature_collection["features"].append({
                 "type": "Feature",
-                "id": f'route-stop/{stop["id"]}',
+                "id": f"route-stop/{stop_id}",
                 "geometry": stop["geometry"],
                 "properties": {
                     "name": name,
                     "source": "RouteTool user-supplied route stop",
-                    "source_uri": f'urn:tessellatum:route-stop:{scope.job_id}:{stop["id"]}',
-                    "source_version": "route-stop-snapshot",
+                    "source_uri": (
+                        "urn:tessellatum:route-stop:"
+                        + quote(scope.job_id, safe="")
+                        + ":"
+                        + quote(stop_id, safe="")
+                    ),
+                    "source_version": (
+                        f"{stops_reference['artifact_id']}@{stops_reference['version']}:"
+                        f"{stops_reference['checksum']}"
+                    ),
                     "licence": "user-supplied",
                     "attribution": "User-supplied RouteTool stop coordinates",
                     "feature_type": "user_supplied_route_stop",
@@ -226,6 +241,7 @@ def create_gazette_place_acquisition_handler(
         manifest = {
             **acquisition,
             "artifact_refs": [raw_ref],
+            "user_supplied_stop_artifact_ref": stops_reference,
         }
         manifest_ref = _store(
             foundry,
@@ -241,6 +257,7 @@ def create_gazette_place_acquisition_handler(
             acquisition_id=acquisition_id,
             rights=osm_rights,
             extra_metadata={"raw_artifact_ref": raw_ref},
+            parent_refs=[raw_ref],
         )
         gazetteer_ref = _store(
             foundry,
@@ -264,7 +281,9 @@ def create_gazette_place_acquisition_handler(
                 "user_supplied_stop_candidate_count": len(feature_collection["features"]) - osm_candidate_count,
                 "raw_artifact_ref": raw_ref,
                 "manifest_artifact_ref": manifest_ref,
+                "user_supplied_stop_artifact_ref": stops_reference,
             },
+            parent_refs=[raw_ref, manifest_ref, stops_reference],
         )
         resolved = resolve_place_references(parsed, feature_collection)
         parsed_ref = _store(
@@ -284,6 +303,10 @@ def create_gazette_place_acquisition_handler(
                 "parent_parsed_route_artifact": checkpoint.get("parsed_route_artifact"),
                 "gazetteer_artifact_ref": gazetteer_ref,
             },
+            parent_refs=[
+                checkpoint.get("parsed_route_artifact"),
+                gazetteer_ref,
+            ],
         )
         unresolved = []
         route = resolved.get("route", {})
