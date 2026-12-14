@@ -145,6 +145,9 @@ def create_gazette_place_acquisition_handler(
         parsed = checkpoint.get("parsed_route")
         if not isinstance(parsed, dict):
             raise ValueError("Parsed Gazette direction is missing before place acquisition.")
+        parsed_reference = checkpoint.get("parsed_route_artifact")
+        if not isinstance(parsed_reference, dict):
+            raise ValueError("Parsed route Artifact is missing before place acquisition.")
         stops_reference = checkpoint.get("stops_artifact")
         if not isinstance(stops_reference, dict):
             raise ValueError("Route stop Artifact is missing before place acquisition.")
@@ -304,7 +307,7 @@ def create_gazette_place_acquisition_handler(
                 "gazetteer_artifact_ref": gazetteer_ref,
             },
             parent_refs=[
-                checkpoint.get("parsed_route_artifact"),
+                parsed_reference,
                 gazetteer_ref,
             ],
         )
