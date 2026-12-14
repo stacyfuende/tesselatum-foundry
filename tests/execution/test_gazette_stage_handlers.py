@@ -5,7 +5,8 @@ import json
 import pytest
 
 from tessellatum_foundry.api.worker_identity import WorkerJobScope
-from tessellatum_foundry.execution.gazette_runtime_handlers import create_gazette_stage_handlers\nfrom tessellatum_foundry.execution.gazette_stage_handlers import (
+from tessellatum_foundry.execution.gazette_runtime_handlers import create_gazette_stage_handlers
+from tessellatum_foundry.execution.gazette_stage_handlers import (
     GazetteStageInputError,
     create_gazette_core_stage_handlers,
 )
