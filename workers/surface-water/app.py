@@ -68,7 +68,7 @@ def upload_signed(path: str, token: str, local_path: Path, mime: str) -> None:
     url = f"{SUPABASE_URL}/storage/v1/object/upload/sign/{BUCKET}/{encoded_path}?token={quote(token, safe='')}"
     headers = {"apikey": SUPABASE_KEY, "Content-Type": mime, "x-upsert": "false"}
     with httpx.Client(timeout=180) as client, local_path.open("rb") as stream:
-        response = client.post(url, headers=headers, content=stream)
+        response = client.put(url, headers=headers, content=stream)
         response.raise_for_status()
 
 
