@@ -163,7 +163,7 @@ def create_gazette_place_acquisition_handler(
         )
         acquisition = extract["acquisition"]
         acquisition_id = acquisition["acquisition_id"]
-        rights = {
+        osm_rights = {
             "license_id": "ODbL-1.0",
             "attribution": acquisition["attribution"],
             "source_uri": acquisition["attribution_url"],
@@ -171,6 +171,50 @@ def create_gazette_place_acquisition_handler(
                 "Preserve ODbL attribution and assess share-alike obligations for derived databases."
             ],
         }
+        feature_collection = extract["feature_collection"]
+        osm_candidate_count = len(feature_collection["features"])
+        # Named RouteTool stops are retained as explicitly user-supplied
+        # candidates, never silently treated as authoritative OSM features.
+        for stop in stops["features"]:
+            properties = stop.get("properties", {})
+            if not isinstance(properties, dict):
+                continue
+            name = next(
+                (properties.get(key).strip() for key in ("name", "stop_name", "label")
+                 if isinstance(properties.get(key), str) and properties[key].strip()),
+                None,
+            )
+            if not name:
+                continue
+            feature_collection["features"].append({
+                "type": "Feature",
+                "id": f'route-stop/{stop["id"]}',
+                "geometry": stop["geometry"],
+                "properties": {
+                    "name": name,
+                    "source": "RouteTool user-supplied route stop",
+                    "source_uri": f'urn:tessellatum:route-stop:{scope.job_id}:{stop["id"]}',
+                    "source_version": "route-stop-snapshot",
+                    "licence": "user-supplied",
+                    "attribution": "User-supplied RouteTool stop coordinates",
+                    "feature_type": "user_supplied_route_stop",
+                },
+            })
+        if osm_candidate_count:
+            place_rights = {
+                **osm_rights,
+                "additional_sources": [{
+                    "source_uri": "urn:tessellatum:route-tool:user-supplied-stops",
+                    "license_id": "user-supplied",
+                    "attribution": "User-supplied RouteTool stop coordinates",
+                }],
+            }
+        else:
+            place_rights = {
+                "source_uri": f"urn:tessellatum:route-stops:{scope.job_id}",
+                "license_id": "user-supplied",
+                "attribution": "User-supplied RouteTool stop coordinates",
+            }
         base = f"gazette-job-{scope.job_id}-places-{acquisition_id}"
         raw_ref = _store(
             foundry,
@@ -184,7 +228,7 @@ def create_gazette_place_acquisition_handler(
             route_id=request["route_id"],
             direction=request["direction"],
             acquisition_id=acquisition_id,
-            rights=rights,
+            rights=osm_rights,
         )
         manifest = {
             **acquisition,
@@ -202,13 +246,13 @@ def create_gazette_place_acquisition_handler(
             route_id=request["route_id"],
             direction=request["direction"],
             acquisition_id=acquisition_id,
-            rights=rights,
+            rights=osm_rights,
             extra_metadata={"raw_artifact_ref": raw_ref},
         )
         gazetteer_ref = _store(
             foundry,
             artifact_id=f"{base}-gazetteer",
-            content=_canonical_json(extract["feature_collection"]),
+            content=_canonical_json(feature_collection),
             created_by=scope.worker_id,
             media_type=_ROUTE_MEDIA,
             format_name="Foundry Gazette Place Gazetteer FeatureCollection",
@@ -217,17 +261,17 @@ def create_gazette_place_acquisition_handler(
             route_id=request["route_id"],
             direction=request["direction"],
             acquisition_id=acquisition_id,
-            rights=rights,
+            rights=place_rights,
             spatial={"kind": "vector", "crs": _WGS84, "geometry_types": ["Point"]},
             extra_metadata={
                 "source_timestamp": acquisition.get("source_timestamp"),
                 "requested_place_names": names,
-                "candidate_feature_count": len(extract["feature_collection"]["features"]),
+                "candidate_feature_count": len(feature_collection["features"]),\n                "osm_candidate_feature_count": osm_candidate_count,\n                "user_supplied_stop_candidate_count": len(feature_collection["features"]) - osm_candidate_count,
                 "raw_artifact_ref": raw_ref,
                 "manifest_artifact_ref": manifest_ref,
             },
         )
-        resolved = resolve_place_references(parsed, extract["feature_collection"])
+        resolved = resolve_place_references(parsed, feature_collection)
         parsed_ref = _store(
             foundry,
             artifact_id=f"gazette-job-{scope.job_id}-parsed-with-place-candidates",
@@ -269,7 +313,7 @@ def create_gazette_place_acquisition_handler(
                 "place_gazetteer_acquisition": {
                     "acquisition_id": acquisition_id,
                     "requested_place_names": names,
-                    "candidate_feature_count": len(extract["feature_collection"]["features"]),
+                    "candidate_feature_count": len(feature_collection["features"]),
                     "unresolved_place_names": [item for item in unresolved if isinstance(item, str)],
                     "area_of_interest_wgs84": acquisition["area_of_interest_wgs84"],
                     "status": "acquired_for_human_review",
