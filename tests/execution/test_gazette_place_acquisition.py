@@ -88,6 +88,23 @@ def _parsed_route():
     }
 
 
+def _seed_parsed_route(foundry, parsed=None):
+    record = foundry.store_artifact(
+        artifact_id="parsed-route",
+        version="1.0.0",
+        content=json.dumps(parsed or _parsed_route()).encode(),
+        created_by="worker-a",
+        media_type="application/json",
+        format_name="json",
+        metadata={"artifact_role": "gazette_parsed_route_direction"},
+    )
+    return {
+        "artifact_id": record["artifact_id"],
+        "version": record["version"],
+        "checksum": record["checksum"]["value"],
+    }
+
+
 def _overpass_response():
     return json.dumps({
         "osm3s": {"timestamp_osm_base": "2026-12-12T10:00:00Z"},
@@ -103,6 +120,7 @@ def _overpass_response():
 def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
     foundry = FakeFoundry()
     stops_ref = _seed_stops(foundry)
+    parsed_ref = _seed_parsed_route(foundry)
     calls = []
 
     def transport(endpoint, payload, timeout, user_agent):
@@ -119,7 +137,7 @@ def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
         scope=SimpleNamespace(job_id="job-123", worker_id="worker-a"),
         artifacts=None,
         request={"route_id": "GN16879-01", "direction": "outbound"},
-        checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
+        checkpoint={"parsed_route": _parsed_route(), "parsed_route_artifact": parsed_ref, "stops_artifact": stops_ref},
     )
 
     assert len(calls) == 1
@@ -152,6 +170,7 @@ def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
 def test_empty_osm_place_result_is_preserved_as_an_unresolved_gazetteer():
     foundry = FakeFoundry()
     stops_ref = _seed_stops(foundry)
+    parsed_ref = _seed_parsed_route(foundry)
     handler = create_gazette_place_acquisition_handler(
         overpass_transport=lambda *_: json.dumps({"elements": []}).encode()
     )
@@ -160,7 +179,7 @@ def test_empty_osm_place_result_is_preserved_as_an_unresolved_gazetteer():
         scope=SimpleNamespace(job_id="job-124", worker_id="worker-a"),
         artifacts=None,
         request={"route_id": "GN16879-01", "direction": "outbound"},
-        checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
+        checkpoint={"parsed_route": _parsed_route(), "parsed_route_artifact": parsed_ref, "stops_artifact": stops_ref},
     )
     assert result["outcome"] == "continue"
     assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["candidate_feature_count"] == 0
