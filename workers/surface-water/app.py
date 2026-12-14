@@ -17,7 +17,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pystac_client import Client
 from rasterio.enums import Resampling
-from rasterio.features import shapes
+from rasterio.features import rasterize, shapes
 from rasterio.transform import from_origin
 from rasterio.vrt import WarpedVRT
 from rasterio.windows import Window
@@ -143,9 +143,11 @@ def detect(item: Any, grid: tuple[str, rasterio.Affine, int, int, float]) -> lis
                         geom = shape(geom_json)
                         if geom.area < max(MIN_FEATURE_AREA_M2, resolution * resolution * 2):
                             continue
+                        component_mask = rasterize([(geom_json, 1)], out_shape=water.shape, transform=win_transform, fill=0, dtype="uint8").astype(bool)
+                        component_values = ndwi[component_mask & water]
                         results.append({
                             "geometry": geom,
-                            "ndwi_mean": float(np.nanmean(ndwi[water])),
+                            "ndwi_mean": float(component_values.mean()) if component_values.size else float("nan"),
                             "obs_date": item.datetime.date().isoformat() if item.datetime else None,
                             "scene_id": item.id,
                             "cloud_pct": float(item.properties.get("eo:cloud_cover", 100)),
