@@ -40,7 +40,7 @@ def test_put_uses_content_addressed_key_and_private_server_credentials():
     payload = b"immutable spatial artifact"
     expected = f"sha256/{hashlib.sha256(payload).hexdigest()[:2]}/{hashlib.sha256(payload).hexdigest()}"
     with patch(
-        "tessellatum_foundry.storage.supabase_object_store.urlopen",
+        "tessellatum_foundry.storage.supabase_object_store._open_no_redirect",
         return_value=Response(),
     ) as request:
         assert store().put(payload) == expected
@@ -56,7 +56,7 @@ def test_put_replays_existing_identical_content_after_conflict():
     key = f"sha256/{hashlib.sha256(payload).hexdigest()[:2]}/{hashlib.sha256(payload).hexdigest()}"
     conflict = HTTPError("https://example.supabase.co/object", 409, "Conflict", {}, BytesIO())
     with patch(
-        "tessellatum_foundry.storage.supabase_object_store.urlopen",
+        "tessellatum_foundry.storage.supabase_object_store._open_no_redirect",
         side_effect=[conflict, Response(payload)],
     ):
         assert store().put(payload) == key
@@ -66,7 +66,7 @@ def test_put_rejects_content_mismatch_at_existing_content_address():
     payload = b"requested object"
     conflict = HTTPError("https://example.supabase.co/object", 409, "Conflict", {}, BytesIO())
     with patch(
-        "tessellatum_foundry.storage.supabase_object_store.urlopen",
+        "tessellatum_foundry.storage.supabase_object_store._open_no_redirect",
         side_effect=[conflict, Response(b"different object")],
     ):
         with pytest.raises(SupabaseObjectStoreError, match="does not match"):
@@ -90,7 +90,7 @@ def test_put_rejects_empty_and_oversized_objects():
 def test_bucket_must_be_verified_private_before_use():
     private = b'{"id":"foundry-artifacts","public":false}'
     with patch(
-        "tessellatum_foundry.storage.supabase_object_store.urlopen",
+        "tessellatum_foundry.storage.supabase_object_store._open_no_redirect",
         return_value=Response(private),
     ) as request:
         store().assert_private_bucket()
@@ -98,7 +98,7 @@ def test_bucket_must_be_verified_private_before_use():
 
     public = b'{"id":"foundry-artifacts","public":true}'
     with patch(
-        "tessellatum_foundry.storage.supabase_object_store.urlopen",
+        "tessellatum_foundry.storage.supabase_object_store._open_no_redirect",
         return_value=Response(public),
     ):
         with pytest.raises(SupabaseObjectStoreError, match="not verified as private"):
