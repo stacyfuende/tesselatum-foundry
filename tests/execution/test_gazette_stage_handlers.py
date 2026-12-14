@@ -9,7 +9,7 @@ from tessellatum_foundry.execution.gazette_stage_handlers import (
     GazetteStageInputError,
     create_gazette_core_stage_handlers,
 )
-from tessellatum_foundry.local import LocalFoundry
+from tessellatum_foundry.local import LocalFoundry\nfrom tessellatum_foundry.planning.gazette_route import parse_gazette_route
 
 
 @pytest.fixture
@@ -59,22 +59,37 @@ def _store_gazetteer(foundry):
     }
 
 
+def _parsed_route():
+    return parse_gazette_route(
+        source={
+            "publication": "Kenya Gazette Vol. CXXVI No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        route={
+            "route_id": "GN16879-01",
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        outbound_text="Waiyaki Way",
+    )
+
+
 def _request():
     return {
         "route_id": "GN16879-01",
         "direction": "outbound",
-        "parsed_route": {
-            "route": {"route_id": "GN16879-01", "origin": "Kikuyu Town",
-                      "destination": "Eastleigh Section 3"},
-            "source": {"notice": "16879"},
-            "directions": [{
-                "direction": "outbound",
-                "instructions": [
-                    {"instruction_type": "road", "source_text": "Waiyaki Way",
-                     "normalized_text": "waiyaki way", "matches": [], "resolution_status": "unresolved"},
-                ],
-            }],
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
         },
+        "route": {
+            "route_id": "GN16879-01",
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "outbound_text": "Waiyaki Way",
         "stops": {
             "type": "FeatureCollection",
             "features": [
@@ -112,7 +127,7 @@ def test_route_candidate_rejects_non_point_stops(foundry, scope):
 def test_place_review_persists_queue_and_pauses_for_human_review(foundry, scope):
     gazetteer = _store_gazetteer(foundry)
     request = _request()
-    checkpoint = {"gazetteer_artifact": {
+    checkpoint = {"parsed_route": _parsed_route(), "gazetteer_artifact": {
         **gazetteer, "artifact_role": "place_gazetteer",
         "crs": {"authority": "EPSG", "code": 4326},
     }}
@@ -218,7 +233,7 @@ def test_place_review_preserves_empty_gazetteer_as_unresolved_entries(foundry, s
     }
     result = create_gazette_core_stage_handlers()["place_review"](
         foundry=foundry, scope=scope, artifacts=foundry.artifacts,
-        request=_request(), checkpoint={"gazetteer_artifact": reference},
+        request=_request(), checkpoint={"parsed_route": _parsed_route(), "gazetteer_artifact": reference},
     )
     assert result["outcome"] == "waiting_for_review"
     queue_ref = result["checkpoint_updates"]["place_review_queue"]
