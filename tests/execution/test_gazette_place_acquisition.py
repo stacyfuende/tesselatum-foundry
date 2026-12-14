@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from types import SimpleNamespace
 from urllib.parse import parse_qs
 
@@ -132,9 +133,9 @@ def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
     def transport(endpoint, payload, timeout, user_agent):
         query = parse_qs(payload.decode())["data"][0]
         calls.append(query)
-        assert "Kikuyu Town" in query
-        assert "Eastleigh Section 3" in query
-        assert "Waithaka" in query
+        assert re.escape("Kikuyu Town") in query
+        assert re.escape("Eastleigh Section 3") in query
+        assert re.escape("Waithaka") in query
         return _overpass_response()
 
     handler = create_gazette_place_acquisition_handler(overpass_transport=transport)
