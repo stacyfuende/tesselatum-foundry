@@ -4,7 +4,7 @@ import hashlib
 
 import pytest
 
-from tessellatum_foundry.execution.gazette_worker_process import (
+from tessellatum_foundry.execution.gazette_route_http_driver import FoundryRouteApiClient\nfrom tessellatum_foundry.execution.gazette_worker_process import (
     StaticWorkerPrincipalResolver,
     load_settings,
 )
@@ -56,3 +56,21 @@ def test_worker_resolver_uses_constant_identity_and_operation_allowlist():
 def test_worker_resolver_rejects_short_secret():
     with pytest.raises(ValueError):
         StaticWorkerPrincipalResolver(token="short", worker_id="worker")
+
+
+def test_plain_http_is_allowed_only_for_explicit_loopback_gateway():
+    token = "w" * 48
+    with pytest.raises(ValueError):
+        FoundryRouteApiClient("http://127.0.0.1:8765", token)
+    client = FoundryRouteApiClient(
+        "http://127.0.0.1:8765",
+        token,
+        allow_loopback_http=True,
+    )
+    assert client.base_url == "http://127.0.0.1:8765"
+    with pytest.raises(ValueError):
+        FoundryRouteApiClient(
+            "http://gateway.internal:8765",
+            token,
+            allow_loopback_http=True,
+        )
