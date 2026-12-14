@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from urllib.parse import parse_qs
 
@@ -184,8 +185,8 @@ def test_named_place_query_is_exact_name_and_route_bbox_scoped():
     assert 'node[~"^(?:name|name:en|official_name|alt_name)$"' in query
     assert 'way[~"^(?:name|name:en|official_name|alt_name)$"' in query
     assert 'relation[~"^(?:name|name:en|official_name|alt_name)$"' in query
-    assert "Kikuyu Town" in query
-    assert "Eastleigh Section 3" in query
+    assert re.escape("Kikuyu Town") in query
+    assert re.escape("Eastleigh Section 3") in query
     assert "36.75" in query and "-1.35" in query
     assert "highway" not in query
     assert "out center meta tags" in query
@@ -246,7 +247,7 @@ def test_named_place_acquisition_preserves_exact_candidates_and_osm_lineage():
     assert result["acquisition"]["licence"] == "Open Database License (ODbL) 1.0"
     assert result["raw_response"] == response
     assert "TessellatumFoundry" in calls[0][3]
-    assert "Kikuyu Town" in calls[0][1]
+    assert re.escape("Kikuyu Town") in calls[0][1]
 
 
 def test_named_place_acquisition_returns_explicit_empty_result_not_invented_candidates():
