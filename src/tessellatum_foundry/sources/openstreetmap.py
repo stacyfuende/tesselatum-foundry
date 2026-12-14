@@ -466,12 +466,12 @@ def build_named_place_query(place_names: list[str], bbox: BoundingBox) -> str:
     key_expression = "^(?:name|name:en|official_name|alt_name)$"
     area = bbox.overpass_tuple()
     return (
-        "[out:json][timeout:30];\\n"
-        "(\\n"
-        f'  node[~"{key_expression}"~"{expression}",i]({area});\\n'
-        f'  way[~"{key_expression}"~"{expression}",i]({area});\\n'
-        f'  relation[~"{key_expression}"~"{expression}",i]({area});\\n'
-        ");\\n"
+        "[out:json][timeout:30];\n"
+        "(\n"
+        f'  node[~"{key_expression}"~"{expression}",i]({area});\n'
+        f'  way[~"{key_expression}"~"{expression}",i]({area});\n'
+        f'  relation[~"{key_expression}"~"{expression}",i]({area});\n'
+        ");\n"
         "out center meta tags;"
     )
 
