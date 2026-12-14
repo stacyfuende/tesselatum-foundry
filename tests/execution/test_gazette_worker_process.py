@@ -4,7 +4,8 @@ import hashlib
 
 import pytest
 
-from tessellatum_foundry.execution.gazette_route_http_driver import FoundryRouteApiClient\nfrom tessellatum_foundry.execution.gazette_worker_process import (
+from tessellatum_foundry.execution.gazette_route_http_driver import FoundryRouteApiClient
+from tessellatum_foundry.execution.gazette_worker_process import (
     StaticWorkerPrincipalResolver,
     load_settings,
 )
