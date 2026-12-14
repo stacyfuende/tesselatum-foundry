@@ -116,7 +116,7 @@ class SupabaseStorageObjectStore:
             },
         )
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with _open_no_redirect(request, timeout=self.timeout) as response:
                 response.read(4096)
             return key
         except HTTPError as error:
@@ -147,7 +147,7 @@ class SupabaseStorageObjectStore:
         key = self._validate_key(object_key)
         request = Request(self._object_url(key), method="GET", headers=self._headers())
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with _open_no_redirect(request, timeout=self.timeout) as response:
                 content = response.read(self.max_object_bytes + 1)
         except HTTPError as error:
             raise SupabaseObjectStoreError(
