@@ -59,7 +59,7 @@ def _store_gazetteer(foundry):
     }
 
 
-def _request(gazetteer):
+def _request():
     return {
         "route_id": "GN16879-01",
         "direction": "outbound",
@@ -82,15 +82,13 @@ def _request(gazetteer):
                 {"type": "Feature", "id": "stop-2", "geometry": {"type": "Point", "coordinates": [36.9, -1.2]}, "properties": {}},
             ],
         },
-        "gazetteer_artifact": gazetteer,
     }
 
 
 def test_route_candidate_persists_direction_and_keeps_route_unapproved(foundry, scope):
-    gazetteer = _store_gazetteer(foundry)
     result = create_gazette_core_stage_handlers()["route_candidate"](
         foundry=foundry, scope=scope, artifacts=foundry.artifacts,
-        request=_request(gazetteer), checkpoint={},
+        request=_request(), checkpoint={},
     )
     assert result["outcome"] == "continue"
     assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
@@ -102,8 +100,7 @@ def test_route_candidate_persists_direction_and_keeps_route_unapproved(foundry, 
 
 
 def test_route_candidate_rejects_non_point_stops(foundry, scope):
-    gazetteer = _store_gazetteer(foundry)
-    request = _request(gazetteer)
+    request = _request()
     request["stops"]["features"][0]["geometry"]["type"] = "LineString"
     with pytest.raises(GazetteStageInputError, match="WGS84 Point"):
         create_gazette_core_stage_handlers()["route_candidate"](
@@ -114,7 +111,7 @@ def test_route_candidate_rejects_non_point_stops(foundry, scope):
 
 def test_place_review_persists_queue_and_pauses_for_human_review(foundry, scope):
     gazetteer = _store_gazetteer(foundry)
-    request = _request(gazetteer)
+    request = _request()
     checkpoint = {"gazetteer_artifact": {
         **gazetteer, "artifact_role": "place_gazetteer",
         "crs": {"authority": "EPSG", "code": 4326},
@@ -160,3 +157,34 @@ def test_road_review_rejects_wrong_artifact_role(foundry, scope):
             foundry=foundry, scope=scope, artifacts=foundry.artifacts,
             request={}, checkpoint={"road_review_queue": ref},
         )
+
+
+def test_route_candidate_parses_original_notice_text_inside_durable_job(foundry, scope):
+    request = {
+        "route_id": "GN16879-01",
+        "direction": "outbound",
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI—No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+            "page": "6279",
+        },
+        "route": {
+            "route_id": "GN16879-01",
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "outbound_text": "Kikuyu Road, Waithaka, Waiyaki Way",
+        "stops": _request()["stops"],
+    }
+    result = create_gazette_core_stage_handlers()["route_candidate"](
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint={},
+    )
+    assert result["outcome"] == "continue"
+    assert "gazetteer_artifact" not in result["checkpoint_updates"]
+    parsed = result["checkpoint_updates"]["parsed_route"]
+    assert parsed["source"]["notice_number"] == "16879"
+    assert [item["source_text"] for item in parsed["directions"][0]["instructions"]] == [
+        "Kikuyu Road", "Waithaka", "Waiyaki Way",
+    ]
