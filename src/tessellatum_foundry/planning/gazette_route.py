@@ -291,6 +291,8 @@ def resolve_place_references(
             "source": properties.get("source"),
             "source_version": properties.get("source_version"),
             "licence": properties.get("licence"),
+            "source_uri": properties.get("source_uri"),
+            "attribution": properties.get("attribution"),
             "feature_type": properties.get("feature_type", "place"),
         }
         for name in [canonical_name, *aliases]:
