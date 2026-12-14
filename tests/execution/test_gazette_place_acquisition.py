@@ -63,6 +63,7 @@ def _seed_stops(foundry):
         format_name="geojson",
         spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
                  "geometry_types": ["Point"]},
+        metadata={"artifact_role": "gazette_route_stops"},
     )
     return {
         "artifact_id": record["artifact_id"], "version": record["version"],
@@ -238,6 +239,7 @@ def test_named_user_route_stops_are_candidates_with_separate_provenance():
         format_name="geojson",
         spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
                  "geometry_types": ["Point"]},
+        metadata={"artifact_role": "gazette_route_stops"},
     )
     parsed_ref = _seed_parsed_route(foundry)
     stops_ref = {
