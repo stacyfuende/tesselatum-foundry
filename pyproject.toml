@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-foundry-network-route-api = "tessellatum_foundry.api.network_route:main"
+foundry-network-route-api = "tessellatum_foundry.api.network_route:main"\nfoundry-gazette-worker = "tessellatum_foundry.execution.gazette_worker_process:main"
 
 [project.optional-dependencies]
 dev = [
