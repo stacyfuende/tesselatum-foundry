@@ -26,7 +26,31 @@ Build a same-origin operator application with a backend-for-frontend (BFF) bound
 
 ## Identity-provider choice
 
-The codebase does not yet contain a production identity provider or a configured OIDC client. The implementation must remain provider-neutral until an identity provider is selected and its issuer, client registration, redirect URI and project-membership policy are configured. Do not ship a pretend login screen or a browser field for pasting bearer tokens.
+For the RouteTool/Gazette pilot, use the existing RouteTool Supabase Auth project.
+`SupabaseAuthPrincipalResolver` verifies each bearer token against that
+project's Auth `GET /auth/v1/user` endpoint, then allows only the exact
+server-configured owner UUID. It ignores `user_metadata` and all client-supplied
+tenant/project claims. The pilot's tenant and project IDs and allowed actions
+are server configuration, not JWT custom claims.
+
+Required server-side configuration:
+
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY` (the existing anon key is compatible)
+- `FOUNDRY_OPERATOR_USER_ID` (the owner UUID from Supabase Auth)
+- `FOUNDRY_TENANT_ID`
+- `FOUNDRY_PROJECT_ID`
+
+The resolver grants only Jobs create/read, Artifact read and Gazette review
+submit actions. It is owner-only and intentionally does not implement team
+membership. Adding other users requires a separate authoritative membership
+store and a reviewed authorization policy; do not widen the allowlist by
+reading `user_metadata`.
+
+The Next.js application remains the browser-facing BFF and must forward the
+verified user's access token server-side. The browser never receives Foundry
+service credentials. Do not ship a pretend login screen or a browser field for
+pasting bearer tokens.
 
 ## Persistence and hosting prerequisites
 
