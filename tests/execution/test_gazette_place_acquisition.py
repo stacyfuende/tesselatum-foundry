@@ -173,6 +173,7 @@ def test_place_acquisition_rejects_invalid_stop_artifact_before_external_request
     invalid = json.loads(foundry.read_artifact(record))
     invalid["features"][0]["geometry"]["coordinates"][0] = 999
     record["checksum"]["value"] = hashlib.sha256(json.dumps(invalid).encode()).hexdigest()
+    stops_ref["checksum"] = record["checksum"]["value"]
     foundry.contents[(record["artifact_id"], record["version"])] = json.dumps(invalid).encode()
     called = []
     handler = create_gazette_place_acquisition_handler(
