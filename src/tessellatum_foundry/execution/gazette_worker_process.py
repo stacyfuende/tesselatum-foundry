@@ -143,6 +143,7 @@ def run() -> None:
         service_role_key=settings.storage_key,
         bucket=settings.artifact_bucket,
     )
+    object_store.assert_private_bucket()
     from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
     network_route_worker = OpenRouteServiceAdapter(api_key=settings.ors_api_key)
 
