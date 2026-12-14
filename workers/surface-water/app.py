@@ -74,7 +74,7 @@ def upload_signed(path: str, token: str, local_path: Path, mime: str) -> None:
 
 def target_grid(bbox: list[float], area_km2: float) -> tuple[str, rasterio.Affine, int, int, float]:
     west, south, east, north = bbox
-    zone = int(((((west + east) / 2) + 180) % 360) / 6) + 1
+    zone = max(1, min(60, int(((((west + east) / 2) + 180) % 360) / 6) + 1))
     lat = (south + north) / 2
     crosses_zone = int((west + 180) / 6) != int((east + 180) / 6)
     epsg = 6933 if crosses_zone or area_km2 > 20000 or abs(lat) > 70 else (32600 + zone if lat >= 0 else 32700 + zone)
@@ -157,10 +157,8 @@ def detect(item: Any, grid: tuple[str, rasterio.Affine, int, int, float]) -> lis
 
 def write_output(features: list[dict[str, Any]], output_format: str, grid: tuple[str, rasterio.Affine, int, int, float], workdir: Path) -> tuple[Path, str, int]:
     crs, _, _, _, resolution = grid
-    if not features:
-        raise RuntimeError("No candidate water features passed the detection and minimum-area filters.")
-    merged = unary_union([f["geometry"] for f in features])
-    geoms = list(merged.geoms) if hasattr(merged, "geoms") else [merged]
+    merged = unary_union([f["geometry"] for f in features]) if features else None
+    geoms = list(merged.geoms) if merged is not None and hasattr(merged, "geoms") else ([merged] if merged is not None else [])
     records = []
     for i, geom in enumerate(geoms, 1):
         if geom.is_empty or geom.area < max(MIN_FEATURE_AREA_M2, resolution * resolution * 2):
@@ -176,9 +174,13 @@ def write_output(features: list[dict[str, Any]], output_format: str, grid: tuple
             "pixel_m": round(resolution, 2),
             "geometry": geom,
         })
-    if not records:
-        raise RuntimeError("No mapped features remained after geometry validation.")
-    gdf = gpd.GeoDataFrame(records, geometry="geometry", crs=crs).to_crs("EPSG:4326")
+    if records:
+        gdf = gpd.GeoDataFrame(records, geometry="geometry", crs=crs).to_crs("EPSG:4326")
+    else:
+        gdf = gpd.GeoDataFrame({
+            "candidate_id": [], "area_m2": [], "ndwi_mean": [], "obs_date": [],
+            "source": [], "ndwi_min": [], "pixel_m": []
+        }, geometry=gpd.GeoSeries([], crs=crs), crs=crs).to_crs("EPSG:4326")
     if output_format == "geojson":
         path = workdir / "surface_water_candidates.geojson"
         gdf.to_file(path, driver="GeoJSON", engine="pyogrio")
