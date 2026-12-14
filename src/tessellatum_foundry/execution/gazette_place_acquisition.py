@@ -157,6 +157,13 @@ def create_gazette_place_acquisition_handler(
         canonical_checksum = stops_record.get("checksum", {}).get("value")
         if canonical_checksum != stops_reference.get("checksum"):
             raise ValueError("Route stop Artifact checksum does not match its checkpoint reference.")
+        spatial = stops_record.get("spatial", {})
+        if (
+            not isinstance(spatial, dict)
+            or spatial.get("crs") != _WGS84
+            or "Point" not in spatial.get("geometry_types", [])
+        ):
+            raise ValueError("Route stop Artifact must declare WGS84 Point geometry.")
         stops = json.loads(foundry.read_artifact(stops_record).decode("utf-8"))
         bbox = _stops_bbox(stops)
         names = _place_names(parsed)
