@@ -188,3 +188,40 @@ def test_route_candidate_parses_original_notice_text_inside_durable_job(foundry,
     assert [item["source_text"] for item in parsed["directions"][0]["instructions"]] == [
         "Kikuyu Road", "Waithaka", "Waiyaki Way",
     ]
+
+
+def test_place_review_preserves_empty_gazetteer_as_unresolved_entries(foundry, scope):
+    empty = foundry.store_artifact(
+        artifact_id="places.empty",
+        version="1.0.0",
+        content=b'{"type":"FeatureCollection","features":[]}',
+        created_by="worker-a",
+        media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+        format_name="geojson",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                 "geometry_types": ["Point"]},
+        rights={
+            "source_uri": "https://www.openstreetmap.org/copyright",
+            "license_id": "ODbL-1.0",
+            "attribution": "© OpenStreetMap contributors",
+        },
+        metadata={"artifact_role": "place_gazetteer"},
+    )
+    reference = {
+        "artifact_id": empty["artifact_id"],
+        "version": empty["version"],
+        "checksum": empty["checksum"]["value"],
+        "artifact_role": "place_gazetteer",
+        "crs": {"authority": "EPSG", "code": 4326},
+    }
+    result = create_gazette_core_stage_handlers()["place_review"](
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=_request(), checkpoint={"gazetteer_artifact": reference},
+    )
+    assert result["outcome"] == "waiting_for_review"
+    queue_ref = result["checkpoint_updates"]["place_review_queue"]
+    queue_record = foundry.get_artifact(queue_ref["artifact_id"], queue_ref["version"])
+    queue = json.loads(foundry.read_artifact(queue_record))
+    assert queue["route_approval_status"] == "not_approved"
+    assert {entry["status"] for entry in queue["entries"]} == {"unresolved"}
+    assert all(entry["candidates"] == [] for entry in queue["entries"])
