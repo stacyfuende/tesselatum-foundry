@@ -87,8 +87,7 @@ non-superuser PostgreSQL role without `BYPASSRLS`; grant only the required
 schema/table privileges. Validate RLS using that exact role before any
 production data is processed.
 
-The configured Storage bucket must be private. The worker verifies the bucket metadata at startup and fails closed if the bucket is public or cannot be verified. The service-role key is
-restricted to this server process; it must never be included in a browser
+The configured Storage bucket must be private. The worker verifies the bucket metadata at startup and fails closed if the bucket is public or cannot be verified. The service-role key is restricted to this server process; it must never be included in a browser
 bundle or RouteTool client response. Configure retention, backups and
 region/data-residency policy before use.
 
@@ -102,8 +101,13 @@ region/data-residency policy before use.
   and provider responses are not written to logs.
 - The default runtime root is temporary and contains no authoritative Artifact
   bytes. PostgreSQL and private object storage are authoritative.
-- The process is intended for a background-worker service, not a public web
-  service. Its loopback gateway has no public ingress.
+- `foundry-gazette-worker` is a private worker process. `foundry-gazette-operator`
+  is a web service with one public, owner-authenticated API gateway; the Jobs,
+  Artifact, review and worker-gateway listeners remain on loopback.
+- The combined operator runtime can be hosted in the existing free Render web
+  service for a controlled pilot, but free services sleep after inactivity.
+  It is not an always-on worker or a production execution guarantee. Long
+  processing stages must remain bounded and recoverable through durable leases.
 
 ## Deployment gate
 
