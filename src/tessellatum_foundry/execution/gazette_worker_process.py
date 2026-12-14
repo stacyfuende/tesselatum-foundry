@@ -318,9 +318,16 @@ def run(*, serve_operator: bool = False) -> None:
         _LOG.info("Gazette worker started; internal gateway and domain APIs are loopback-only.")
         if serve_operator:
             _LOG.info("Owner-authenticated operator API is listening on the configured public port.")
+        last_lease_recovery = 0.0
 
         while not stop.is_set():
             try:
+                now = time.monotonic()
+                if now - last_lease_recovery >= 30:
+                    recovered = jobs.recover_expired_leases(limit=50)
+                    if recovered:
+                        _LOG.info("Recovered %s expired Gazette Job lease(s).", len(recovered))
+                    last_lease_recovery = now
                 result = worker.run_once()
                 if result is None:
                     stop.wait(settings.poll_seconds)
