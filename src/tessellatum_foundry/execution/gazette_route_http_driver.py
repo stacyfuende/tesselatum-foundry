@@ -10,9 +10,19 @@ import json
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from tessellatum_foundry.execution.gazette_route_operation import GazetteStageResult
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # The worker credential must never be forwarded to a redirect host.
+        return None
+
+
+def _open_no_redirect(request: Request, timeout: float):
+    return build_opener(_NoRedirectHandler()).open(request, timeout=timeout)
 
 
 class GazetteRouteServiceError(RuntimeError):
@@ -70,7 +80,7 @@ class FoundryRouteApiClient:
             },
         )
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with _open_no_redirect(request, timeout=self.timeout) as response:
                 document = json.loads(response.read(8 * 1024 * 1024 + 1).decode("utf-8"))
         except HTTPError as error:
             # Never propagate response headers or credentials into Job events.
