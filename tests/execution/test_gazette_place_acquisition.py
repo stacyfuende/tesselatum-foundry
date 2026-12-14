@@ -188,3 +188,56 @@ def test_place_acquisition_rejects_invalid_stop_artifact_before_external_request
             checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
         )
     assert called == []
+
+
+def test_named_user_route_stops_are_candidates_with_separate_provenance():
+    foundry = FakeFoundry()
+    stops = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "id": "terminal-a",
+             "geometry": {"type": "Point", "coordinates": [36.8, -1.3]},
+             "properties": {"name": "Kikuyu Town"}},
+            {"type": "Feature", "id": "terminal-b",
+             "geometry": {"type": "Point", "coordinates": [36.9, -1.2]},
+             "properties": {"stop_name": "Eastleigh Section 3"}},
+        ],
+    }
+    stops_record = foundry.store_artifact(
+        artifact_id="named-stops", version="1.0.0",
+        content=json.dumps(stops).encode(), created_by="owner",
+        media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+        format_name="geojson",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                 "geometry_types": ["Point"]},
+    )
+    stops_ref = {
+        "artifact_id": stops_record["artifact_id"],
+        "version": stops_record["version"],
+        "checksum": stops_record["checksum"]["value"],
+    }
+    handler = create_gazette_place_acquisition_handler(
+        overpass_transport=lambda *_: json.dumps({"elements": []}).encode()
+    )
+    result = handler(
+        foundry=foundry,
+        scope=SimpleNamespace(job_id="job-126", worker_id="worker-a"),
+        artifacts=None,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
+    )
+    gazetteer_ref = result["checkpoint_updates"]["gazetteer_artifact"]
+    gazetteer_record = foundry.get_artifact(gazetteer_ref["artifact_id"], gazetteer_ref["version"])
+    gazetteer = json.loads(foundry.read_artifact(gazetteer_record))
+    assert [feature["id"] for feature in gazetteer["features"]] == [
+        "route-stop/terminal-a", "route-stop/terminal-b",
+    ]
+    assert gazetteer_record["rights"]["license_id"] == "user-supplied"
+    assert gazetteer["features"][0]["properties"]["source_uri"].startswith(
+        "urn:tessellatum:route-stop:"
+    )
+    parsed_ref = result["checkpoint_updates"]["parsed_route_artifact"]
+    parsed_record = foundry.get_artifact(parsed_ref["artifact_id"], parsed_ref["version"])
+    parsed = json.loads(foundry.read_artifact(parsed_record))
+    assert parsed["route"]["place_resolution"]["origin"]["matches"][0]["source_id"] == "route-stop/terminal-a"
+    assert parsed["route"]["place_resolution"]["destination"]["matches"][0]["source_id"] == "route-stop/terminal-b"
