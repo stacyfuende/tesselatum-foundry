@@ -21,22 +21,31 @@ def _upstream_for(method: str, path: str) -> str | None:
     """Return one fixed internal upstream for an exact method/path family."""
     parsed = urlsplit(path)
     pathname = parsed.path
+    parts = pathname.split("/")
     if method == "GET":
-        if pathname == "/v1/jobs" or (
-            pathname.startswith("/v1/jobs/")
-            and pathname.count("/") in {3, 4}
-            and not pathname.endswith("/review")
+        if pathname == "/v1/jobs":
+            return "jobs"
+        if (
+            len(parts) == 4 and parts[1:3] == ["v1", "jobs"]
+            and parts[3] and parts[3] not in {".", ".."}
         ):
             return "jobs"
         if (
-            pathname.startswith("/v1/artifacts/")
-            and pathname.endswith("/content")
-            and len(pathname.split("/")) == 6
+            len(parts) == 5 and parts[1:3] == ["v1", "jobs"]
+            and parts[3] and parts[4] == "events"
+        ):
+            return "jobs"
+        if (
+            len(parts) == 6 and parts[1:3] == ["v1", "artifacts"]
+            and parts[3] and parts[4] and parts[5] == "content"
         ):
             return "artifacts"
     if method == "POST":
-        if pathname == "/v1/jobs" or (
-            pathname.startswith("/v1/jobs/") and pathname.endswith("/review")
+        if pathname == "/v1/jobs":
+            return "jobs"
+        if (
+            len(parts) == 5 and parts[1:3] == ["v1", "jobs"]
+            and parts[3] and parts[4] == "review"
         ):
             return "jobs"
         if pathname == "/v1/reviews/decisions":
