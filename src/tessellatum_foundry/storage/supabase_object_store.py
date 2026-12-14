@@ -10,13 +10,23 @@ import json
 import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _BUCKET = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
 
 class SupabaseObjectStoreError(RuntimeError):
     """A bounded request to private Supabase Storage failed."""
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Never forward the Supabase service-role credential to a redirect host.
+        return None
+
+
+def _open_no_redirect(request: Request, timeout: float):
+    return build_opener(_NoRedirectHandler()).open(request, timeout=timeout)
 
 
 class SupabaseStorageObjectStore:
@@ -67,7 +77,7 @@ class SupabaseStorageObjectStore:
             headers=self._headers() | {"Accept": "application/json"},
         )
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with _open_no_redirect(request, timeout=self.timeout) as response:
                 payload = response.read(64 * 1024 + 1)
         except HTTPError as error:
             raise SupabaseObjectStoreError(
