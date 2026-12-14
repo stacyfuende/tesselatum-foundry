@@ -255,8 +255,8 @@ def resolve_place_references(
     if not isinstance(gazetteer, dict) or gazetteer.get("type") != "FeatureCollection":
         raise GazetteRouteError("gazetteer must be a GeoJSON FeatureCollection.")
     features = gazetteer.get("features")
-    if not isinstance(features, list) or not features:
-        raise GazetteRouteError("gazetteer.features must be a non-empty list.")
+    if not isinstance(features, list):
+        raise GazetteRouteError("gazetteer.features must be a list.")
 
     index: dict[str, list[dict[str, Any]]] = {}
     for position, feature in enumerate(features):
