@@ -1,0 +1,83 @@
+# Gazette worker process runtime
+
+The repository now includes a single-process worker composition at
+`tessellatum_foundry.execution.gazette_worker_process`. It starts the
+loopback-only worker gateway and polls durable Jobs in the same process. The
+gateway is not exposed as a public HTTP service.
+
+## Runtime topology
+
+- The process claims Jobs through `PostgresJobRepository`.
+- It sends each stage to a gateway bound only to `127.0.0.1`.
+- The gateway resolves a server-side machine secret, verifies the live Job
+  claim, and derives tenant/project scope from the claimed database row.
+- Each stage gets a new tenant-scoped Foundry facade with PostgreSQL Artifact,
+  Run and Definition repositories.
+- Artifact bytes are stored in a private Supabase Storage bucket using the
+  immutable SHA-256 object adapter.
+- Route-first OSM acquisition uses the registered OpenRouteService adapter
+  and bounded Overpass transport. The stage handlers remain the authority
+  for which way IDs may be requested and what evidence is retained.
+
+The internal HTTP hop uses unencrypted HTTP only over loopback. No worker
+gateway listener is bound to a public interface. The route service client
+continues to require HTTPS for non-loopback URLs.
+
+## Required environment
+
+Configure these as server-side secrets or protected environment values:
+
+| Setting | Purpose |
+| --- | --- |
+| `FOUNDRY_DATABASE_URL` | PostgreSQL conninfo for the restricted Foundry runtime role |
+| `SUPABASE_URL` | Supabase project origin |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only Storage credential |
+| `FOUNDRY_ARTIFACT_BUCKET` | Existing private Storage bucket |
+| `ORS_API_KEY` | OpenRouteService provider credential |
+| `FOUNDRY_WORKER_TOKEN` | Random machine credential, at least 32 characters |
+| `FOUNDRY_WORKER_ID` | Stable worker identity |
+
+Optional settings: `FOUNDRY_WORKER_POLL_SECONDS` (0.25–30 seconds),
+`FOUNDRY_INTERNAL_GATEWAY_PORT` (default 8765),
+`FOUNDRY_POSTGRES_POOL_MAX` (1–8),
+`FOUNDRY_RUNTIME_ROOT`, and `FOUNDRY_OVERPASS_ENDPOINT` (HTTPS only).
+
+Install with `pip install '.[gazette-worker]'` and run
+`foundry-gazette-worker`. The process fails closed when required settings
+are absent or invalid. It does not run schema migrations, create a bucket,
+change Storage policies, or provision database roles.
+
+## Database and bucket prerequisites
+
+The database must already have the reviewed Foundry migrations for durable
+Jobs, stage effects, Artifacts, Runs and Definitions. Use a dedicated
+non-superuser PostgreSQL role without `BYPASSRLS`; grant only the required
+schema/table privileges. Validate RLS using that exact role before any
+production data is processed.
+
+The configured Storage bucket must be private. The service-role key is
+restricted to this server process; it must never be included in a browser
+bundle or RouteTool client response. Configure retention, backups and
+region/data-residency policy before use.
+
+## Operational limits
+
+- The worker claims one Job and advances at most one stage per claim.
+- Job and stage-effect leases remain durable in PostgreSQL.
+- A gateway stage outcome that becomes ambiguous is quarantined for
+  reconciliation; it is not blindly repeated.
+- Worker errors are logged by exception type only; credentials, request bodies
+  and provider responses are not written to logs.
+- The default runtime root is temporary and contains no authoritative Artifact
+  bytes. PostgreSQL and private object storage are authoritative.
+- The process is intended for a background-worker service, not a public web
+  service. Its loopback gateway has no public ingress.
+
+## Deployment gate
+
+This is an executable composition, not proof of a configured environment.
+Before a live run, verify the migration set and restricted database role,
+private bucket access, Supabase Storage upload/read behavior, secret rotation,
+provider quotas, OSM attribution/ODbL handling, monitoring and a controlled
+end-to-end test using a non-production project. Do not run it against the
+Nairobi Gazette pilot until those checks pass.
