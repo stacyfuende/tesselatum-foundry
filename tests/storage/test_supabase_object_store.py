@@ -87,7 +87,31 @@ def test_put_rejects_empty_and_oversized_objects():
         store(max_object_bytes=3).put(b"four")
 
 
+def test_bucket_must_be_verified_private_before_use():
+    private = b'{"id":"foundry-artifacts","public":false}'
+    with patch(
+        "tessellatum_foundry.storage.supabase_object_store.urlopen",
+        return_value=Response(private),
+    ) as request:
+        store().assert_private_bucket()
+    assert request.call_args.args[0].full_url.endswith("/storage/v1/bucket/foundry-artifacts")
+
+    public = b'{"id":"foundry-artifacts","public":true}'
+    with patch(
+        "tessellatum_foundry.storage.supabase_object_store.urlopen",
+        return_value=Response(public),
+    ):
+        with pytest.raises(SupabaseObjectStoreError, match="not verified as private"):
+            store().assert_private_bucket()
+
+
 def test_configuration_requires_https_private_bucket_and_server_key():
+    with pytest.raises(ValueError):
+        SupabaseStorageObjectStore(
+            supabase_url="https://example.supabase.co/storage",
+            service_role_key="s" * 40,
+            bucket="foundry-artifacts",
+        )
     with pytest.raises(ValueError):
         SupabaseStorageObjectStore(
             supabase_url="http://example.supabase.co",
