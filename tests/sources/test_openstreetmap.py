@@ -12,8 +12,7 @@ from tessellatum_foundry.sources.openstreetmap import (
     acquire_current_roads,
     build_overpass_query,
     build_overpass_way_ids_query,
-    acquire_current_ways,
-)
+    acquire_current_ways,\n    acquire_named_place_candidates,\n    build_named_place_query,\n)
 
 
 def _response() -> bytes:
@@ -172,3 +171,100 @@ def test_route_scoped_acquisition_records_requested_missing_and_returned_ids():
     assert result.feature_collection["features"][1]["properties"]["route_way_requested"] is False
     assert result.feature_collection["features"][1]["properties"]["restriction_member_support"] is True
     assert result.restriction_relations[0]["id"] == 200
+
+
+def test_named_place_query_is_exact_name_and_route_bbox_scoped():
+    query = build_named_place_query(
+        ["Kikuyu Town", "Eastleigh Section 3"],
+        BoundingBox(36.75, -1.35, 36.9, -1.2),
+    )
+    assert 'node[~"^(?:name|name:en|official_name|alt_name)$"' in query
+    assert 'way[~"^(?:name|name:en|official_name|alt_name)$"' in query
+    assert 'relation[~"^(?:name|name:en|official_name|alt_name)$"' in query
+    assert "Kikuyu Town" in query
+    assert "Eastleigh Section 3" in query
+    assert "36.75" in query and "-1.35" in query
+    assert "highway" not in query
+    assert "out center meta tags" in query
+    with pytest.raises(ValueError):
+        build_named_place_query([""], BoundingBox(36.75, -1.35, 36.9, -1.2))
+    with pytest.raises(ValueError):
+        build_named_place_query(["x"] * 101, BoundingBox(36.75, -1.35, 36.9, -1.2))
+
+
+def test_named_place_acquisition_preserves_exact_candidates_and_osm_lineage():
+    response = json.dumps({
+        "osm3s": {"timestamp_osm_base": "2026-12-12T10:00:00Z"},
+        "elements": [
+            {
+                "type": "node", "id": 1, "version": 4,
+                "timestamp": "2026-12-12T09:00:00Z",
+                "lat": -1.30, "lon": 36.80,
+                "tags": {"name": "Kikuyu Town", "place": "town"},
+            },
+            {
+                "type": "way", "id": 2, "version": 8,
+                "timestamp": "2026-12-12T09:10:00Z",
+                "center": {"lat": -1.25, "lon": 36.85},
+                "tags": {"name": "Eastleigh Section 3", "name:en": "Eastleigh Section 3", "amenity": "market"},
+            },
+            {
+                "type": "relation", "id": 3, "version": 2,
+                "timestamp": "2026-12-12T09:20:00Z",
+                "center": {"lat": -1.28, "lon": 36.82},
+                "tags": {"name": "Waithaka", "place": "suburb"},
+            },
+            {
+                "type": "node", "id": 4,
+                "lat": -1.31, "lon": 36.81,
+                "tags": {"name": "Different Place"},
+            },
+        ],
+    }).encode()
+    calls = []
+    def transport(endpoint, payload, timeout, user_agent):
+        calls.append((endpoint, parse_qs(payload.decode())["data"][0], timeout, user_agent))
+        return response
+
+    result = acquire_named_place_candidates(
+        ["Kikuyu Town", "Eastleigh Section 3", "Waithaka"],
+        BoundingBox(36.75, -1.35, 36.9, -1.2),
+        transport=transport,
+        retrieved_at=datetime(2026, 12, 12, 10, 5, tzinfo=UTC),
+    )
+    features = result["feature_collection"]["features"]
+    assert [item["id"] for item in features] == ["node/1", "way/2", "relation/3"]
+    assert features[0]["geometry"]["coordinates"] == [36.8, -1.3]
+    assert features[1]["geometry"]["coordinates"] == [36.85, -1.25]
+    assert features[1]["properties"]["feature_type"] == "market"
+    assert features[1]["properties"]["osm_version"] == 8
+    assert result["acquisition"]["candidate_feature_count"] == 3
+    assert result["acquisition"]["source_timestamp"] == "2026-12-12T10:00:00Z"
+    assert result["acquisition"]["licence"] == "Open Database License (ODbL) 1.0"
+    assert result["raw_response"] == response
+    assert "TessellatumFoundry" in calls[0][3]
+    assert "Kikuyu Town" in calls[0][1]
+
+
+def test_named_place_acquisition_returns_explicit_empty_result_not_invented_candidates():
+    response = json.dumps({"elements": []}).encode()
+    result = acquire_named_place_candidates(
+        ["Missing Terminal"],
+        BoundingBox(36.75, -1.35, 36.9, -1.2),
+        transport=lambda *_: response,
+    )
+    assert result["feature_collection"]["features"] == []
+    assert result["acquisition"]["candidate_feature_count"] == 0
+    assert result["acquisition"]["requested_place_names"] == ["Missing Terminal"]
+
+
+def test_named_place_acquisition_rejects_http_and_incomplete_provider_responses():
+    bbox = BoundingBox(36.75, -1.35, 36.9, -1.2)
+    with pytest.raises(ValueError):
+        acquire_named_place_candidates(
+            ["Kikuyu Town"], bbox, endpoint="http://overpass.example/api"
+        )
+    with pytest.raises(OpenStreetMapAcquisitionError):
+        acquire_named_place_candidates(
+            ["Kikuyu Town"], bbox, transport=lambda *_: b'{"remark":"timeout","elements":[]}'
+        )
