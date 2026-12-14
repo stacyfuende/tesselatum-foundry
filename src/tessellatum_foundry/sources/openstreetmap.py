@@ -459,10 +459,10 @@ def build_named_place_query(place_names: list[str], bbox: BoundingBox) -> str:
     if len(names) > 100:
         raise ValueError("At most 100 unique place names may be queried.")
     escaped = [
-        re.escape(name).replace('"', r'\\"')
+        re.escape(name).replace('"', r'\"')
         for name in names
     ]
-    expression = "^(?:" + "|".join(escaped) + ")$"
+    expression = "(?:^|;)\\s*(?:" + "|".join(escaped) + ")\\s*(?:;|$)"
     key_expression = "^(?:name|name:en|official_name|alt_name)$"
     area = bbox.overpass_tuple()
     return (
@@ -472,7 +472,7 @@ def build_named_place_query(place_names: list[str], bbox: BoundingBox) -> str:
         f'  way[~"{key_expression}"~"{expression}",i]({area});\\n'
         f'  relation[~"{key_expression}"~"{expression}",i]({area});\\n'
         ");\\n"
-        "out center tags;"
+        "out center meta tags;"
     )
 
 
