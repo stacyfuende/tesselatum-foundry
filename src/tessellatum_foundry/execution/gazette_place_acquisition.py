@@ -1,7 +1,6 @@
 """Durable, route-scoped acquisition of OSM place candidates for Gazette review."""
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from typing import Any
@@ -10,7 +9,6 @@ from urllib.parse import quote
 from tessellatum_foundry.planning.gazette_route import resolve_place_references
 from tessellatum_foundry.sources.openstreetmap import (
     BoundingBox,
-    OpenStreetMapAcquisitionError,
     acquire_named_place_candidates,
 )
 
