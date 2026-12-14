@@ -29,7 +29,8 @@ class FakeFoundry:
             "format": format_name,
             "spatial": spatial,
             "rights": rights,
-            "metadata": metadata or {},\n            "parent_refs": parent_refs or [],
+            "metadata": metadata or {},
+            "parent_refs": parent_refs or [],
         }
         key = (artifact_id, version)
         if key in self.records and self.records[key] != record:
@@ -131,7 +132,8 @@ def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
     gazetteer = foundry.get_artifact(gazetteer_ref["artifact_id"], gazetteer_ref["version"])
     assert gazetteer["metadata"]["artifact_role"] == "place_gazetteer"
     assert gazetteer["rights"]["license_id"] == "ODbL-1.0"
-    assert gazetteer["rights"]["attribution"] == "© OpenStreetMap contributors"\n    assert len(gazetteer["parent_refs"]) == 3
+    assert gazetteer["rights"]["attribution"] == "© OpenStreetMap contributors"
+    assert len(gazetteer["parent_refs"]) == 3
     document = json.loads(foundry.read_artifact(gazetteer))
     assert [feature["id"] for feature in document["features"]] == ["node/101", "node/102"]
 
@@ -139,7 +141,8 @@ def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
     parsed_record = foundry.get_artifact(parsed_ref["artifact_id"], parsed_ref["version"])
     parsed = json.loads(foundry.read_artifact(parsed_record))
     assert parsed["route"]["place_resolution"]["origin"]["matches"][0]["source_id"] == "node/101"
-    assert parsed["directions"][0]["instructions"][1]["place_matches"][0]["source_id"] == "node/102"\n    assert len(parsed_record["parent_refs"]) == 2
+    assert parsed["directions"][0]["instructions"][1]["place_matches"][0]["source_id"] == "node/102"
+    assert len(parsed_record["parent_refs"]) == 2
 
     roles = {record["metadata"]["artifact_role"] for record in foundry.records.values()}
     assert {"raw_place_source_response", "place_acquisition_manifest", "place_gazetteer",
