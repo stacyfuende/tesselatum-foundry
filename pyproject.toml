@@ -29,6 +29,10 @@ shapely = [
 postgis = [
   "psycopg[binary,pool]>=3.2,<4",
 ]
+gazette-worker = [
+  "psycopg[binary,pool]>=3.2,<4",
+  "shapely>=2.0,<3",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
