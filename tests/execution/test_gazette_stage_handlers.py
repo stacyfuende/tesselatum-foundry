@@ -9,7 +9,8 @@ from tessellatum_foundry.execution.gazette_stage_handlers import (
     GazetteStageInputError,
     create_gazette_core_stage_handlers,
 )
-from tessellatum_foundry.local import LocalFoundry\nfrom tessellatum_foundry.planning.gazette_route import parse_gazette_route
+from tessellatum_foundry.local import LocalFoundry
+from tessellatum_foundry.planning.gazette_route import parse_gazette_route
 
 
 @pytest.fixture
