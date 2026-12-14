@@ -55,7 +55,7 @@ non-superuser PostgreSQL role without `BYPASSRLS`; grant only the required
 schema/table privileges. Validate RLS using that exact role before any
 production data is processed.
 
-The configured Storage bucket must be private. The service-role key is
+The configured Storage bucket must be private. The worker verifies the bucket metadata at startup and fails closed if the bucket is public or cannot be verified. The service-role key is
 restricted to this server process; it must never be included in a browser
 bundle or RouteTool client response. Configure retention, backups and
 region/data-residency policy before use.
