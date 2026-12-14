@@ -156,8 +156,19 @@ def create_gazette_place_acquisition_handler(
             or parsed_record.get("metadata", {}).get("artifact_role") != "gazette_parsed_route_direction"
         ):
             raise ValueError("Parsed route Artifact checksum or role is invalid.")
+        parsed_metadata = parsed_record.get("metadata", {})
+        if (
+            parsed_metadata.get("job_id") != scope.job_id
+            or parsed_metadata.get("route_id") != request.get("route_id")
+            or parsed_metadata.get("direction") != request.get("direction")
+        ):
+            raise ValueError("Parsed route Artifact belongs to a different Job or direction.")
         parsed_document = json.loads(foundry.read_artifact(parsed_record).decode("utf-8"))
-        if parsed_document.get("parsed_route") != parsed:
+        if (
+            parsed_document.get("parsed_route") != parsed
+            or parsed_document.get("route_id") != request.get("route_id")
+            or parsed_document.get("direction") != request.get("direction")
+        ):
             raise ValueError("Parsed route checkpoint does not match its immutable Artifact.")
         stops_reference = checkpoint.get("stops_artifact")
         if not isinstance(stops_reference, dict):
@@ -174,6 +185,9 @@ def create_gazette_place_acquisition_handler(
         if (
             not isinstance(spatial, dict)
             or stop_metadata.get("artifact_role") != "gazette_route_stops"
+            or stop_metadata.get("job_id") != scope.job_id
+            or stop_metadata.get("route_id") != request.get("route_id")
+            or stop_metadata.get("direction") != request.get("direction")
             or spatial.get("crs") != _WGS84
             or not isinstance(geometry_types, list)
             or "Point" not in geometry_types
