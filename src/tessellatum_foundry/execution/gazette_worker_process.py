@@ -19,10 +19,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
+from tessellatum_foundry.api.artifacts_http import create_artifact_content_server
+from tessellatum_foundry.api.jobs_http import create_jobs_server
+from tessellatum_foundry.api.operator_gateway import create_operator_gateway_server
+from tessellatum_foundry.api.review_decisions_http import create_review_decisions_server
+from tessellatum_foundry.api.supabase_identity import SupabaseAuthPrincipalResolver
 from tessellatum_foundry.api.worker_gateway import create_worker_gateway_server
 from tessellatum_foundry.api.worker_identity import AuthenticatedWorker
 from tessellatum_foundry.api.worker_runtime import create_tenant_scoped_gazette_stage_executor
 from tessellatum_foundry.execution import (
+    PostgresGazetteReviewArtifactVerifier,
     PostgresJobRepository,
     PostgresStageEffectLedger,
     create_gazette_gateway_job_worker,
@@ -49,9 +55,17 @@ class WorkerSettings:
     gateway_port: int
     postgres_pool_max: int
     overpass_endpoint: str
+    publishable_key: str | None = None
+    operator_user_id: str | None = None
+    tenant_id: str | None = None
+    project_id: str | None = None
+    public_port: int | None = None
+    jobs_port: int | None = None
+    artifacts_port: int | None = None
+    reviews_port: int | None = None
 
 
-def load_settings(env: Mapping[str, str] | None = None) -> WorkerSettings:
+def load_settings(env: Mapping[str, str] | None = None, *, require_operator: bool = False) -> WorkerSettings:
     """Validate all mandatory configuration before opening external connections."""
     values = os.environ if env is None else env
 
@@ -88,6 +102,31 @@ def load_settings(env: Mapping[str, str] | None = None) -> WorkerSettings:
     if not overpass_endpoint.startswith("https://"):
         raise ValueError("FOUNDRY_OVERPASS_ENDPOINT must use HTTPS.")
 
+    operator = {}
+    if require_operator:
+        try:
+            public_port = int(values.get("PORT", "10000"))
+            jobs_port = int(values.get("FOUNDRY_JOBS_API_PORT", "8766"))
+            artifacts_port = int(values.get("FOUNDRY_ARTIFACTS_API_PORT", "8767"))
+            reviews_port = int(values.get("FOUNDRY_REVIEWS_API_PORT", "8768"))
+        except (TypeError, ValueError):
+            raise ValueError("Operator API ports must be numeric.") from None
+        ports = (gateway_port, jobs_port, artifacts_port, reviews_port)
+        if any(not 1024 <= item <= 65535 for item in ports) or not 1 <= public_port <= 65535:
+            raise ValueError("Operator API ports are outside the permitted range.")
+        if len(set(ports)) != len(ports) or public_port in ports:
+            raise ValueError("Public and loopback operator ports must be distinct.")
+        operator = {
+            "publishable_key": required("SUPABASE_PUBLISHABLE_KEY", 16),
+            "operator_user_id": required("FOUNDRY_OPERATOR_USER_ID", 36),
+            "tenant_id": required("FOUNDRY_TENANT_ID", 1),
+            "project_id": required("FOUNDRY_PROJECT_ID", 1),
+            "public_port": public_port,
+            "jobs_port": jobs_port,
+            "artifacts_port": artifacts_port,
+            "reviews_port": reviews_port,
+        }
+
     return WorkerSettings(
         database_url=required("FOUNDRY_DATABASE_URL", 16),
         supabase_url=supabase_url,
@@ -101,6 +140,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> WorkerSettings:
         gateway_port=gateway_port,
         postgres_pool_max=pool_max,
         overpass_endpoint=overpass_endpoint,
+        **operator,
     )
 
 
@@ -135,9 +175,9 @@ class StaticWorkerPrincipalResolver:
         )
 
 
-def run() -> None:
-    """Start the local-only gateway and durable Gazette Job polling loop."""
-    settings = load_settings()
+def run(*, serve_operator: bool = False) -> None:
+    """Start the durable worker and, optionally, its owner-authenticated operator API."""
+    settings = load_settings(require_operator=serve_operator)
     object_store = SupabaseStorageObjectStore(
         supabase_url=settings.supabase_url,
         service_role_key=settings.storage_key,
@@ -146,6 +186,15 @@ def run() -> None:
     object_store.assert_private_bucket()
     from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
     network_route_worker = OpenRouteServiceAdapter(api_key=settings.ors_api_key)
+    operator_resolver = None
+    if serve_operator:
+        operator_resolver = SupabaseAuthPrincipalResolver(
+            supabase_url=settings.supabase_url,
+            publishable_key=settings.publishable_key,
+            owner_user_id=settings.operator_user_id,
+            tenant_id=settings.tenant_id,
+            project_id=settings.project_id,
+        )
 
     pool = create_postgres_connection_pool(
         settings.database_url,
@@ -154,7 +203,8 @@ def run() -> None:
         timeout=10,
         max_waiting=16,
     )
-    gateway = None
+    servers = []
+    server_threads = []
     stop = threading.Event()
 
     def request_stop(_signum, _frame) -> None:
@@ -195,7 +245,7 @@ def run() -> None:
             handlers=handlers,
             network_route_worker=network_route_worker,
         )
-        gateway = create_worker_gateway_server(
+        worker_gateway_server = create_worker_gateway_server(
             resolver=resolver,
             job_repository=jobs,
             artifact_catalog=catalog,
@@ -204,12 +254,53 @@ def run() -> None:
             host="127.0.0.1",
             port=settings.gateway_port,
         )
-        gateway_thread = threading.Thread(
-            target=gateway.serve_forever,
-            name="foundry-gazette-gateway",
-            daemon=True,
-        )
-        gateway_thread.start()
+        servers.append(("worker-gateway", worker_gateway_server))
+
+        if serve_operator:
+            review_verifier = PostgresGazetteReviewArtifactVerifier(catalog)
+            jobs_api = create_jobs_server(
+                principal_resolver=operator_resolver,
+                repository=jobs,
+                artifact_verifier=review_verifier,
+                host="127.0.0.1",
+                port=settings.jobs_port,
+            )
+            artifacts_api = create_artifact_content_server(
+                principal_resolver=operator_resolver,
+                artifact_catalog=catalog,
+                host="127.0.0.1",
+                port=settings.artifacts_port,
+            )
+            reviews_api = create_review_decisions_server(
+                principal_resolver=operator_resolver,
+                artifact_catalog=catalog,
+                host="127.0.0.1",
+                port=settings.reviews_port,
+            )
+            public_api = create_operator_gateway_server(
+                upstreams={
+                    "jobs": ("127.0.0.1", settings.jobs_port),
+                    "artifacts": ("127.0.0.1", settings.artifacts_port),
+                    "reviews": ("127.0.0.1", settings.reviews_port),
+                },
+                host="0.0.0.0",
+                port=settings.public_port,
+            )
+            servers.extend([
+                ("jobs-api", jobs_api),
+                ("artifacts-api", artifacts_api),
+                ("reviews-api", reviews_api),
+                ("operator-gateway", public_api),
+            ])
+
+        for name, server in servers:
+            thread = threading.Thread(
+                target=server.serve_forever,
+                name=f"foundry-{name}",
+                daemon=True,
+            )
+            thread.start()
+            server_threads.append((server, thread))
 
         gateway_client = FoundryRouteApiClient(
             f"http://127.0.0.1:{settings.gateway_port}",
@@ -224,7 +315,9 @@ def run() -> None:
             lease_seconds=300,
             max_steps_per_claim=1,
         )
-        _LOG.info("Gazette worker started; gateway is bound to loopback only.")
+        _LOG.info("Gazette worker started; internal gateway and domain APIs are loopback-only.")
+        if serve_operator:
+            _LOG.info("Owner-authenticated operator API is listening on the configured public port.")
 
         while not stop.is_set():
             try:
@@ -238,20 +331,32 @@ def run() -> None:
                 _LOG.error("Gazette worker iteration failed (%s)", type(error).__name__)
                 stop.wait(settings.poll_seconds)
     finally:
-        if gateway is not None:
-            if "gateway_thread" in locals() and gateway_thread.is_alive():
-                gateway.shutdown()
-                gateway_thread.join(timeout=5)
-            gateway.server_close()
+        for server, thread in reversed(server_threads):
+            if thread.is_alive():
+                server.shutdown()
+                thread.join(timeout=5)
+            server.server_close()
+        for _name, server in servers:
+            if not any(server is existing for existing, _thread in server_threads):
+                server.server_close()
         pool.close()
 
 
-def main() -> None:
+def _configure_logging() -> None:
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
+
+
+def main() -> None:
+    _configure_logging()
     run()
+
+
+def main_operator() -> None:
+    _configure_logging()
+    run(serve_operator=True)
 
 
 if __name__ == "__main__":
