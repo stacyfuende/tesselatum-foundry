@@ -574,6 +574,8 @@ def acquire_named_place_candidates(
             "source": "OpenStreetMap",
             "source_version": element.get("timestamp"),
             "licence": "ODbL-1.0",
+            "source_uri": "https://www.openstreetmap.org/copyright",
+            "attribution": "© OpenStreetMap contributors",
             "feature_type": next(
                 (tags[key] for key in ("place", "amenity", "shop", "tourism", "public_transport", "railway", "highway")
                  if isinstance(tags.get(key), str)),
