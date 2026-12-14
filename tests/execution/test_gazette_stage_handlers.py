@@ -243,3 +243,13 @@ def test_place_review_preserves_empty_gazetteer_as_unresolved_entries(foundry, s
     assert queue["route_approval_status"] == "not_approved"
     assert {entry["status"] for entry in queue["entries"]} == {"unresolved"}
     assert all(entry["candidates"] == [] for entry in queue["entries"])
+
+
+def test_route_candidate_rejects_client_supplied_parsed_route(foundry, scope):
+    request = _request()
+    request["parsed_route"] = _parsed_route()
+    with pytest.raises(GazetteStageInputError, match="server-generated"):
+        create_gazette_core_stage_handlers()["route_candidate"](
+            foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+            request=request, checkpoint={},
+        )
