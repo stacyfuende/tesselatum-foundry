@@ -13,7 +13,7 @@ from tessellatum_foundry.storage.postgres_definitions import PostgresDefinitionS
 
 
 _GAZETTE_STAGE_HANDLERS = frozenset({
-    "route_candidate", "source_acquisition", "road_review", "place_review",
+    "route_candidate", "place_gazetteer_acquisition", "source_acquisition", "road_review", "place_review",
     "reconstruction", "validation", "report",
 })
 
