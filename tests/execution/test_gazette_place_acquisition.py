@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from types import SimpleNamespace
+from urllib.parse import parse_qs
+
+import pytest
+
+from tessellatum_foundry.execution.gazette_place_acquisition import (
+    create_gazette_place_acquisition_handler,
+)
+
+
+class FakeFoundry:
+    def __init__(self):
+        self.records = {}
+        self.contents = {}
+
+    def store_artifact(self, *, artifact_id, version, content, created_by,
+                       media_type, format_name, spatial=None, rights=None, metadata=None):
+        checksum = hashlib.sha256(content).hexdigest()
+        record = {
+            "artifact_id": artifact_id,
+            "version": version,
+            "checksum": {"algorithm": "sha256", "value": checksum},
+            "created_by": created_by,
+            "media_type": media_type,
+            "format": format_name,
+            "spatial": spatial,
+            "rights": rights,
+            "metadata": metadata or {},
+        }
+        key = (artifact_id, version)
+        if key in self.records and self.records[key] != record:
+            raise ValueError("immutable Artifact conflict")
+        self.records[key] = record
+        self.contents[key] = content
+        return record
+
+    def get_artifact(self, artifact_id, version):
+        return self.records[(artifact_id, version)]
+
+    def read_artifact(self, record):
+        return self.contents[(record["artifact_id"], record["version"])]
+
+
+def _seed_stops(foundry):
+    stops = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "id": "stop-1",
+             "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
+            {"type": "Feature", "id": "stop-2",
+             "geometry": {"type": "Point", "coordinates": [36.9, -1.2]}, "properties": {}},
+        ],
+    }
+    record = foundry.store_artifact(
+        artifact_id="gazette-stops", version="1.0.0",
+        content=json.dumps(stops).encode(), created_by="worker-a",
+        media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+        format_name="geojson",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                 "geometry_types": ["Point"]},
+    )
+    return {
+        "artifact_id": record["artifact_id"], "version": record["version"],
+        "checksum": record["checksum"]["value"],
+    }
+
+
+def _parsed_route():
+    return {
+        "source": {"notice_number": "16879"},
+        "route": {
+            "route_id": "GN16879-01",
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "directions": [{
+            "direction": "outbound",
+            "instructions": [
+                {"instruction_type": "road", "source_text": "Waiyaki Way"},
+                {"instruction_type": "landmark", "source_text": "Waithaka"},
+            ],
+        }],
+    }
+
+
+def _overpass_response():
+    return json.dumps({
+        "osm3s": {"timestamp_osm_base": "2026-12-12T10:00:00Z"},
+        "elements": [
+            {"type": "node", "id": 101, "version": 1, "timestamp": "2026-12-12T09:00:00Z",
+             "lat": -1.3, "lon": 36.8, "tags": {"name": "Kikuyu Town", "place": "town"}},
+            {"type": "node", "id": 102, "version": 1, "timestamp": "2026-12-12T09:00:00Z",
+             "lat": -1.29, "lon": 36.81, "tags": {"name": "Waithaka", "place": "suburb"}},
+        ],
+    }).encode()
+
+
+def test_place_acquisition_stores_raw_manifest_gazetteer_and_resolved_route():
+    foundry = FakeFoundry()
+    stops_ref = _seed_stops(foundry)
+    calls = []
+
+    def transport(endpoint, payload, timeout, user_agent):
+        query = parse_qs(payload.decode())["data"][0]
+        calls.append(query)
+        assert "Kikuyu Town" in query
+        assert "Eastleigh Section 3" in query
+        assert "Waithaka" in query
+        return _overpass_response()
+
+    handler = create_gazette_place_acquisition_handler(overpass_transport=transport)
+    result = handler(
+        foundry=foundry,
+        scope=SimpleNamespace(job_id="job-123", worker_id="worker-a"),
+        artifacts=None,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
+    )
+
+    assert len(calls) == 1
+    assert result["outcome"] == "continue"
+    assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["candidate_feature_count"] == 2
+    assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["unresolved_place_names"] == [
+        "Eastleigh Section 3",
+    ]
+    gazetteer_ref = result["checkpoint_updates"]["gazetteer_artifact"]
+    gazetteer = foundry.get_artifact(gazetteer_ref["artifact_id"], gazetteer_ref["version"])
+    assert gazetteer["metadata"]["artifact_role"] == "place_gazetteer"
+    assert gazetteer["rights"]["license_id"] == "ODbL-1.0"
+    assert gazetteer["rights"]["attribution"] == "© OpenStreetMap contributors"
+    document = json.loads(foundry.read_artifact(gazetteer))
+    assert [feature["id"] for feature in document["features"]] == ["node/101", "node/102"]
+
+    parsed_ref = result["checkpoint_updates"]["parsed_route_artifact"]
+    parsed_record = foundry.get_artifact(parsed_ref["artifact_id"], parsed_ref["version"])
+    parsed = json.loads(foundry.read_artifact(parsed_record))
+    assert parsed["route"]["place_resolution"]["origin"]["matches"][0]["source_id"] == "node/101"
+    assert parsed["directions"][0]["instructions"][1]["place_matches"][0]["source_id"] == "node/102"
+
+    roles = {record["metadata"]["artifact_role"] for record in foundry.records.values()}
+    assert {"raw_place_source_response", "place_acquisition_manifest", "place_gazetteer",
+            "gazette_parsed_route_with_place_candidates"}.issubset(roles)
+
+
+def test_empty_osm_place_result_is_preserved_as_an_unresolved_gazetteer():
+    foundry = FakeFoundry()
+    stops_ref = _seed_stops(foundry)
+    handler = create_gazette_place_acquisition_handler(
+        overpass_transport=lambda *_: json.dumps({"elements": []}).encode()
+    )
+    result = handler(
+        foundry=foundry,
+        scope=SimpleNamespace(job_id="job-124", worker_id="worker-a"),
+        artifacts=None,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
+    )
+    assert result["outcome"] == "continue"
+    assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["candidate_feature_count"] == 0
+    assert set(result["checkpoint_updates"]["place_gazetteer_acquisition"]["unresolved_place_names"]) == {
+        "Kikuyu Town", "Eastleigh Section 3", "Waithaka",
+    }
+
+
+def test_place_acquisition_rejects_invalid_stop_artifact_before_external_request():
+    foundry = FakeFoundry()
+    stops_ref = _seed_stops(foundry)
+    record = foundry.get_artifact(stops_ref["artifact_id"], stops_ref["version"])
+    invalid = json.loads(foundry.read_artifact(record))
+    invalid["features"][0]["geometry"]["coordinates"][0] = 999
+    record["checksum"]["value"] = hashlib.sha256(json.dumps(invalid).encode()).hexdigest()
+    foundry.contents[(record["artifact_id"], record["version"])] = json.dumps(invalid).encode()
+    called = []
+    handler = create_gazette_place_acquisition_handler(
+        overpass_transport=lambda *args: called.append(args) or b'{"elements":[]}'
+    )
+    with pytest.raises(ValueError, match="WGS84"):
+        handler(
+            foundry=foundry,
+            scope=SimpleNamespace(job_id="job-125", worker_id="worker-a"),
+            artifacts=None,
+            request={"route_id": "GN16879-01", "direction": "outbound"},
+            checkpoint={"parsed_route": _parsed_route(), "stops_artifact": stops_ref},
+        )
+    assert called == []
