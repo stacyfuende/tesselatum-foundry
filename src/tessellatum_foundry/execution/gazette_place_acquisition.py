@@ -266,7 +266,9 @@ def create_gazette_place_acquisition_handler(
             extra_metadata={
                 "source_timestamp": acquisition.get("source_timestamp"),
                 "requested_place_names": names,
-                "candidate_feature_count": len(feature_collection["features"]),\n                "osm_candidate_feature_count": osm_candidate_count,\n                "user_supplied_stop_candidate_count": len(feature_collection["features"]) - osm_candidate_count,
+                "candidate_feature_count": len(feature_collection["features"]),
+                "osm_candidate_feature_count": osm_candidate_count,
+                "user_supplied_stop_candidate_count": len(feature_collection["features"]) - osm_candidate_count,
                 "raw_artifact_ref": raw_ref,
                 "manifest_artifact_ref": manifest_ref,
             },
