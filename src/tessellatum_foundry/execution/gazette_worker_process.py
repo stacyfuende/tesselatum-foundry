@@ -13,7 +13,6 @@ import os
 import signal
 import tempfile
 import threading
-import time
 from urllib.parse import urlsplit
 from dataclasses import dataclass
 from pathlib import Path
@@ -138,8 +137,6 @@ class StaticWorkerPrincipalResolver:
 def run() -> None:
     """Start the local-only gateway and durable Gazette Job polling loop."""
     settings = load_settings()
-    from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
-
     object_store = SupabaseStorageObjectStore(
         supabase_url=settings.supabase_url,
         service_role_key=settings.storage_key,
@@ -240,7 +237,9 @@ def run() -> None:
                 stop.wait(settings.poll_seconds)
     finally:
         if gateway is not None:
-            gateway.shutdown()
+            if "gateway_thread" in locals() and gateway_thread.is_alive():
+                gateway.shutdown()
+                gateway_thread.join(timeout=5)
             gateway.server_close()
         pool.close()
 
