@@ -1,0 +1,242 @@
+"""Single-process, loopback-isolated Gazette worker runtime.
+
+This entrypoint deliberately does not run migrations, create Storage buckets,
+or expose the worker gateway publicly. It requires pre-provisioned trusted
+PostgreSQL, a private Supabase Storage bucket, and server-side credentials.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import os
+import signal
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping
+
+from tessellatum_foundry.api.worker_gateway import create_worker_gateway_server
+from tessellatum_foundry.api.worker_identity import AuthenticatedWorker
+from tessellatum_foundry.api.worker_runtime import create_tenant_scoped_gazette_stage_executor
+from tessellatum_foundry.execution import (
+    PostgresJobRepository,
+    PostgresStageEffectLedger,
+    create_gazette_gateway_job_worker,
+    create_gazette_stage_handlers,
+)
+from tessellatum_foundry.execution.gazette_route_http_driver import FoundryRouteApiClient
+from tessellatum_foundry.storage import PostgresArtifactCatalog, SupabaseStorageObjectStore
+from tessellatum_foundry.storage.postgres_pool import create_postgres_connection_pool
+
+_LOG = logging.getLogger("tessellatum.foundry.gazette_worker")
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerSettings:
+    database_url: str
+    supabase_url: str
+    storage_key: str
+    artifact_bucket: str
+    ors_api_key: str
+    worker_token: str
+    worker_id: str
+    runtime_root: Path
+    poll_seconds: float
+    gateway_port: int
+    postgres_pool_max: int
+    overpass_endpoint: str
+
+
+def load_settings(env: Mapping[str, str] | None = None) -> WorkerSettings:
+    """Validate all mandatory configuration before opening external connections."""
+    values = os.environ if env is None else env
+
+    def required(name: str, minimum: int = 1) -> str:
+        value = values.get(name, "")
+        if not isinstance(value, str) or len(value.strip()) < minimum:
+            raise ValueError(f"Required runtime setting {name} is missing or too short.")
+        return value.strip()
+
+    try:
+        poll_seconds = float(values.get("FOUNDRY_WORKER_POLL_SECONDS", "2"))
+        gateway_port = int(values.get("FOUNDRY_INTERNAL_GATEWAY_PORT", "8765"))
+        pool_max = int(values.get("FOUNDRY_POSTGRES_POOL_MAX", "4"))
+    except (TypeError, ValueError):
+        raise ValueError("Worker polling, gateway port and pool size must be numeric.") from None
+    if not 0.25 <= poll_seconds <= 30:
+        raise ValueError("FOUNDRY_WORKER_POLL_SECONDS must be between 0.25 and 30.")
+    if not 1024 <= gateway_port <= 65535:
+        raise ValueError("FOUNDRY_INTERNAL_GATEWAY_PORT must be between 1024 and 65535.")
+    if not 1 <= pool_max <= 8:
+        raise ValueError("FOUNDRY_POSTGRES_POOL_MAX must be between 1 and 8.")
+
+    return WorkerSettings(
+        database_url=required("FOUNDRY_DATABASE_URL", 16),
+        supabase_url=required("SUPABASE_URL", 12),
+        storage_key=required("SUPABASE_SERVICE_ROLE_KEY", 32),
+        artifact_bucket=required("FOUNDRY_ARTIFACT_BUCKET", 1),
+        ors_api_key=required("ORS_API_KEY", 16),
+        worker_token=required("FOUNDRY_WORKER_TOKEN", 32),
+        worker_id=required("FOUNDRY_WORKER_ID", 1),
+        runtime_root=Path(values.get("FOUNDRY_RUNTIME_ROOT", tempfile.gettempdir() + "/foundry-runtime")),
+        poll_seconds=poll_seconds,
+        gateway_port=gateway_port,
+        postgres_pool_max=pool_max,
+        overpass_endpoint=values.get(
+            "FOUNDRY_OVERPASS_ENDPOINT", "https://overpass-api.de/api/interpreter"
+        ).strip(),
+    )
+
+
+class StaticWorkerPrincipalResolver:
+    """Constant-time single-worker secret resolver for a private loopback gateway.
+
+    The raw token is never stored on the resolver or logged. Rotate the secret
+    through the deployment's secret manager; do not reuse a user session token.
+    """
+
+    def __init__(self, *, token: str, worker_id: str) -> None:
+        if not isinstance(token, str) or len(token) < 32:
+            raise ValueError("Worker token must contain at least 32 characters.")
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("Worker ID is required.")
+        self._token_digest = hashlib.sha256(token.encode("utf-8")).digest()
+        self.worker_id = worker_id
+        self._operations = frozenset({"gazette.route.reconstruct"})
+
+    def resolve(self, bearer_token: str) -> AuthenticatedWorker | None:
+        if not isinstance(bearer_token, str):
+            return None
+        supplied = hashlib.sha256(bearer_token.encode("utf-8")).digest()
+        if not hmac.compare_digest(supplied, self._token_digest):
+            return None
+        return AuthenticatedWorker(
+            issuer="tessellatum-foundry-private-worker",
+            subject=self.worker_id,
+            audience="foundry-internal-gazette-gateway",
+            worker_id=self.worker_id,
+            operations=self._operations,
+        )
+
+
+def run() -> None:
+    """Start the local-only gateway and durable Gazette Job polling loop."""
+    settings = load_settings()
+    from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
+
+    pool = create_postgres_connection_pool(
+        settings.database_url,
+        min_size=1,
+        max_size=settings.postgres_pool_max,
+        timeout=10,
+        max_waiting=16,
+    )
+    gateway = None
+    stop = threading.Event()
+
+    def request_stop(_signum, _frame) -> None:
+        stop.set()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+
+    try:
+        object_store = SupabaseStorageObjectStore(
+            supabase_url=settings.supabase_url,
+            service_role_key=settings.storage_key,
+            bucket=settings.artifact_bucket,
+        )
+        catalog = PostgresArtifactCatalog(pool.connection, object_store)
+        jobs = PostgresJobRepository(pool.connection)
+        stage_effects = PostgresStageEffectLedger(pool.connection)
+        resolver = StaticWorkerPrincipalResolver(
+            token=settings.worker_token,
+            worker_id=settings.worker_id,
+        )
+        network_route_worker = OpenRouteServiceAdapter(api_key=settings.ors_api_key)
+        handlers = create_gazette_stage_handlers(
+            overpass_endpoint=settings.overpass_endpoint,
+        )
+
+        runtime_root = settings.runtime_root.resolve()
+
+        def scoped_runtime_root(scope) -> Path:
+            scope_key = hashlib.sha256(
+                (scope.tenant_id + "\0" + scope.project_id).encode("utf-8")
+            ).hexdigest()
+            path = runtime_root / scope_key
+            path.mkdir(parents=True, exist_ok=True, mode=0o700)
+            try:
+                path.chmod(0o700)
+            except OSError:
+                pass
+            return path
+
+        executor = create_tenant_scoped_gazette_stage_executor(
+            connection_factory=pool.connection,
+            runtime_root=scoped_runtime_root,
+            handlers=handlers,
+            network_route_worker=network_route_worker,
+        )
+        gateway = create_worker_gateway_server(
+            resolver=resolver,
+            job_repository=jobs,
+            artifact_catalog=catalog,
+            stage_executor=executor,
+            stage_effect_ledger=stage_effects,
+            host="127.0.0.1",
+            port=settings.gateway_port,
+        )
+        gateway_thread = threading.Thread(
+            target=gateway.serve_forever,
+            name="foundry-gazette-gateway",
+            daemon=True,
+        )
+        gateway_thread.start()
+
+        gateway_client = FoundryRouteApiClient(
+            f"http://127.0.0.1:{settings.gateway_port}",
+            settings.worker_token,
+            allow_loopback_http=True,
+        )
+        worker = create_gazette_gateway_job_worker(
+            repository=jobs,
+            stage_effect_ledger=stage_effects,
+            worker_gateway_client=gateway_client,
+            worker_id=settings.worker_id,
+            lease_seconds=300,
+            max_steps_per_claim=1,
+        )
+        _LOG.info("Gazette worker started; gateway is bound to loopback only.")
+
+        while not stop.is_set():
+            try:
+                result = worker.run_once()
+                if result is None:
+                    stop.wait(settings.poll_seconds)
+                elif result.get("status") in {"failed", "succeeded", "waiting_for_review"}:
+                    _LOG.info("Gazette Job reached status=%s", result.get("status"))
+            except Exception as error:
+                # Do not log request payloads, provider responses, or credentials.
+                _LOG.error("Gazette worker iteration failed (%s)", type(error).__name__)
+                stop.wait(settings.poll_seconds)
+    finally:
+        if gateway is not None:
+            gateway.shutdown()
+            gateway.server_close()
+        pool.close()
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    run()
+
+
+if __name__ == "__main__":
+    main()
