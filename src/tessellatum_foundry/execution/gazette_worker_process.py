@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
+from collections.abc import Mapping
 
 from tessellatum_foundry.api.artifacts_http import create_artifact_content_server
 from tessellatum_foundry.api.jobs_http import create_jobs_server
