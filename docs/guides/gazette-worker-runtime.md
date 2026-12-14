@@ -1,9 +1,17 @@
 # Gazette worker process runtime
 
-The repository now includes a single-process worker composition at
-`tessellatum_foundry.execution.gazette_worker_process`. It starts the
-loopback-only worker gateway and polls durable Jobs in the same process. The
-gateway is not exposed as a public HTTP service.
+The repository includes two entrypoints at
+`tessellatum_foundry.execution.gazette_worker_process`:
+
+- `foundry-gazette-worker` runs the durable worker with only a loopback worker gateway.
+- `foundry-gazette-operator` runs the same worker plus the owner-authenticated operator APIs.
+
+Operator mode starts the Jobs, Artifact and review APIs on loopback, then exposes
+one bounded public API gateway. The public gateway forwards only an explicit
+method/path allowlist to those private services. It has no CORS policy because
+the browser must use the RouteTool same-origin Next.js BFF; it does not expose
+database, Storage or worker service credentials. The internal worker gateway
+remains loopback-only.
 
 ## Runtime topology
 
@@ -42,10 +50,34 @@ Optional settings: `FOUNDRY_WORKER_POLL_SECONDS` (0.25–30 seconds),
 `FOUNDRY_POSTGRES_POOL_MAX` (1–8),
 `FOUNDRY_RUNTIME_ROOT`, and `FOUNDRY_OVERPASS_ENDPOINT` (HTTPS only).
 
-Install with `pip install '.[gazette-worker]'` and run
-`foundry-gazette-worker`. The process fails closed when required settings
-are absent or invalid. It does not run schema migrations, create a bucket,
-change Storage policies, or provision database roles.
+Install with `pip install '.[gazette-worker]'`. Run
+`foundry-gazette-worker` for a private worker-only process, or
+`foundry-gazette-operator` for the combined operator API and worker process.
+
+Operator mode additionally requires:
+
+| Setting | Purpose |
+| --- | --- |
+| `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable/anon key for Auth token verification |
+| `FOUNDRY_OPERATOR_USER_ID` | Exact owner UUID allowlist from Supabase Auth |
+| `FOUNDRY_TENANT_ID` | Server-assigned Foundry tenant scope |
+| `FOUNDRY_PROJECT_ID` | Server-assigned Gazette project scope |
+| `PORT` | Public operator API port supplied by the host |
+| `FOUNDRY_JOBS_API_PORT` | Private Jobs API port (default 8766) |
+| `FOUNDRY_ARTIFACTS_API_PORT` | Private Artifact API port (default 8767) |
+| `FOUNDRY_REVIEWS_API_PORT` | Private review API port (default 8768) |
+
+The public API exposes only `GET /v1/jobs`, `GET /v1/jobs/{id}`,
+`GET /v1/jobs/{id}/events`, `POST /v1/jobs`,
+`POST /v1/jobs/{id}/review`, `GET /v1/artifacts/{id}/{version}/content`,
+`POST /v1/reviews/decisions`, and `GET /healthz`. All user operations
+validate the Supabase access token against the configured Auth project and
+then require the exact configured owner UUID. Tenant, project and actions are
+fixed server-side. `user_metadata` is never used for authorization.
+
+The process fails closed when required settings are absent or invalid. It
+does not run schema migrations, create a bucket, change Storage policies, or
+provision database roles.
 
 ## Database and bucket prerequisites
 
