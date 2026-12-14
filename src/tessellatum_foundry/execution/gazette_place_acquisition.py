@@ -200,15 +200,8 @@ def create_gazette_place_acquisition_handler(
                     "feature_type": "user_supplied_route_stop",
                 },
             })
-        if osm_candidate_count:
-            place_rights = {
-                **osm_rights,
-                "additional_sources": [{
-                    "source_uri": "urn:tessellatum:route-tool:user-supplied-stops",
-                    "license_id": "user-supplied",
-                    "attribution": "User-supplied RouteTool stop coordinates",
-                }],
-            }
+        if osm_candidate_count or not feature_collection["features"]:
+            place_rights = osm_rights
         else:
             place_rights = {
                 "source_uri": f"urn:tessellatum:route-stops:{scope.job_id}",
