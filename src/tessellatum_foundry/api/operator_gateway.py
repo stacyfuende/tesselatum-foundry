@@ -10,11 +10,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _MAX_REQUEST_BYTES = 256 * 1024
 _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _ALLOWED_UPSTREAMS = frozenset({"jobs", "artifacts", "reviews"})
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # A loopback API must never redirect an end-user bearer token elsewhere.
+        return None
 
 
 def _upstream_for(method: str, path: str) -> str | None:
@@ -125,7 +131,7 @@ def create_operator_gateway_server(
                 headers=request_headers,
             )
             try:
-                with urlopen(request, timeout=30) as response:
+                with build_opener(_NoRedirectHandler()).open(request, timeout=30) as response:
                     status = response.status
                     response_headers = response.headers
                     payload = response.read(_MAX_RESPONSE_BYTES + 1)
@@ -142,12 +148,15 @@ def create_operator_gateway_server(
                 return
             self.send_response(status)
             for header in (
-                "Content-Type", "Cache-Control", "X-Content-Type-Options",
-                "X-Artifact-Id", "X-Artifact-Version", "X-Artifact-Checksum",
+                "Content-Type", "X-Artifact-Id", "X-Artifact-Version", "X-Artifact-Checksum",
             ):
                 value = response_headers.get(header) if response_headers else None
                 if value is not None:
                     self.send_header(header, value)
+            cache_control = response_headers.get("Cache-Control") if response_headers else None
+            content_security = response_headers.get("X-Content-Type-Options") if response_headers else None
+            self.send_header("Cache-Control", cache_control or "no-store")
+            self.send_header("X-Content-Type-Options", content_security or "nosniff")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
