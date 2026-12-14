@@ -126,7 +126,9 @@ def test_place_review_persists_queue_and_pauses_for_human_review(foundry, scope)
     queue = json.loads(foundry.read_artifact(record))
     assert queue["route_approval_status"] == "not_approved"
     assert {entry["role"] for entry in queue["entries"]} >= {"origin", "destination"}
-    assert all(entry["status"] == "pending_review" for entry in queue["entries"])\n    assert queue["entries"][0]["candidates"][0]["source_record"]["source_uri"] == "https://example.org/kikuyu"\n    assert queue["entries"][0]["candidates"][0]["source_record"]["attribution"] == "Test Gazetteer"
+    assert all(entry["status"] == "pending_review" for entry in queue["entries"])
+    assert queue["entries"][0]["candidates"][0]["source_record"]["source_uri"] == "https://example.org/kikuyu"
+    assert queue["entries"][0]["candidates"][0]["source_record"]["attribution"] == "Test Gazetteer"
 
 
 def test_road_review_only_pauses_on_exact_queue_role(foundry, scope):
