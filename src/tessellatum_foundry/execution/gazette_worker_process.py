@@ -14,6 +14,7 @@ import signal
 import tempfile
 import threading
 import time
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -73,9 +74,23 @@ def load_settings(env: Mapping[str, str] | None = None) -> WorkerSettings:
     if not 1 <= pool_max <= 8:
         raise ValueError("FOUNDRY_POSTGRES_POOL_MAX must be between 1 and 8.")
 
+    supabase_url = required("SUPABASE_URL", 12)
+    parsed_supabase = urlsplit(supabase_url)
+    if (
+        parsed_supabase.scheme != "https" or not parsed_supabase.hostname
+        or parsed_supabase.username or parsed_supabase.password
+        or parsed_supabase.query or parsed_supabase.fragment
+    ):
+        raise ValueError("SUPABASE_URL must be a clean HTTPS project origin.")
+    overpass_endpoint = values.get(
+        "FOUNDRY_OVERPASS_ENDPOINT", "https://overpass-api.de/api/interpreter"
+    ).strip()
+    if not overpass_endpoint.startswith("https://"):
+        raise ValueError("FOUNDRY_OVERPASS_ENDPOINT must use HTTPS.")
+
     return WorkerSettings(
         database_url=required("FOUNDRY_DATABASE_URL", 16),
-        supabase_url=required("SUPABASE_URL", 12),
+        supabase_url=supabase_url,
         storage_key=required("SUPABASE_SERVICE_ROLE_KEY", 32),
         artifact_bucket=required("FOUNDRY_ARTIFACT_BUCKET", 1),
         ors_api_key=required("ORS_API_KEY", 16),
@@ -85,9 +100,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> WorkerSettings:
         poll_seconds=poll_seconds,
         gateway_port=gateway_port,
         postgres_pool_max=pool_max,
-        overpass_endpoint=values.get(
-            "FOUNDRY_OVERPASS_ENDPOINT", "https://overpass-api.de/api/interpreter"
-        ).strip(),
+        overpass_endpoint=overpass_endpoint,
     )
 
 
@@ -127,6 +140,14 @@ def run() -> None:
     settings = load_settings()
     from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
 
+    object_store = SupabaseStorageObjectStore(
+        supabase_url=settings.supabase_url,
+        service_role_key=settings.storage_key,
+        bucket=settings.artifact_bucket,
+    )
+    from tessellatum_foundry.capabilities.network_route import OpenRouteServiceAdapter
+    network_route_worker = OpenRouteServiceAdapter(api_key=settings.ors_api_key)
+
     pool = create_postgres_connection_pool(
         settings.database_url,
         min_size=1,
@@ -144,11 +165,6 @@ def run() -> None:
     signal.signal(signal.SIGINT, request_stop)
 
     try:
-        object_store = SupabaseStorageObjectStore(
-            supabase_url=settings.supabase_url,
-            service_role_key=settings.storage_key,
-            bucket=settings.artifact_bucket,
-        )
         catalog = PostgresArtifactCatalog(pool.connection, object_store)
         jobs = PostgresJobRepository(pool.connection)
         stage_effects = PostgresStageEffectLedger(pool.connection)
@@ -156,7 +172,6 @@ def run() -> None:
             token=settings.worker_token,
             worker_id=settings.worker_id,
         )
-        network_route_worker = OpenRouteServiceAdapter(api_key=settings.ors_api_key)
         handlers = create_gazette_stage_handlers(
             overpass_endpoint=settings.overpass_endpoint,
         )
