@@ -12,7 +12,10 @@ from tessellatum_foundry.sources.openstreetmap import (
     acquire_current_roads,
     build_overpass_query,
     build_overpass_way_ids_query,
-    acquire_current_ways,\n    acquire_named_place_candidates,\n    build_named_place_query,\n)
+    acquire_current_ways,
+    acquire_named_place_candidates,
+    build_named_place_query,
+)
 
 
 def _response() -> bytes:
