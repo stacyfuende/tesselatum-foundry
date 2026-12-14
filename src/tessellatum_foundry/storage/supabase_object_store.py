@@ -6,6 +6,7 @@ server-only; this adapter never creates buckets or changes their access policy.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
@@ -39,6 +40,7 @@ class SupabaseStorageObjectStore:
             or not parsed.hostname
             or parsed.username
             or parsed.password
+            or parsed.path not in {"", "/"}
             or parsed.query
             or parsed.fragment
         ):
@@ -56,6 +58,35 @@ class SupabaseStorageObjectStore:
         self.bucket = bucket
         self.timeout = float(timeout)
         self.max_object_bytes = max_object_bytes
+
+    def assert_private_bucket(self) -> None:
+        """Verify the configured bucket exists and is not publicly readable."""
+        request = Request(
+            self._base + "/storage/v1/bucket/" + quote(self.bucket, safe=""),
+            method="GET",
+            headers=self._headers() | {"Accept": "application/json"},
+        )
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                payload = response.read(64 * 1024 + 1)
+        except HTTPError as error:
+            raise SupabaseObjectStoreError(
+                f"Supabase Storage bucket verification failed with HTTP {error.code}."
+            ) from None
+        except (URLError, TimeoutError, OSError) as error:
+            raise SupabaseObjectStoreError(
+                f"Supabase Storage bucket verification failed ({type(error).__name__})."
+            ) from None
+        if len(payload) > 64 * 1024:
+            raise SupabaseObjectStoreError("Supabase Storage bucket metadata exceeded its size limit.")
+        try:
+            bucket = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise SupabaseObjectStoreError("Supabase Storage returned invalid bucket metadata.") from None
+        if not isinstance(bucket, dict) or bucket.get("public") is not False:
+            raise SupabaseObjectStoreError(
+                "Configured Artifact bucket is not verified as private; refusing to start."
+            )
 
     def put(self, content: bytes) -> str:
         if not isinstance(content, bytes):
