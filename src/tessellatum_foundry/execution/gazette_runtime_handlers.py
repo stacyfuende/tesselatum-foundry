@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from tessellatum_foundry.execution.gazette_place_acquisition import (\n    create_gazette_place_acquisition_handler,\n)\nfrom tessellatum_foundry.execution.gazette_source_acquisition import (
+from tessellatum_foundry.execution.gazette_place_acquisition import (
+    create_gazette_place_acquisition_handler,
+)
+from tessellatum_foundry.execution.gazette_source_acquisition import (
     create_gazette_source_acquisition_handler,
 )
 from tessellatum_foundry.execution.gazette_stage_handlers import (
@@ -34,7 +37,12 @@ def create_gazette_stage_handlers(
     """
     return {
         **create_gazette_core_stage_handlers(),
-        "place_gazetteer_acquisition": create_gazette_place_acquisition_handler(\n            overpass_transport=overpass_transport,\n            overpass_endpoint=overpass_endpoint,\n            overpass_timeout=overpass_timeout,\n        ),\n        "source_acquisition": create_gazette_source_acquisition_handler(
+        "place_gazetteer_acquisition": create_gazette_place_acquisition_handler(
+            overpass_transport=overpass_transport,
+            overpass_endpoint=overpass_endpoint,
+            overpass_timeout=overpass_timeout,
+        ),
+        "source_acquisition": create_gazette_source_acquisition_handler(
             overpass_transport=overpass_transport,
             overpass_endpoint=overpass_endpoint,
             overpass_timeout=overpass_timeout,
