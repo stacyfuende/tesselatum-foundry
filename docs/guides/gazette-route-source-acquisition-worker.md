@@ -1,7 +1,6 @@
 # Route-scoped Gazette source acquisition stage
 
-The trusted worker runtime now has a concrete `source_acquisition` handler.
-Compose it with the earlier route-input and review-gate handlers:
+The trusted worker runtime has two separate, route-scoped source stages: `place_gazetteer_acquisition` and `source_acquisition`. The first acquires exact named place candidates; the second acquires route-specific roads and restrictions. Compose both with the route-input and review-gate handlers:
 
 ```python
 from tessellatum_foundry.execution import create_gazette_stage_handlers
@@ -25,7 +24,23 @@ The deployment must inject a configured `NetworkRouteWorker` implementing
 replaced by a controlled, monitored provider adapter in deployment. Constructing
 the handler does not itself make a network request.
 
-## Stage behavior
+## Place gazetteer acquisition
+
+The `place_gazetteer_acquisition` stage reads the parsed direction and exact
+WGS84 stops Artifact created by `route_candidate`. It derives a bounded area
+from those stops and queries Overpass only for exact normalized origin,
+destination, junction and landmark names. It archives the raw response,
+acquisition manifest, candidate FeatureCollection and the enriched parsed
+route. Ways and relations use Overpass center points only as candidate
+locations; no candidate is automatically approved.
+
+Named RouteTool stop features are included as user-supplied candidates with
+their own `urn:tessellatum:route-stop` provenance and attribution. They are
+not represented as OSM features. An empty OSM result remains an explicit
+empty gazetteer and produces unresolved review entries; no missing place is
+invented.
+
+## Road source-acquisition stage
 
 1. Reads the exact stops Artifact created by `route_candidate` and verifies its
    checksum through the tenant-scoped ArtifactStore.
@@ -56,5 +71,4 @@ coverage remains a review requirement.
 - The existing adapter limits exact way acquisition to 500 IDs and bounds raw
   response size.
 - Tests use an injected fake transport; they do not contact public Overpass.
-- The worker still needs concrete reconstruction, independent graph validation
-  and report handlers before the complete workflow is runnable end to end.
+- The worker uses separate place and road acquisition stages before human review. Reconstruction, independent graph validation and reporting remain separate downstream stages.
