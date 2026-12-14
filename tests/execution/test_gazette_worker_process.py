@@ -74,3 +74,47 @@ def test_plain_http_is_allowed_only_for_explicit_loopback_gateway():
             token,
             allow_loopback_http=True,
         )
+
+
+def test_operator_mode_requires_owner_identity_and_separate_loopback_ports():
+    env = valid_env() | {
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_123456",
+        "FOUNDRY_OPERATOR_USER_ID": "a0a0a0a0-1111-4222-8333-123456789abc",
+        "FOUNDRY_TENANT_ID": "tessellatum-owner",
+        "FOUNDRY_PROJECT_ID": "nairobi-gazette-pilot",
+        "PORT": "10000",
+    }
+    settings = load_settings(env, require_operator=True)
+    assert settings.operator_user_id == env["FOUNDRY_OPERATOR_USER_ID"]
+    assert settings.tenant_id == "tessellatum-owner"
+    assert settings.project_id == "nairobi-gazette-pilot"
+    assert settings.public_port == 10000
+    assert len({
+        settings.gateway_port,
+        settings.jobs_port,
+        settings.artifacts_port,
+        settings.reviews_port,
+        settings.public_port,
+    }) == 5
+
+
+def test_operator_mode_fails_closed_when_owner_allowlist_is_missing():
+    env = valid_env() | {
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_123456",
+        "FOUNDRY_TENANT_ID": "tessellatum-owner",
+        "FOUNDRY_PROJECT_ID": "nairobi-gazette-pilot",
+    }
+    with pytest.raises(ValueError, match="FOUNDRY_OPERATOR_USER_ID"):
+        load_settings(env, require_operator=True)
+
+
+def test_operator_mode_rejects_port_collisions():
+    env = valid_env() | {
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_123456",
+        "FOUNDRY_OPERATOR_USER_ID": "a0a0a0a0-1111-4222-8333-123456789abc",
+        "FOUNDRY_TENANT_ID": "tessellatum-owner",
+        "FOUNDRY_PROJECT_ID": "nairobi-gazette-pilot",
+        "PORT": "8766",
+    }
+    with pytest.raises(ValueError, match="must be distinct"):
+        load_settings(env, require_operator=True)
