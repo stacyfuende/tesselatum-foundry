@@ -84,26 +84,11 @@ def _store_json_artifact(
     return _artifact_reference(record)
 
 
-def _validate_route_request(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    parsed = request.get("parsed_route")
-    route_id, direction = request.get("route_id"), request.get("direction")
-    if parsed is None:
-        required = {"source", "route", "outbound_text"}
-        if required - set(request):
-            raise GazetteStageInputError(
-                "Job requires source, route, outbound_text and the selected direction."
-            )
-        try:
-            parsed = parse_gazette_route(
-                source=request["source"],
-                route=request["route"],
-                outbound_text=request["outbound_text"],
-                return_text=request.get("return_text"),
-            )
-        except GazetteRouteError as error:
-            raise GazetteStageInputError(str(error)) from error
+def _validate_parsed_route(
+    parsed: dict[str, Any], route_id: str, direction: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
     if not isinstance(parsed, dict) or not isinstance(parsed.get("route"), dict):
-        raise GazetteStageInputError("Job requires a parsed Gazette route object or valid Gazette source text.")
+        raise GazetteStageInputError("Server-parsed Gazette route is invalid.")
     if parsed["route"].get("route_id") != route_id:
         raise GazetteStageInputError("Parsed Gazette route ID does not match the Job.")
     if direction not in {"outbound", "return"}:
@@ -123,6 +108,27 @@ def _validate_route_request(request: dict[str, Any]) -> tuple[dict[str, Any], di
     }
     return scoped, matches[0]
 
+
+def _validate_route_request(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    if "parsed_route" in request:
+        raise GazetteStageInputError(
+            "parsed_route is server-generated; submit the Gazette source and original direction text."
+        )
+    required = {"source", "route", "outbound_text"}
+    if required - set(request):
+        raise GazetteStageInputError(
+            "Job requires source, route, outbound_text and the selected direction."
+        )
+    try:
+        parsed = parse_gazette_route(
+            source=request["source"],
+            route=request["route"],
+            outbound_text=request["outbound_text"],
+            return_text=request.get("return_text"),
+        )
+    except GazetteRouteError as error:
+        raise GazetteStageInputError(str(error)) from error
+    return _validate_parsed_route(parsed, request.get("route_id"), request.get("direction"))
 
 def create_gazette_core_stage_handlers() -> dict[str, Any]:
     """Return concrete route-input, road-review and place-review handlers.
@@ -227,7 +233,8 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
 
     def place_review(*, foundry: Any, scope: WorkerJobScope, artifacts: Any,
                      request: dict[str, Any], checkpoint: dict[str, Any]) -> dict[str, Any]:
-        parsed, _ = _validate_route_request(request)
+        parsed = checkpoint.get("parsed_route")
+        parsed, _ = _validate_parsed_route(parsed, request.get("route_id"), request.get("direction"))
         gazetteer_record, gazetteer_bytes = _read_verified_artifact(
             foundry, checkpoint.get("gazetteer_artifact")
         )
