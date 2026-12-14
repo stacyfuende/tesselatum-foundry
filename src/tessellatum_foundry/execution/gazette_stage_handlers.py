@@ -10,7 +10,8 @@ import math
 from typing import Any
 
 from tessellatum_foundry.api.worker_identity import WorkerJobScope
-from tessellatum_foundry.planning.gazette_route import GazetteRouteError, parse_gazette_route\nfrom tessellatum_foundry.planning.place_review import (
+from tessellatum_foundry.planning.gazette_route import GazetteRouteError, parse_gazette_route
+from tessellatum_foundry.planning.place_review import (
     build_place_review_queue,
     place_review_readiness,
 )
