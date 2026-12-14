@@ -92,7 +92,12 @@ def _seed_parsed_route(foundry, parsed=None):
     record = foundry.store_artifact(
         artifact_id="parsed-route",
         version="1.0.0",
-        content=json.dumps({\n            "route_id": "GN16879-01",\n            "direction": "outbound",\n            "parsed_route": parsed or _parsed_route(),\n            "route_approval_status": "not_approved",\n        }).encode(),
+        content=json.dumps({
+            "route_id": "GN16879-01",
+            "direction": "outbound",
+            "parsed_route": parsed or _parsed_route(),
+            "route_approval_status": "not_approved",
+        }).encode(),
         created_by="worker-a",
         media_type="application/json",
         format_name="json",
