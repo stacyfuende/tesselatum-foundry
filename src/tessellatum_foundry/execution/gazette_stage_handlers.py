@@ -10,7 +10,7 @@ import math
 from typing import Any
 
 from tessellatum_foundry.api.worker_identity import WorkerJobScope
-from tessellatum_foundry.planning.place_review import (
+from tessellatum_foundry.planning.gazette_route import GazetteRouteError, parse_gazette_route\nfrom tessellatum_foundry.planning.place_review import (
     build_place_review_queue,
     place_review_readiness,
 )
@@ -87,8 +87,23 @@ def _store_json_artifact(
 def _validate_route_request(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     parsed = request.get("parsed_route")
     route_id, direction = request.get("route_id"), request.get("direction")
+    if parsed is None:
+        required = {"source", "route", "outbound_text"}
+        if required - set(request):
+            raise GazetteStageInputError(
+                "Job requires source, route, outbound_text and the selected direction."
+            )
+        try:
+            parsed = parse_gazette_route(
+                source=request["source"],
+                route=request["route"],
+                outbound_text=request["outbound_text"],
+                return_text=request.get("return_text"),
+            )
+        except GazetteRouteError as error:
+            raise GazetteStageInputError(str(error)) from error
     if not isinstance(parsed, dict) or not isinstance(parsed.get("route"), dict):
-        raise GazetteStageInputError("Job requires a parsed Gazette route object.")
+        raise GazetteStageInputError("Job requires a parsed Gazette route object or valid Gazette source text.")
     if parsed["route"].get("route_id") != route_id:
         raise GazetteStageInputError("Parsed Gazette route ID does not match the Job.")
     if direction not in {"outbound", "return"}:
@@ -149,22 +164,6 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
             stop_ids.append(stop_id)
         if len(set(stop_ids)) != len(stop_ids):
             raise GazetteStageInputError("Stop identifiers must be unique.")
-        gazetteer_ref = request.get("gazetteer_artifact")
-        gazetteer_record, _ = _read_verified_artifact(foundry, gazetteer_ref)
-        gazetteer_metadata = gazetteer_record.get("metadata", {})
-        spatial = gazetteer_record.get("spatial", {})
-        gazetteer_rights = gazetteer_record.get("rights") or {}
-        if (
-            gazetteer_metadata.get("artifact_role") != "place_gazetteer"
-            or spatial.get("crs") != {"authority": "EPSG", "code": 4326}
-            or not all(
-                isinstance(gazetteer_rights.get(key), str) and gazetteer_rights[key].strip()
-                for key in ("source_uri", "license_id", "attribution")
-            )
-        ):
-            raise GazetteStageInputError(
-                "Gazetteer must be an immutable WGS84 place_gazetteer Artifact with source URI, licence and attribution."
-            )
         route_document = {
             "route_id": request["route_id"],
             "direction": request["direction"],
@@ -178,8 +177,8 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
             artifact_id=f"gazette-job-{scope.job_id}-parsed-{scope.stage}",
             document=route_document,
             role="gazette_parsed_route_direction",
-            parent_refs=[_artifact_reference(gazetteer_record)],
-            rights=gazetteer_record.get("rights"),
+            parent_refs=[],
+            rights=None,
         )
         stops_record = foundry.store_artifact(
             artifact_id=f"gazette-job-{scope.job_id}-stops",
@@ -204,11 +203,6 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
                 "parsed_route": parsed,
                 "parsed_route_artifact": parsed_ref,
                 "stops_artifact": stops_ref,
-                "gazetteer_artifact": {
-                    **{key: gazetteer_ref[key] for key in ("artifact_id", "version", "checksum")},
-                    "artifact_role": "place_gazetteer",
-                    "crs": {"authority": "EPSG", "code": 4326},
-                },
                 "route_approval_status": "not_approved",
             },
             "artifact_refs": [
