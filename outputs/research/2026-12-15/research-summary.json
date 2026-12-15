@@ -1,0 +1,36 @@
+{
+  "study_area": "Bura-Sisal, Taita Taveta County, Kenya",
+  "period": "2026-11-15 to 2026-12-15 (end-exclusive)",
+  "sensor": "Sentinel-1 RTC VH",
+  "orbit": "ascending, relative orbit 57",
+  "acquisitions_utc": [
+    "2026-11-18T15:46:55.812278+00:00",
+    "2026-11-30T15:46:55.268664+00:00",
+    "2026-12-12T15:46:54.634660+00:00"
+  ],
+  "analysis_grid": "90 m; EPSG:32737",
+  "terrain": "Copernicus DEM GLO-30; D8-derived TWI-like index",
+  "fixed_threshold": {
+    "polygons": 122,
+    "area_ha": 122740.92
+  },
+  "twi_adaptive": {
+    "polygons": 135,
+    "area_ha": 128349.36
+  },
+  "adaptive_minus_fixed_ha": 5608.44,
+  "change_diagnostic": {
+    "matched_relative_orbit": 57,
+    "paired_valid_pixels": 476324,
+    "median_delta_db": -0.058381080627441406,
+    "p10_delta_db": -2.4635941982269287,
+    "p90_delta_db": 1.7248402833938599
+  },
+  "limitations": [
+    "Exploratory screening only; not a validated flood extent.",
+    "No independent flood reference data used.",
+    "Forest and permanent-water masks are not yet integrated in the Python pipeline.",
+    "DEM-derived TWI is not numerically equivalent to GEE Hydrography90m CTI.",
+    "Original GEE export temporal metadata is unavailable; direct temporal validation is pending."
+  ]
+}

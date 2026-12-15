@@ -1,0 +1,34 @@
+{
+  "output": "outputs/research/2026-12-15/bura-sisal-flood-screening.gpkg",
+  "crs": "EPSG:4326",
+  "processing_crs": "EPSG:32737",
+  "grid_shape": [
+    617,
+    772
+  ],
+  "scene_count": 3,
+  "scene_ids": [
+    "S1D_IW_GRDH_1SDV_20261118T154643_20261118T154708_005523_00A911_rtc",
+    "S1D_IW_GRDH_1SDV_20261130T154642_20261130T154707_005698_00AF2B_rtc",
+    "S1D_IW_GRDH_1SDV_20261212T154642_20261212T154707_005873_00B539_rtc"
+  ],
+  "observation_count_mean": 3.0,
+  "statistics": {
+    "fixed_polygon_count": 122,
+    "adaptive_polygon_count": 135,
+    "fixed_area_m2": 1227409200.0,
+    "adaptive_area_m2": 1283493600.0,
+    "area_difference_m2": 56084400.0,
+    "additional_adaptive_pixels": 6924
+  },
+  "warning": "Screening result only; not validated flood extent. Forest and permanent-water masks are not yet wired.",
+  "aoi_file": "workers/temporal-flood/aoi/bura-sisal-study-area.geojson",
+  "aoi_bounds_wgs84": [
+    38.0116,
+    -3.7713000000000005,
+    38.6362,
+    -3.2696000000000005
+  ],
+  "threshold_db": -15.0,
+  "threshold_status": "provisional screening threshold; requires local calibration"
+}
