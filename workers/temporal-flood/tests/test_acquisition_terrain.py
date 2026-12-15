@@ -1,5 +1,5 @@
 import numpy as np
-from acquisition import Scene, temporal_composite
+from acquisition import Scene, linear_power_to_db, temporal_composite
 from terrain import d8_flow_accumulation, priority_flood_fill, terrain_wetness_index
 
 
@@ -38,3 +38,12 @@ def test_temporal_composite_latest_and_median(monkeypatch):
                                        width=1, height=1, mode="median")
     assert median[0, 0] == -12
     assert count[0, 0] == 3
+
+
+def test_linear_rtc_backscatter_is_converted_to_db():
+    values = np.ma.array([[1.0, 0.1, 0.01, 0.0]], mask=[[False, False, False, False]])
+    db = linear_power_to_db(values)
+    assert db[0, 0] == 0
+    assert db[0, 1] == -10
+    assert db[0, 2] == -20
+    assert np.ma.getmaskarray(db)[0, 3]
