@@ -6,6 +6,7 @@ acquisition window and is not independent flood truth.
 from pathlib import Path
 import json
 import geopandas as gpd
+import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -68,7 +69,7 @@ for model_name in ("fixed_threshold", "twi_adaptive"):
 
 # Save the exact geometries used for the comparison.
 overlay = gpd.GeoDataFrame(
-    gpd.pd.concat(overlay_layers, ignore_index=True), crs=metric_crs
+    pd.concat(overlay_layers, ignore_index=True), crs=metric_crs
 )
 overlay.to_file(OUT / "gee-model-spatial-overlays.gpkg", layer="overlays", driver="GPKG")
 
