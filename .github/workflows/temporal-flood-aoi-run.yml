@@ -7,8 +7,8 @@ on:
       - capability/temporal-flood-mapping
     paths:
       - ".github/workflows/temporal-flood-aoi-run.yml"
-      - "workers/temporal-flood/acquisition.py"
-      - "workers/temporal-flood/run_change.py"
+      - "workers/temporal-flood/**"
+      - "workers/temporal-flood/aoi/**"
 
 permissions:
   contents: read
@@ -26,17 +26,17 @@ jobs:
           cache-dependency-path: workers/temporal-flood/requirements.txt
       - name: Install dependencies
         run: python -m pip install -r workers/temporal-flood/requirements.txt
-      - name: Run Bura–Sisal 30-day screening
+      - name: Run Bura-Sisal 30-day screening
         env:
           PYTHONPATH: ${{ github.workspace }}/workers/temporal-flood
           GDAL_HTTP_MAX_RETRY: "5"
           GDAL_HTTP_RETRY_DELAY: "2"
         run: |
           python workers/temporal-flood/run_aoi.py \
-            --aoi "workers/temporal-flood/aoi/bura_sisal_bbox (1).geojson" \
+            --aoi "workers/temporal-flood/aoi/bura-sisal-study-area.geojson" \
             --start "2026-11-15" \
             --end-exclusive "2026-12-15" \
-            --output "outputs/bura_sisal_flood_screening.gpkg" \
+            --output "outputs/bura-sisal-flood-screening.gpkg" \
             --resolution-m 90 \
             --composite median \
             --threshold-db -15.0
@@ -47,7 +47,7 @@ jobs:
           GDAL_HTTP_RETRY_DELAY: "2"
         run: |
           python workers/temporal-flood/run_change.py \
-            --aoi "workers/temporal-flood/aoi/bura_sisal_bbox (1).geojson" \
+            --aoi "workers/temporal-flood/aoi/bura-sisal-study-area.geojson" \
             --start "2026-11-15" \
             --end-exclusive "2026-12-15" \
             --output-dir "outputs/change" \
