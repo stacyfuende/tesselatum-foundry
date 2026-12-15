@@ -6,9 +6,13 @@ on:
     branches:
       - capability/temporal-flood-mapping
     paths:
-      - ".github/workflows/temporal-flood-aoi-run.yml"
-      - "workers/temporal-flood/**"
-      - "workers/temporal-flood/aoi/**"
+      - "workers/temporal-flood/acquisition.py"
+      - "workers/temporal-flood/flood_model.py"
+      - "workers/temporal-flood/pipeline.py"
+      - "workers/temporal-flood/terrain.py"
+      - "workers/temporal-flood/run_aoi.py"
+      - "workers/temporal-flood/run_change.py"
+      - "workers/temporal-flood/aoi/bura-sisal-study-area.geojson"
 
 permissions:
   contents: read
