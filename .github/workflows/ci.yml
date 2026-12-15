@@ -79,7 +79,7 @@ jobs:
         run: docker build --file workers/vector_buffer/Dockerfile.remote --tag "$FOUNDRY_VECTOR_BUFFER_REMOTE_IMAGE" .
       - name: Build authenticated Foundry network route API image
         run: docker build --file workers/network_route_api/Dockerfile --tag "$FOUNDRY_NETWORK_ROUTE_API_IMAGE" .
-      - name: Build combined Gazette operator runtime image
+      - name: Build combined Gazette operator runtime image (including existing provider configuration)
         run: docker build --file workers/gazette_operator_runtime/Dockerfile --tag "$FOUNDRY_GAZETTE_OPERATOR_IMAGE" .
       - name: Run tests, including Docker and PostGIS execution
         run: python -m pytest
