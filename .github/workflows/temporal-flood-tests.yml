@@ -1,0 +1,29 @@
+name: Temporal flood model tests
+
+on:
+  push:
+    branches:
+      - capability/temporal-flood-mapping
+    paths:
+      - "workers/temporal-flood/**"
+      - ".github/workflows/temporal-flood-tests.yml"
+  pull_request:
+    paths:
+      - "workers/temporal-flood/**"
+      - ".github/workflows/temporal-flood-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/temporal-flood
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: workers/temporal-flood/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: pytest -q
