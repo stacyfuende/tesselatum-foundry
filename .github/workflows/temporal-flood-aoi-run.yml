@@ -57,7 +57,15 @@ jobs:
             --output-dir "outputs/research/2026-12-15/change" \
             --resolution-m 90 \
             --orbit ascending
-      - name: Render research figures\n        run: python workers/temporal-flood/render_outputs.py\n      - name: Commit reproducible research outputs\n        run: |\n          git config user.name "github-actions[bot]"\n          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"\n          git add outputs/research/2026-12-15\n          git diff --cached --quiet || git commit -m "Add Bura-Sisal temporal flood screening outputs"\n          git push\n      - name: Upload screening outputs
+      - name: Render research figures
+        run: python workers/temporal-flood/render_outputs.py
+      - name: Commit reproducible research outputs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add outputs/research/2026-12-15
+          git diff --cached --quiet || git commit -m "Add Bura-Sisal temporal flood screening outputs"
+          git push\n      - name: Upload screening outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
