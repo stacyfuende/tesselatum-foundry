@@ -6,9 +6,9 @@ bounded bodies/responses, no CORS, and no credential or body logging.
 """
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from collections.abc import Mapping
 import re
+from collections.abc import Mapping
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -16,8 +16,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 _MAX_REQUEST_BYTES = 256 * 1024
 _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _ALLOWED_UPSTREAMS = frozenset({"jobs", "artifacts", "reviews"})
-_SAFE_ID = re.compile(r"^(?!\\.{1,2}$)[A-Za-z0-9._:-]{1,255}$")
-_SAFE_VERSION = re.compile(r"^(?!\\.{1,2}$)[A-Za-z0-9.+_-]{1,128}$")
+_SAFE_ID = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9._:-]{1,255}$")
+_SAFE_VERSION = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9.+_-]{1,128}$")
 
 
 class _NoRedirectHandler(HTTPRedirectHandler):
