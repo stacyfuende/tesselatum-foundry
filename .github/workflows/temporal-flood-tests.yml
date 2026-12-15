@@ -18,6 +18,8 @@ jobs:
     defaults:
       run:
         working-directory: workers/temporal-flood
+    env:
+      PYTHONPATH: ${{ github.workspace }}/workers/temporal-flood
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
