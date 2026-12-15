@@ -7,6 +7,7 @@ on:
       - capability/temporal-flood-mapping
     paths:
       - ".github/workflows/temporal-flood-aoi-run.yml"
+      - "workers/temporal-flood/acquisition.py"
 
 permissions:
   contents: read
