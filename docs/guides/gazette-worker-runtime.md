@@ -41,7 +41,7 @@ Configure these as server-side secrets or protected environment values:
 | `SUPABASE_URL` | Supabase project origin |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only Storage credential |
 | `FOUNDRY_ARTIFACT_BUCKET` | Existing private Storage bucket |
-| `ORS_API_KEY` | OpenRouteService provider credential |
+| `ORS_API_KEY` (or existing `OPENROUTESERVICE_API_KEY`) | OpenRouteService provider credential |
 | `FOUNDRY_WORKER_TOKEN` | Random machine credential, at least 32 characters |
 | `FOUNDRY_WORKER_ID` | Stable worker identity |
 
