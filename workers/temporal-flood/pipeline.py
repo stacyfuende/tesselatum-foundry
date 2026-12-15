@@ -71,7 +71,8 @@ def run_aoi(
     relative_orbit: int | None = None,
     composite_mode: str = "median",
     resolution_m: float = 30.0,
-    config: FloodConfig = FloodConfig(),
+    backscatter_threshold_db: float | None = None,
+    config: FloodConfig | None = None,
     twi_threshold: float | None = None,
 ) -> dict:
     """Search, acquire, derive terrain wetness, classify and write a GPKG.
@@ -80,6 +81,9 @@ def run_aoi(
     water masks: those optional ancillary rasters must be supplied by a
     subsequent validated mask-source adapter.
     """
+    if backscatter_threshold_db is None:
+        raise ValueError("Supply a calibrated RTC backscatter threshold in dB; the GEE GRD threshold is not assumed to transfer.")
+    base_config = config or FloodConfig()
     crs, transform, width, height, cell = make_analysis_grid(bbox, resolution_m)
     scenes = search_sentinel1_rtc(
         bbox, start, end_exclusive, polarization=polarization,
@@ -103,12 +107,12 @@ def run_aoi(
                                if twi_threshold is None else float(twi_threshold))
     # The model's CTI scale is set to 1 because this input is already TWI.
     model_config = FloodConfig(
-        backscatter_threshold_db=config.backscatter_threshold_db,
+        backscatter_threshold_db=float(backscatter_threshold_db),
         twi_threshold=effective_twi_threshold,
-        high_twi_adjustment_db=config.high_twi_adjustment_db,
+        high_twi_adjustment_db=base_config.high_twi_adjustment_db,
         cti_scale=1.0,
-        min_area_m2=config.min_area_m2,
-        morphology_radius_pixels=config.morphology_radius_pixels,
+        min_area_m2=base_config.min_area_m2,
+        morphology_radius_pixels=base_config.morphology_radius_pixels,
         exclude_forest=False,
         exclude_jrc_permanent_water=False,
         add_worldcover_water_bodies=False,
