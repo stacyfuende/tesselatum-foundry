@@ -15,7 +15,7 @@ on:
       - "workers/temporal-flood/aoi/bura-sisal-study-area.geojson"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   screen:
@@ -40,7 +40,7 @@ jobs:
             --aoi "workers/temporal-flood/aoi/bura-sisal-study-area.geojson" \
             --start "2026-11-15" \
             --end-exclusive "2026-12-15" \
-            --output "outputs/bura-sisal-flood-screening.gpkg" \
+            --output "outputs/research/2026-12-15/bura-sisal-flood-screening.gpkg" \
             --resolution-m 90 \
             --composite median \
             --threshold-db -15.0
@@ -54,10 +54,10 @@ jobs:
             --aoi "workers/temporal-flood/aoi/bura-sisal-study-area.geojson" \
             --start "2026-11-15" \
             --end-exclusive "2026-12-15" \
-            --output-dir "outputs/change" \
+            --output-dir "outputs/research/2026-12-15/change" \
             --resolution-m 90 \
             --orbit ascending
-      - name: Upload screening outputs
+      - name: Render research figures\n        run: python workers/temporal-flood/render_outputs.py\n      - name: Commit reproducible research outputs\n        run: |\n          git config user.name "github-actions[bot]"\n          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"\n          git add outputs/research/2026-12-15\n          git diff --cached --quiet || git commit -m "Add Bura-Sisal temporal flood screening outputs"\n          git push\n      - name: Upload screening outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
