@@ -13,7 +13,7 @@ from rasterio.transform import from_origin
 from rasterio.vrt import WarpedVRT
 from rasterio.warp import transform_bounds
 
-from acquisition import read_asset_on_grid, search_copernicus_dem, search_sentinel1_rtc, temporal_composite
+from acquisition import search_copernicus_dem, search_sentinel1_rtc, temporal_composite
 from flood_model import FloodConfig, run_model
 from terrain import terrain_wetness_index
 
@@ -72,6 +72,7 @@ def run_aoi(
     composite_mode: str = "median",
     resolution_m: float = 30.0,
     config: FloodConfig = FloodConfig(),
+    twi_threshold: float | None = None,
 ) -> dict:
     """Search, acquire, derive terrain wetness, classify and write a GPKG.
 
@@ -93,10 +94,17 @@ def run_aoi(
                           width=width, height=height)
     valid = np.isfinite(radar) & np.isfinite(dem)
     twi = terrain_wetness_index(dem, cell, valid)
+    # Hydrography90m's CTI threshold cannot be transferred to this DEM-derived
+    # index. Use an AOI-specific upper-quartile threshold unless calibrated.
+    finite_twi = twi[np.isfinite(twi)]
+    if finite_twi.size == 0:
+        raise RuntimeError("No valid terrain wetness cells were produced.")
+    effective_twi_threshold = (float(np.quantile(finite_twi, 0.75))
+                               if twi_threshold is None else float(twi_threshold))
     # The model's CTI scale is set to 1 because this input is already TWI.
     model_config = FloodConfig(
         backscatter_threshold_db=config.backscatter_threshold_db,
-        twi_threshold=config.twi_threshold,
+        twi_threshold=effective_twi_threshold,
         high_twi_adjustment_db=config.high_twi_adjustment_db,
         cti_scale=1.0,
         min_area_m2=config.min_area_m2,
@@ -118,6 +126,8 @@ def run_aoi(
             "scene_count": len(scenes),
             "dem": "Copernicus DEM GLO-30",
             "twi_method": "DEM-derived D8 ln(specific_catchment_area/tan_slope)",
+            "twi_threshold": effective_twi_threshold,
+            "twi_threshold_method": "user_calibrated" if twi_threshold is not None else "AOI_75th_percentile",
             "created_utc": datetime.now(timezone.utc).isoformat(),
         },
     )
