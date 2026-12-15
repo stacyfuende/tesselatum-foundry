@@ -120,6 +120,11 @@ def read_asset_on_grid(
             scale = src.scales[0] if src.scales else 1.0
             offset = src.offsets[0] if src.offsets else 0.0
             data = data * scale + offset
+            # Planetary Computer Sentinel-1 RTC vv/vh assets are linear
+            # backscatter power, whereas the flood classifier uses dB.
+            data = np.ma.masked_where(data <= 0, data)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                data = 10.0 * np.ma.log10(data)
             return np.ma.masked_invalid(data)
 
 
