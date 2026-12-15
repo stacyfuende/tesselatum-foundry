@@ -1,0 +1,31 @@
+{
+  "study_area": "Bura-Sisal, Taita Taveta County, Kenya",
+  "gee_reference_features": 143,
+  "gee_reference_original_area_ha_attribute_sum": 2023.02,
+  "comparison_crs": "EPSG:32737",
+  "comparison_basis": "Geometric overlap after clipping both datasets to the AOI.",
+  "gee_temporal_metadata": "Not available in source export; temporal equivalence is unconfirmed.",
+  "interpretation": "Spatial agreement only. The GEE polygons are a model-derived reference, not independent flood truth.",
+  "models": {
+    "fixed_threshold": {
+      "polygon_count": 122,
+      "candidate_area_ha": 122477.54899919328,
+      "intersection_with_gee_ha": 1523.6398168730498,
+      "gee_reference_area_ha": 2023.0199997546383,
+      "model_area_intersecting_gee_pct": 1.2440156006739531,
+      "gee_area_covered_by_model_pct": 75.31511389199534,
+      "intersection_over_union_pct": 1.2389639479590602,
+      "symmetric_difference_ha": 121453.28936520182
+    },
+    "twi_adaptive": {
+      "polygon_count": 135,
+      "candidate_area_ha": 128049.81065426128,
+      "intersection_with_gee_ha": 1538.9852004556426,
+      "gee_reference_area_ha": 2023.0199997546383,
+      "model_area_intersecting_gee_pct": 1.2018644874149431,
+      "gee_area_covered_by_model_pct": 76.07365229420857,
+      "intersection_over_union_pct": 1.197338487014837,
+      "symmetric_difference_ha": 126994.86025310452
+    }
+  }
+}
