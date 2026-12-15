@@ -2,6 +2,13 @@
 
 A standalone Python translation of the Sentinel-1 VH + Hydrography90m CTI/TWI-adaptive GEE screening logic. This is a separate capability; it does not replace the paid Sentinel-2 surface-water worker.
 
+## Repository data
+
+- AOI inputs: `aoi/bura-sisal-study-area.geojson`.
+- Original GEE reference export: `reference/gee/gee-twi-adaptive-flood-candidates.geojson`.
+- The GEE export contains 143 polygon features. Its stored `area_m2` attributes sum to 20,230,200 m² (2,023.02 ha). Its coordinate bounds are approximately 38.0116–38.6259° E, 3.7538–3.2720° S, which places it in the Bura–Sisal/Taita Taveta study area, not Nairobi.
+- The export itself does not contain reliable acquisition dates or a run manifest. Treat it as a spatial reference for visual and geometric comparison, not as independently verified flood truth. Confirm its temporal window from the original Earth Engine task/export before making temporal claims.
+
 ## Processing contract
 
 - Inputs: co-registered Sentinel-1 backscatter in dB, raw Hydrography90m CTI, optional forest, JRC occurrence, WorldCover-water and validity masks.
@@ -23,7 +30,6 @@ python -m pip install -r requirements.txt
 pytest -q
 ```
 
-
 ## Sentinel-1 acquisition and DEM terrain pipeline
 
 - Sentinel-1 RTC discovery uses the Microsoft Planetary Computer STAC collection `sentinel-1-rtc`. The STAC API is public; assets are signed with `planetary-computer`.
@@ -42,10 +48,9 @@ pytest -q
 5. Planetary Computer RTC is gamma-nought terrain-flattened backscatter, while the original GEE GRD threshold was applied to a different Sentinel-1 processing product. Do not assume the original -12.2 dB threshold transfers unchanged; calibrate it against representative scenes and reference data.
 6. D8 is a transparent baseline. Flat resolution, stream burning, sink treatment and edge effects need validation for production hydrology.
 7. Forest and permanent-water exclusion rasters are not yet wired into the end-to-end runner.
-8. This pipeline has not yet been run against a real AOI. The runner and data adapters need live catalogue validation before production use.
+8. The pipeline has not yet been validated against reference flood truth. The reference GEE export is useful for spatial comparison, but its event dates still need confirmation.
 
 Tests use synthetic rasters and mocked scene reads; they do not claim validation against satellite scenes. CI is configured in `.github/workflows/temporal-flood-tests.yml`.
-
 
 ## End-to-end runner
 
