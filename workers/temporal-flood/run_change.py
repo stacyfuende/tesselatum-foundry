@@ -30,6 +30,22 @@ def run(aoi_path: str, start: str, end_exclusive: str, output_dir: str,
         bbox, start, end_exclusive, polarization="vh",
         orbit_state=None if orbit == "mixed" else orbit,
     )
+    # A first-to-last delta is meaningful only for a matched relative orbit.
+    # Retain the most frequently represented relative orbit and require at
+    # least two acquisitions; never silently compare different look geometries.
+    orbit_counts = {}
+    for scene in scenes:
+        if scene.relative_orbit is not None:
+            orbit_counts[scene.relative_orbit] = orbit_counts.get(scene.relative_orbit, 0) + 1
+    if not orbit_counts:
+        raise RuntimeError("STAC scenes have no relative-orbit metadata; matched-orbit change analysis is not possible.")
+    selected_orbit = max(orbit_counts, key=orbit_counts.get)
+    scenes = [scene for scene in scenes if scene.relative_orbit == selected_orbit]
+    if len(scenes) < 2:
+        raise RuntimeError(
+            f"Only {len(scenes)} acquisition(s) found for relative orbit {selected_orbit}; "
+            "at least two matched acquisitions are required for change analysis."
+        )
     stack = []
     scene_records = []
     for scene in scenes:
@@ -91,7 +107,7 @@ def run(aoi_path: str, start: str, end_exclusive: str, output_dir: str,
         "start_date": start, "end_date_exclusive": end_exclusive,
         "processing_crs": crs, "output_crs": crs,
         "grid_shape": [height, width], "resolution_m": cell,
-        "polarization": "VH", "orbit_filter": orbit,
+        "polarization": "VH", "orbit_filter": orbit,\n        "matched_relative_orbit": selected_orbit,
         "scene_count": len(scenes), "scenes": scene_records,
         "stack_file": stack_path.name, "delta_file": delta_path.name,
         "paired_valid_pixel_count": int(paired.sum()),
