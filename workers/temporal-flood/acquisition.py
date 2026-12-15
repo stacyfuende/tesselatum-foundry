@@ -14,7 +14,7 @@ from rasterio.vrt import WarpedVRT
 from rasterio.windows import from_bounds
 
 PC_STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
-DEM_STAC = "https://copernicus-dem-30m-stac.s3.amazonaws.com"
+DEM_STAC = PC_STAC
 
 
 @dataclass(frozen=True)
@@ -164,22 +164,42 @@ def search_copernicus_dem(
     *,
     catalog_url: str = DEM_STAC,
 ) -> list[dict[str, str]]:
-    """Discover public Copernicus DEM GLO-30 COG assets intersecting bbox."""
+    """Discover public Copernicus DEM GLO-30 COG assets intersecting bbox.
+
+    The DEM is a static collection in Microsoft's Planetary Computer STAC.
+    The previous S3 bucket root was not a STAC API endpoint and returned an
+    empty/non-JSON response to pystac-client.
+    """
     catalog = Client.open(catalog_url)
-    collections = list(catalog.get_collections())
-    candidates = [c.id for c in collections
-                  if "glo-30" in c.id.lower() or
-                  "glo-30" in (c.title or "").lower()]
-    if len(candidates) != 1:
-        raise RuntimeError(f"Expected one Copernicus GLO-30 collection, found {candidates}")
-    items = list(catalog.search(collections=candidates, bbox=bbox, max_items=100).items())
+    collection_id = "cop-dem-glo-30"
+    try:
+        collection = catalog.get_collection(collection_id)
+    except Exception as exc:
+        raise RuntimeError(
+            f"Could not open Copernicus DEM collection {collection_id!r} "
+            f"at {catalog_url}: {exc}"
+        ) from exc
+
+    items = list(catalog.search(
+        collections=[collection.id],
+        bbox=bbox,
+        max_items=100,
+    ).items())
     results = []
     for item in items:
         for key, asset in item.assets.items():
             media = (asset.media_type or "").lower()
-            if key.lower() in {"data", "dem", "elevation"} or "geotiff" in media or "tiff" in media:
-                results.append({"item_id": item.id, "asset_key": key, "href": asset.href})
+            if key.lower() == "data" or "geotiff" in media or "tiff" in media:
+                href = planetary_computer.sign(asset.href)
+                results.append({
+                    "item_id": item.id,
+                    "asset_key": key,
+                    "href": href,
+                })
                 break
     if not results:
-        raise RuntimeError("No Copernicus DEM GLO-30 tiles found for this AOI.")
+        raise RuntimeError(
+            "No Copernicus DEM GLO-30 tiles found for this AOI from "
+            f"{catalog_url}."
+        )
     return results
