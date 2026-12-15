@@ -103,6 +103,14 @@ def search_sentinel1_rtc(
     return scenes
 
 
+def linear_power_to_db(values: np.ndarray) -> np.ma.MaskedArray:
+    """Convert linear radar power to dB; non-positive and invalid cells become masked."""
+    arr = np.ma.masked_invalid(np.ma.asarray(values, dtype=np.float32))
+    arr = np.ma.masked_where(arr <= 0, arr)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return 10.0 * np.ma.log10(arr)
+
+
 def read_asset_on_grid(
     href: str,
     *,
@@ -122,10 +130,7 @@ def read_asset_on_grid(
             data = data * scale + offset
             # Planetary Computer Sentinel-1 RTC vv/vh assets are linear
             # backscatter power, whereas the flood classifier uses dB.
-            data = np.ma.masked_where(data <= 0, data)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                data = 10.0 * np.ma.log10(data)
-            return np.ma.masked_invalid(data)
+            return linear_power_to_db(data)
 
 
 def temporal_composite(
