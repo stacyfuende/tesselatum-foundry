@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/temporal-flood-aoi-run.yml"
       - "workers/temporal-flood/acquisition.py"
+      - "workers/temporal-flood/run_change.py"
 
 permissions:
   contents: read
@@ -39,6 +40,19 @@ jobs:
             --resolution-m 90 \
             --composite median \
             --threshold-db -15.0
+      - name: Run per-acquisition change diagnostics
+        env:
+          PYTHONPATH: ${{ github.workspace }}/workers/temporal-flood
+          GDAL_HTTP_MAX_RETRY: "5"
+          GDAL_HTTP_RETRY_DELAY: "2"
+        run: |
+          python workers/temporal-flood/run_change.py \\
+            --aoi "workers/temporal-flood/aoi/bura_sisal_bbox (1).geojson" \\
+            --start "2026-11-15" \\
+            --end-exclusive "2026-12-15" \\
+            --output-dir "outputs/change" \\
+            --resolution-m 90 \\
+            --orbit ascending
       - name: Upload screening outputs
         if: always()
         uses: actions/upload-artifact@v4
