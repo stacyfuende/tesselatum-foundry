@@ -57,3 +57,4 @@ This register records decisions that constrain Foundry's architecture. Each deci
 | [053](053-durable-idempotency-for-stage-effects.md) | Enforce receiver-side idempotency for external workflow effects | Accepted for implementation |
 
 A decision may be superseded only by a new decision record that explains the change. Do not silently edit an accepted decision to reverse its meaning.
+| [062](062-project-defined-workflows-and-application-boundaries.md) | Projects define workflows; applications own their experience | Proposed |

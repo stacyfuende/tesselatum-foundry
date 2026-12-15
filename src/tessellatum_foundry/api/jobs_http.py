@@ -10,7 +10,7 @@ import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from tessellatum_foundry.api.identity import (
     AuthenticationError,
@@ -89,10 +89,13 @@ def create_jobs_server(
             path = urlsplit(self.path).path
             review_match = re.fullmatch(r"/v1/jobs/([^/]+)/review", path)
             if review_match:
-                if artifact_verifier is None:
-                    self._json(503, {"error": {"code": "review_verifier_unavailable"}})
-                    return
                 try:
+                    # Authenticate and authorize before revealing whether the
+                    # review-verification dependency is configured.
+                    self._principal("gazette.review.submit")
+                    if artifact_verifier is None:
+                        self._json(503, {"error": {"code": "review_verifier_unavailable"}})
+                        return
                     job_id = unquote(review_match.group(1))
                     if not _JOB_ID.fullmatch(job_id):
                         self._json(400, {"error": {"code": "invalid_job_id"}})
@@ -159,7 +162,29 @@ def create_jobs_server(
                 self._json(500, {"error": {"code": "internal_error", "message": "Foundry could not create the Job."}})
 
         def do_GET(self) -> None:
-            path = urlsplit(self.path).path
+            parsed = urlsplit(self.path)
+            path = parsed.path
+            if path == "/v1/jobs":
+                try:
+                    principal = self._principal("jobs:read")
+                    query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                    if set(query) - {"limit"} or any(len(values) != 1 for values in query.values()):
+                        raise ValueError("Only one optional limit query parameter is supported.")
+                    raw_limit = query.get("limit", ["50"])[0]
+                    if not raw_limit.isdecimal() or not 1 <= int(raw_limit) <= 100:
+                        raise ValueError("limit must be an integer between 1 and 100.")
+                    limit = int(raw_limit)
+                    jobs = repository.list_recent(tenant_id=principal.tenant_id, project_id=principal.project_id, limit=limit)
+                    self._json(200, {"jobs": jobs, "limit": limit})
+                except AuthenticationError as error:
+                    self._json(401, {"error": {"code": "unauthorized", "message": str(error)}})
+                except AuthorizationError as error:
+                    self._json(403, {"error": {"code": "forbidden", "message": str(error)}})
+                except (ValueError, TypeError) as error:
+                    self._json(400, {"error": {"code": "invalid_request", "message": str(error)}})
+                except Exception:
+                    self._json(500, {"error": {"code": "internal_error", "message": "Foundry could not list Jobs."}})
+                return
             parts = path.split("/")
             if len(parts) not in (4, 5) or parts[:3] != ["", "v1", "jobs"]:
                 self._json(404, {"error": {"code": "not_found"}})

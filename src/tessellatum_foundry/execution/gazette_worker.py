@@ -11,6 +11,9 @@ from tessellatum_foundry.execution.gazette_route_http_driver import (
     HttpGazetteRouteStageDriver,
 )
 from tessellatum_foundry.execution.gazette_route_operation import GazetteRouteOperation
+from tessellatum_foundry.execution.gazette_worker_gateway import (
+    WorkerGatewayGazetteRouteStageDriver,
+)
 from tessellatum_foundry.execution.idempotent_gazette_driver import (
     IdempotentGazetteRouteStageDriver,
 )
@@ -48,6 +51,47 @@ def create_gazette_job_worker(
     http_driver = HttpGazetteRouteStageDriver(route_api_client)
     guarded_driver = IdempotentGazetteRouteStageDriver(
         http_driver, stage_effect_ledger, lease_seconds=lease_seconds
+    )
+    operations = JobOperationRegistry()
+    operations.register("gazette.route.reconstruct", GazetteRouteOperation(guarded_driver))
+    return JobWorker(
+        repository=repository,
+        operations=operations,
+        worker_id=worker_id,
+        lease_seconds=lease_seconds,
+        max_steps_per_claim=max_steps_per_claim,
+    )
+
+
+
+def create_gazette_gateway_job_worker(
+    *,
+    repository: JobRepository,
+    stage_effect_ledger: PostgresStageEffectLedger,
+    worker_gateway_client: FoundryRouteApiClient,
+    worker_id: str,
+    lease_seconds: int = 300,
+    max_steps_per_claim: int = 1,
+) -> JobWorker:
+    """Compose Gazette Jobs against the isolated worker gateway, not the GIS API.
+
+    The client token must be a registered machine credential understood by
+    the gateway's WorkerPrincipalResolver. The gateway independently verifies
+    the live Job claim and tenant/project scope for every stage request.
+    """
+    if repository is None or stage_effect_ledger is None or worker_gateway_client is None:
+        raise ValueError("Job repository, stage-effect ledger and worker gateway client are required.")
+    if not isinstance(worker_id, str) or not worker_id.strip():
+        raise ValueError("A trusted worker identity is required.")
+    if (
+        not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool)
+        or not 30 <= lease_seconds <= 3600
+    ):
+        raise ValueError("Worker lease must be between 30 and 3600 seconds.")
+
+    gateway_driver = WorkerGatewayGazetteRouteStageDriver(worker_gateway_client)
+    guarded_driver = IdempotentGazetteRouteStageDriver(
+        gateway_driver, stage_effect_ledger, lease_seconds=lease_seconds
     )
     operations = JobOperationRegistry()
     operations.register("gazette.route.reconstruct", GazetteRouteOperation(guarded_driver))

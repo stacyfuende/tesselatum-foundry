@@ -15,6 +15,12 @@ from urllib.parse import unquote, urlsplit
 
 from tessellatum_foundry.api.identity import AuthenticationError, AuthorizationError
 from tessellatum_foundry.api.worker_identity import WorkerPrincipalResolver, WorkerStageAuthorizer
+from tessellatum_foundry.execution.stage_effects import (
+    PostgresStageEffectLedger,
+    StageEffectConflict,
+    StageEffectInProgress,
+    StageEffectReconciliationRequired,
+)
 from tessellatum_foundry.storage.artifact_catalog import PostgresArtifactCatalog
 
 _MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -31,6 +37,7 @@ def create_worker_gateway_server(
     job_repository: Any,
     artifact_catalog: PostgresArtifactCatalog,
     stage_executor: Callable[..., dict[str, Any]],
+    stage_effect_ledger: PostgresStageEffectLedger,
     host: str = "127.0.0.1",
     port: int = 8081,
     max_body_bytes: int = _MAX_BODY_BYTES,
@@ -42,6 +49,10 @@ def create_worker_gateway_server(
         raise WorkerGatewayConfigurationError("A PostgreSQL claimed-Job repository is required.")
     if not callable(stage_executor):
         raise WorkerGatewayConfigurationError("An explicit trusted stage executor is required.")
+    if not callable(getattr(stage_effect_ledger, "begin", None)) or not callable(
+        getattr(stage_effect_ledger, "complete", None)
+    ) or not callable(getattr(stage_effect_ledger, "require_reconciliation", None)):
+        raise WorkerGatewayConfigurationError("A durable receiver-side stage-effect ledger is required.")
     if (
         not isinstance(max_body_bytes, int) or isinstance(max_body_bytes, bool)
         or not 1 <= max_body_bytes <= 20 * 1024 * 1024
@@ -134,16 +145,62 @@ def create_worker_gateway_server(
                     stage=stage,
                     request_payload=payload,
                 )
-                result = stage_executor(
-                    scope=authorized.scope, artifacts=authorized.artifacts, payload=payload,
+                # Separate namespace from the worker's pre-request ledger entry:
+                # a lost HTTP response can be replayed here without rerunning the handler.
+                intent = stage_effect_ledger.begin(
+                    tenant_id=authorized.scope.tenant_id,
+                    project_id=authorized.scope.project_id,
+                    operation="gazette.route.reconstruct.gateway",
+                    stage=stage,
+                    idempotency_key=authorized.scope.idempotency_key,
+                    request=payload,
+                    lease_seconds=300,
                 )
-                if not isinstance(result, dict):
-                    raise TypeError("Stage executor must return a JSON object.")
-                encoded = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
-                if len(encoded) > max_body_bytes:
-                    self._send(502, {"error": {"code": "stage_result_too_large"}})
+                if intent.get("replayed") is True:
+                    result = intent.get("result")
+                    if not isinstance(result, dict):
+                        raise RuntimeError("Cached gateway stage result is invalid.")
+                    encoded = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                    if len(encoded) > max_body_bytes:
+                        self._send(502, {"error": {"code": "stage_result_too_large"}})
+                        return
+                    self._send(200, {"status": "stage_completed", "result": result})
                     return
+                effect_id = intent.get("effect_id")
+                execution_token = intent.get("execution_token")
+                if not isinstance(effect_id, str) or not effect_id or not isinstance(execution_token, str) or not execution_token:
+                    raise RuntimeError("Gateway stage-effect ownership was not returned.")
+                try:
+                    result = stage_executor(
+                        scope=authorized.scope, artifacts=authorized.artifacts, payload=payload,
+                    )
+                    if not isinstance(result, dict):
+                        raise TypeError("Stage executor must return a JSON object.")
+                    encoded = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                    if len(encoded) > max_body_bytes:
+                        raise ValueError("stage_result_too_large")
+                    stage_effect_ledger.complete(
+                        effect_id=effect_id, execution_token=execution_token, result=result,
+                    )
+                except Exception:
+                    # The handler may already have persisted Artifacts or Runs.
+                    # Never repeat it automatically if completion is ambiguous.
+                    try:
+                        stage_effect_ledger.require_reconciliation(
+                            effect_id=effect_id,
+                            execution_token=execution_token,
+                            reason="gateway_stage_outcome_uncertain",
+                        )
+                    except Exception:
+                        pass
+                    raise
                 self._send(200, {"status": "stage_completed", "result": result})
+            except StageEffectConflict:
+                self._send(409, {"error": {"code": "stage_idempotency_conflict"}})
+            except StageEffectInProgress:
+                self._send(409, {"error": {"code": "stage_execution_in_progress"}})
+            except StageEffectReconciliationRequired:
+                self._send(409, {"error": {"code": "stage_reconciliation_required"}})
             except AuthenticationError:
                 self._send(401, {"error": {"code": "invalid_worker_credential"}})
             except FileNotFoundError:

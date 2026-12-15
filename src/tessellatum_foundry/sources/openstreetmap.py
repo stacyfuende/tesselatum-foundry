@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import unicodedata
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -438,3 +440,217 @@ def acquire_current_ways(
         restriction_relations=relations,
         raw_response=raw,
     )
+
+
+def build_named_place_query(place_names: list[str], bbox: BoundingBox) -> str:
+    """Build a selective Overpass query for exact Gazette place references."""
+    bbox.validate()
+    if not isinstance(place_names, list) or not 1 <= len(place_names) <= 100:
+        raise ValueError("place_names must contain between 1 and 100 names.")
+    names = []
+    for value in place_names:
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 160:
+            raise ValueError("Every place name must be a non-empty string of at most 160 characters.")
+        name = value.strip()
+        if any(ord(character) < 32 for character in name):
+            raise ValueError("Place names cannot contain control characters.")
+        if name.casefold() not in {item.casefold() for item in names}:
+            names.append(name)
+    if len(names) > 100:
+        raise ValueError("At most 100 unique place names may be queried.")
+    escaped = [
+        re.escape(name).replace('"', r'\"')
+        for name in names
+    ]
+    expression = "(?:^|;)\\s*(?:" + "|".join(escaped) + ")\\s*(?:;|$)"
+    key_expression = "^(?:name|name:en|official_name|alt_name)$"
+    area = bbox.overpass_tuple()
+    return (
+        "[out:json][timeout:30];\n"
+        "(\n"
+        f'  node[~"{key_expression}"~"{expression}",i]({area});\n'
+        f'  way[~"{key_expression}"~"{expression}",i]({area});\n'
+        f'  relation[~"{key_expression}"~"{expression}",i]({area});\n'
+        ");\n"
+        "out center meta tags;"
+    )
+
+
+def _normalise_osm_place_name(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", decomposed.casefold()).split())
+
+
+def acquire_named_place_candidates(
+    place_names: list[str],
+    bbox: BoundingBox,
+    *,
+    endpoint: str = DEFAULT_OVERPASS_ENDPOINT,
+    timeout: float = 30.0,
+    user_agent: str = DEFAULT_USER_AGENT,
+    retrieved_at: datetime | None = None,
+    transport: Transport | None = None,
+) -> dict[str, Any]:
+    """Acquire only named OSM place candidates referenced by a parsed Gazette route.
+
+    Nodes use their exact coordinates; ways/relations use Overpass's supplied
+    center point. Results are candidates only and require analyst review.
+    """
+    query = build_named_place_query(place_names, bbox)
+    if not endpoint.startswith("https://"):
+        raise ValueError("Overpass endpoint must use HTTPS.")
+    if not user_agent.strip() or "TessellatumFoundry" not in user_agent:
+        raise ValueError("A descriptive TessellatumFoundry User-Agent is required.")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 60:
+        raise ValueError("timeout must be between 1 and 60 seconds.")
+
+    payload = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    requester = transport or _http_transport
+    try:
+        raw = requester(endpoint, payload, float(timeout), user_agent)
+    except Exception as error:
+        raise OpenStreetMapAcquisitionError("Overpass place acquisition request failed.") from error
+    if not isinstance(raw, bytes) or len(raw) > MAX_RESPONSE_BYTES:
+        raise OpenStreetMapAcquisitionError("Overpass place response is invalid or exceeds the size limit.")
+    try:
+        document = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise OpenStreetMapAcquisitionError("Overpass returned invalid place JSON.") from error
+    if not isinstance(document, dict) or not isinstance(document.get("elements"), list):
+        raise OpenStreetMapAcquisitionError("Overpass place response has no elements array.")
+    if document.get("remark"):
+        raise OpenStreetMapAcquisitionError("Overpass reported an incomplete place query.")
+
+    requested = {_normalise_osm_place_name(name) for name in place_names}
+    features = []
+    seen = set()
+    for element in document["elements"]:
+        if not isinstance(element, dict):
+            continue
+        osm_type, osm_id = element.get("type"), element.get("id")
+        if (
+            osm_type not in {"node", "way", "relation"}
+            or isinstance(osm_id, bool) or not isinstance(osm_id, int) or osm_id <= 0
+            or (osm_type, osm_id) in seen
+        ):
+            continue
+        tags = element.get("tags")
+        if not isinstance(tags, dict):
+            continue
+        names = []
+        for key in ("name", "name:en", "official_name", "alt_name"):
+            value = tags.get(key)
+            if isinstance(value, str):
+                names.extend(part.strip() for part in re.split(r"[;|]", value) if part.strip())
+        if not any(_normalise_osm_place_name(name) in requested for name in names):
+            continue
+        canonical = next(
+            (tags[key].strip() for key in ("name", "name:en", "official_name", "alt_name")
+             if isinstance(tags.get(key), str) and tags[key].strip()),
+            None,
+        )
+        if canonical is None:
+            continue
+        if osm_type == "node":
+            lon, lat = element.get("lon"), element.get("lat")
+        else:
+            center = element.get("center")
+            lon = center.get("lon") if isinstance(center, dict) else None
+            lat = center.get("lat") if isinstance(center, dict) else None
+        if (
+            isinstance(lon, bool) or isinstance(lat, bool)
+            or not isinstance(lon, (int, float)) or not isinstance(lat, (int, float))
+            or not -180 <= lon <= 180 or not -90 <= lat <= 90
+        ):
+            continue
+        aliases = []
+        for key in ("name:en", "official_name", "alt_name"):
+            value = tags.get(key)
+            if isinstance(value, str):
+                aliases.extend(part.strip() for part in re.split(r"[;|]", value) if part.strip())
+        properties = {
+            "name": canonical,
+            "aliases": sorted(set(aliases) - {canonical}),
+            "source": "OpenStreetMap",
+            "source_version": element.get("timestamp"),
+            "licence": "ODbL-1.0",
+            "source_uri": "https://www.openstreetmap.org/copyright",
+            "attribution": "© OpenStreetMap contributors",
+            "feature_type": next(
+                (tags[key] for key in ("place", "amenity", "shop", "tourism", "public_transport", "railway", "highway")
+                 if isinstance(tags.get(key), str)),
+                "place",
+            ),
+            "osm_type": osm_type,
+            "osm_id": osm_id,
+            "osm_version": element.get("version"),
+            "osm_timestamp": element.get("timestamp"),
+            "tags": {
+                key: value for key, value in tags.items()
+                if key in {
+                    "name", "name:en", "official_name", "alt_name", "place",
+                    "amenity", "shop", "tourism", "public_transport", "railway",
+                    "highway", "ref", "operator", "network", "boundary", "wikidata",
+                } and isinstance(value, (str, int, float, bool))
+            },
+        }
+        features.append({
+            "type": "Feature",
+            "id": f"{osm_type}/{osm_id}",
+            "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
+            "properties": properties,
+        })
+        seen.add((osm_type, osm_id))
+        if len(features) > 500:
+            raise OpenStreetMapAcquisitionError("Overpass returned more than 500 named place candidates.")
+
+    retrieved = retrieved_at or datetime.now(UTC)
+    if retrieved.tzinfo is None:
+        raise ValueError("retrieved_at must be timezone-aware.")
+    retrieved_iso = retrieved.astimezone(UTC).isoformat()
+    osm3s = document.get("osm3s") if isinstance(document.get("osm3s"), dict) else {}
+    raw_hash = hashlib.sha256(raw).hexdigest()
+    query_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()
+    acquisition = {
+        "acquisition_id": f"osm-overpass-places-{retrieved.strftime('%Y%m%dT%H%M%SZ')}-{raw_hash[:12]}",
+        "source": "OpenStreetMap",
+        "provider": "Overpass API",
+        "endpoint": endpoint,
+        "retrieved_at": retrieved_iso,
+        "source_timestamp": osm3s.get("timestamp_osm_base"),
+        "query": query,
+        "query_sha256": query_hash,
+        "area_of_interest_wgs84": bbox.as_dict(),
+        "requested_place_names": list(place_names),
+        "candidate_feature_count": len(features),
+        "raw_response_sha256": raw_hash,
+        "raw_response_bytes": len(raw),
+        "element_count": len(document["elements"]),
+        "licence": "Open Database License (ODbL) 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "attribution_url": "https://www.openstreetmap.org/copyright",
+        "collector": "Tessellatum Foundry exact-name Overpass place adapter",
+        "coverage_notes": [
+            "Only exact normalized Gazette place references within the supplied bounded area were queried.",
+            "Ways and relations are represented by Overpass center points for candidate review only.",
+            "No candidate is selected or approved automatically; identity and anchor decisions remain human-controlled.",
+            "A missing result is not evidence that a place does not exist.",
+            "OSM describes its database at acquisition time, not verified real-world conditions.",
+        ],
+    }
+    return {
+        "acquisition": acquisition,
+        "feature_collection": {
+            "type": "FeatureCollection",
+            "name": "osm_gazette_place_candidates",
+            "features": features,
+            "source": {
+                "acquisition_id": acquisition["acquisition_id"],
+                "source": "OpenStreetMap",
+                "retrieved_at": retrieved_iso,
+                "source_timestamp": acquisition["source_timestamp"],
+                "coordinate_reference_system": "EPSG:4326",
+            },
+        },
+        "raw_response": raw,
+    }

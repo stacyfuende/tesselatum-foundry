@@ -7,7 +7,7 @@ on:
   # repeated on the merge commit: that would run the same Docker/PostGIS suite
   # twice for a normal pull-request merge.
   pull_request:
-    branches: [main]
+    branches: [main, test/gazette-route-render-ci, feat/trusted-gazette-runtime-composition]
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**/*.md"
@@ -49,6 +49,7 @@ jobs:
       FOUNDRY_VECTOR_BUFFER_IMAGE: tessellatum-foundry/vector-buffer-shapely:ci
       FOUNDRY_VECTOR_BUFFER_REMOTE_IMAGE: tessellatum-foundry/vector-buffer-remote:ci
       FOUNDRY_NETWORK_ROUTE_API_IMAGE: tessellatum-foundry/network-route-api:ci
+      FOUNDRY_GAZETTE_OPERATOR_IMAGE: tessellatum-foundry/gazette-operator:ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -78,5 +79,7 @@ jobs:
         run: docker build --file workers/vector_buffer/Dockerfile.remote --tag "$FOUNDRY_VECTOR_BUFFER_REMOTE_IMAGE" .
       - name: Build authenticated Foundry network route API image
         run: docker build --file workers/network_route_api/Dockerfile --tag "$FOUNDRY_NETWORK_ROUTE_API_IMAGE" .
+      - name: Build combined Gazette operator runtime image (including existing provider configuration)
+        run: docker build --file workers/gazette_operator_runtime/Dockerfile --tag "$FOUNDRY_GAZETTE_OPERATOR_IMAGE" .
       - name: Run tests, including Docker and PostGIS execution
         run: python -m pytest

@@ -46,7 +46,7 @@ def test_gazette_operation_advances_in_declared_order():
     operation = GazetteRouteOperation(driver)
     step = operation.advance(job(), {}, context())
     assert step.stage == "route_candidate"
-    assert step.checkpoint["next_stage"] == "source_acquisition"
+    assert step.checkpoint["next_stage"] == "place_gazetteer_acquisition"
     assert driver.stages == ["route_candidate"]
 
 

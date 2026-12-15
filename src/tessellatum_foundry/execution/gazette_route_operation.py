@@ -18,6 +18,7 @@ from tessellatum_foundry.execution.job_worker import (
 
 _STAGE_ORDER = (
     "route_candidate",
+    "place_gazetteer_acquisition",
     "source_acquisition",
     "road_review",
     "place_review",

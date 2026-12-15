@@ -33,7 +33,8 @@ class LocalFoundry:
     """Compose local control-plane services for the registered vector capabilities.
 
     This is a local SDK adapter, not a network API or multi-tenant service.
-    Persistent data is written beneath the caller-supplied root directory.
+    Persistent data is written beneath the caller-supplied root directory unless
+    trusted persistent stores are injected.
     """
 
     def __init__(
@@ -45,6 +46,8 @@ class LocalFoundry:
         network_route_worker: NetworkRouteWorker | None = None,
         contracts: ContractRegistry | None = None,
         artifact_store: Any | None = None,
+        run_repository: Any | None = None,
+        definition_store: Any | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -57,8 +60,22 @@ class LocalFoundry:
         self.artifacts = artifact_store or FileSystemArtifactStore(
             self.root / "artifacts", self.contracts
         )
-        self.runs = RunRepository(self.root / "control", self.contracts)
-        self.definitions = VersionedDefinitionStore(
+        if run_repository is not None and not all(
+            callable(getattr(run_repository, name, None))
+            for name in (
+                "create_queued_run", "get_run", "transition",
+                "save_validation_report", "get_validation_report", "list_runs",
+                "list_runs_for_recipe_execution", "list_cache_candidates",
+            )
+        ):
+            raise TypeError("run_repository must implement the RunRepository interface.")
+        self.runs = run_repository or RunRepository(self.root / "control", self.contracts)
+        if definition_store is not None and not all(
+            callable(getattr(definition_store, name, None))
+            for name in ("put_cell", "put_recipe", "get_cell", "get_recipe")
+        ):
+            raise TypeError("definition_store must implement the versioned definition interface.")
+        self.definitions = definition_store or VersionedDefinitionStore(
             self.root / "definitions", self.contracts
         )
         self.capabilities = CapabilityRegistry(contracts=self.contracts)

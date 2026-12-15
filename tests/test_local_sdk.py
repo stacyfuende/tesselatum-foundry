@@ -102,3 +102,57 @@ def test_local_sdk_accepts_an_injected_artifact_store(tmp_path):
     assert foundry.reproject_runner.artifact_store is store
     assert foundry.recipes.artifact_store is store
     assert foundry.read_artifact({"artifact_id": "x"}) == b"injected"
+
+
+def test_local_sdk_accepts_injected_run_and_definition_repositories(tmp_path):
+    class InjectedRunRepository:
+        def create_queued_run(self, **kwargs):
+            return kwargs
+
+        def get_run(self, run_id):
+            return {"run_id": run_id}
+
+        def transition(self, *args, **kwargs):
+            return kwargs
+
+        def save_validation_report(self, report):
+            return report
+
+        def get_validation_report(self, report_id):
+            return {"report_id": report_id}
+
+        def list_runs(self):
+            return []
+
+        def list_runs_for_recipe_execution(self, recipe_execution_id):
+            return []
+
+        def list_cache_candidates(self, cache_key):
+            return []
+
+    class InjectedDefinitionStore:
+        def put_cell(self, cell, *, created_by):
+            return {"definition": cell, "created_by": created_by}
+
+        def put_recipe(self, recipe, *, created_by):
+            return {"definition": recipe, "created_by": created_by}
+
+        def get_cell(self, cell_id, version):
+            return {"cell_id": cell_id, "version": version}
+
+        def get_recipe(self, recipe_id, version):
+            return {"recipe_id": recipe_id, "version": version}
+
+    runs = InjectedRunRepository()
+    definitions = InjectedDefinitionStore()
+    foundry = LocalFoundry(
+        tmp_path,
+        run_repository=runs,
+        definition_store=definitions,
+    )
+
+    assert foundry.runs is runs
+    assert foundry.definitions is definitions
+    assert foundry.cell_runner.run_repository is runs
+    assert foundry.reproject_runner.run_repository is runs
+    assert foundry.recipes.definitions is definitions

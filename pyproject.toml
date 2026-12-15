@@ -15,6 +15,8 @@ dependencies = [
 
 [project.scripts]
 foundry-network-route-api = "tessellatum_foundry.api.network_route:main"
+foundry-gazette-worker = "tessellatum_foundry.execution.gazette_worker_process:main"
+foundry-gazette-operator = "tessellatum_foundry.execution.gazette_worker_process:main_operator"
 
 [project.optional-dependencies]
 dev = [
@@ -25,7 +27,11 @@ shapely = [
   "shapely>=2.0,<3",
 ]
 postgis = [
-  "psycopg[binary]>=3.2,<4",
+  "psycopg[binary,pool]>=3.2,<4",
+]
+gazette-worker = [
+  "psycopg[binary,pool]>=3.2,<4",
+  "shapely>=2.0,<3",
 ]
 
 [tool.setuptools.packages.find]

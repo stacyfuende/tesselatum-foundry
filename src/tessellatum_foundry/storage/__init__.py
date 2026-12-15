@@ -7,11 +7,13 @@ from .artifact_catalog import (
     PostgresArtifactCatalog,
     TenantScopedArtifactStore,
 )
+from .supabase_object_store import SupabaseStorageObjectStore, SupabaseObjectStoreError
 from .artifacts import (
     ArtifactIntegrityError,
     FileSystemArtifactStore,
     ImmutableArtifactError,
 )
+from .postgres_definitions import PostgresDefinitionStore
 from .definitions import (
     DefinitionIntegrityError,
     ImmutableDefinitionError,
@@ -36,6 +38,9 @@ __all__ = [
     "ImmutableDefinitionError",
     "ImmutableEvidenceRecordError",
     "PostgresArtifactCatalog",
+    "SupabaseObjectStoreError",
+    "SupabaseStorageObjectStore",
+    "PostgresDefinitionStore",
     "TenantScopedArtifactStore",
     "VersionedDefinitionStore",
 ]
