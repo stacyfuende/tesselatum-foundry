@@ -102,6 +102,12 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_operator: boo
     if not overpass_endpoint.startswith("https://"):
         raise ValueError("FOUNDRY_OVERPASS_ENDPOINT must use HTTPS.")
 
+    ors_api_key = values.get("ORS_API_KEY", "") or values.get("OPENROUTESERVICE_API_KEY", "")
+    if not isinstance(ors_api_key, str) or len(ors_api_key.strip()) < 16:
+        raise ValueError(
+            "Required runtime setting ORS_API_KEY (or OPENROUTESERVICE_API_KEY) is missing or too short."
+        )
+
     operator = {}
     if require_operator:
         try:
@@ -132,7 +138,7 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_operator: boo
         supabase_url=supabase_url,
         storage_key=required("SUPABASE_SERVICE_ROLE_KEY", 32),
         artifact_bucket=required("FOUNDRY_ARTIFACT_BUCKET", 1),
-        ors_api_key=required("ORS_API_KEY", 16),
+        ors_api_key=ors_api_key.strip(),
         worker_token=required("FOUNDRY_WORKER_TOKEN", 32),
         worker_id=required("FOUNDRY_WORKER_ID", 1),
         runtime_root=Path(values.get("FOUNDRY_RUNTIME_ROOT", tempfile.gettempdir() + "/foundry-runtime")),
