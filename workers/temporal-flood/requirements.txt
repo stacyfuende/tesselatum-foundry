@@ -6,3 +6,5 @@ affine==2.4.0
 pytest==8.3.5
 pystac-client==0.8.6
 planetary-computer==1.0.0
+geopandas==1.0.1
+pyogrio==0.10.0
