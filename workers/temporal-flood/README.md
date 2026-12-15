@@ -27,6 +27,7 @@ pytest -q
 ## Sentinel-1 acquisition and DEM terrain pipeline
 
 - Sentinel-1 RTC discovery uses the Microsoft Planetary Computer STAC collection `sentinel-1-rtc`. The STAC API is public; assets are signed with `planetary-computer`.
+- RTC VV/VH measurements are linear power; the reader converts them to dB before classification.
 - Terrain discovery uses the public Copernicus DEM GLO-30 STAC catalogue. GLO-30 is a DSM, not a bare-earth DTM; adapted or redistributed products require source attribution.
 - Searches use AOI bbox and a half-open temporal interval, default to one orbit direction, and optionally filter relative orbit.
 - RTC scenes are reprojected to a caller-supplied projected grid and composited as latest or temporal median, with valid-observation counts.
@@ -37,8 +38,17 @@ pytest -q
 1. RTC is used rather than raw GRD to avoid implementing radiometric terrain correction from scratch. Keep orbit geometry consistent.
 2. Temporal median can suppress short-lived flood signals. Use latest or event-window composites for event analysis, and retain per-scene outputs for pre/event/post comparisons.
 3. Copernicus GLO-30 is a DSM with vegetation/buildings and can distort local drainage.
-4. DEM-derived TWI is not numerically interchangeable with Hydrography90m CTI. Do not carry over the GEE threshold of 11. Calibrate against training data or use standardized values.
-5. D8 is a transparent baseline. Flat resolution, stream burning, sink treatment and edge effects need validation for production hydrology.
-6. The acquisition module discovers DEM assets; DEM mosaicking/resampling and production AOI orchestration remain integration work.
+4. DEM-derived TWI is not numerically interchangeable with Hydrography90m CTI. The AOI 75th percentile is an exploratory default, not a universal hydrological threshold.
+5. Planetary Computer RTC is gamma-nought terrain-flattened backscatter, while the original GEE GRD threshold was applied to a different Sentinel-1 processing product. Do not assume the original -12.2 dB threshold transfers unchanged; calibrate it against representative scenes and reference data.
+6. D8 is a transparent baseline. Flat resolution, stream burning, sink treatment and edge effects need validation for production hydrology.
+7. Forest and permanent-water exclusion rasters are not yet wired into the end-to-end runner.
+8. This pipeline has not yet been run against a real AOI. The runner and data adapters need live catalogue validation before production use.
 
-Tests use synthetic rasters and mocked scene reads; they do not claim validation against satellite scenes.
+Tests use synthetic rasters and mocked scene reads; they do not claim validation against satellite scenes. CI is configured in `.github/workflows/temporal-flood-tests.yml`.
+
+
+## End-to-end runner
+
+`pipeline.py` exposes `run_aoi(bbox, start, end_exclusive, output_path, ...)`. It searches RTC scenes and DEM tiles, creates a common UTM analysis grid, computes the selected radar composite and DEM-derived wetness surface, then writes fixed/adaptive polygon layers to a GeoPackage. By default it uses the AOI's upper-quartile TWI as an exploratory adaptive-zone threshold; pass a calibrated `twi_threshold` when available.
+
+The end-to-end runner currently omits forest and permanent-water masks. It must not be treated as a validated flood product until thresholds, masks, terrain conditioning and real-scene outputs are reviewed.
