@@ -30,6 +30,14 @@ def test_settings_require_all_trusted_runtime_dependencies():
         load_settings(env)
 
 
+def test_settings_accept_existing_openrouteservice_environment_key_name():
+    env = valid_env()
+    existing_key = env.pop("ORS_API_KEY")
+    env["OPENROUTESERVICE_API_KEY"] = existing_key
+    settings = load_settings(env)
+    assert settings.ors_api_key == existing_key
+
+
 def test_settings_bound_worker_pool_poll_and_port_configuration():
     env = valid_env()
     env["FOUNDRY_POSTGRES_POOL_MAX"] = "9"
