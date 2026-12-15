@@ -7,7 +7,7 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import geopandas as gpd
 import httpx
@@ -256,3 +256,29 @@ def process_job(order_id: str, background_tasks: BackgroundTasks) -> dict[str, s
         raise HTTPException(status_code=503, detail="Worker is not configured.")
     background_tasks.add_task(run_order, order_id)
     return {"accepted": "true", "order_id": order_id, "status": "queued"}
+
+
+@app.post("/preview")
+def preview_dataset(payload: dict[str, Any]) -> dict[str, Any]:
+    signed_url = str(payload.get("signed_url") or "")
+    parsed = urlparse(signed_url)
+    expected_host = urlparse(SUPABASE_URL).netloc if SUPABASE_URL else ""
+    if parsed.scheme != "https" or parsed.netloc != expected_host or not parsed.path.startswith("/storage/v1/object/sign/" + BUCKET + "/"):
+        raise HTTPException(status_code=400, detail="A valid private Tessellatum dataset link is required.")
+    try:
+        with httpx.Client(timeout=90, follow_redirects=True) as client:
+            response = client.get(signed_url)
+            response.raise_for_status()
+            if len(response.content) > 100 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Dataset is too large for map preview.")
+        with tempfile.TemporaryDirectory(prefix="water-preview-") as temp:
+            source = Path(temp) / "dataset.gpkg"
+            source.write_bytes(response.content)
+            gdf = gpd.read_file(source)
+            if gdf.crs is not None and str(gdf.crs).upper() != "EPSG:4326":
+                gdf = gdf.to_crs("EPSG:4326")
+            return {"type": "FeatureCollection", "features": __import__("json").loads(gdf.to_json())["features"]}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Could not read spatial dataset: {str(exc)[:240]}") from exc
