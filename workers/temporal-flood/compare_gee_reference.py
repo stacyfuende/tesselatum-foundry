@@ -1,7 +1,7 @@
 """Spatial comparison of original GEE polygons and current RTC model outputs.
 
 Metrics describe geometric agreement only. The GEE export has no verified
-acquisition window and is not independent flood truth.
+acquisition window and is not independent flood truth. This script is run by CI.
 """
 from pathlib import Path
 import json
