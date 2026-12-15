@@ -12,6 +12,9 @@ name: Temporal flood AOI screening
       - "workers/temporal-flood/terrain.py"
       - "workers/temporal-flood/run_aoi.py"
       - "workers/temporal-flood/run_change.py"
+      - "workers/temporal-flood/render_outputs.py"
+      - "workers/temporal-flood/compare_gee_reference.py"
+      - "workers/temporal-flood/reference/gee/gee-twi-adaptive-flood-candidates.geojson"
       - "workers/temporal-flood/aoi/bura-sisal-study-area.geojson"
 
 permissions:
@@ -62,6 +65,8 @@ jobs:
             --orbit ascending
       - name: Render maps and charts
         run: python workers/temporal-flood/render_outputs.py
+      - name: Compare against original GEE spatial reference
+        run: python workers/temporal-flood/compare_gee_reference.py
       - name: Commit reproducible research outputs
         run: |
           git config user.name "github-actions[bot]"
