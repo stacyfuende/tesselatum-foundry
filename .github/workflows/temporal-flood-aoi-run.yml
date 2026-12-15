@@ -68,6 +68,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add outputs/research/2026-12-15
           git diff --cached --quiet || git commit -m "Add Bura-Sisal temporal flood screening outputs"
+          git pull --rebase origin capability/temporal-flood-mapping
           git push
       - name: Upload workflow artifact
         if: always()
