@@ -46,12 +46,12 @@ jobs:
           GDAL_HTTP_MAX_RETRY: "5"
           GDAL_HTTP_RETRY_DELAY: "2"
         run: |
-          python workers/temporal-flood/run_change.py \\
-            --aoi "workers/temporal-flood/aoi/bura_sisal_bbox (1).geojson" \\
-            --start "2026-11-15" \\
-            --end-exclusive "2026-12-15" \\
-            --output-dir "outputs/change" \\
-            --resolution-m 90 \\
+          python workers/temporal-flood/run_change.py \
+            --aoi "workers/temporal-flood/aoi/bura_sisal_bbox (1).geojson" \
+            --start "2026-11-15" \
+            --end-exclusive "2026-12-15" \
+            --output-dir "outputs/change" \
+            --resolution-m 90 \
             --orbit ascending
       - name: Upload screening outputs
         if: always()
