@@ -1,0 +1,49 @@
+name: Temporal flood AOI screening
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - capability/temporal-flood-mapping
+    paths:
+      - ".github/workflows/temporal-flood-aoi-run.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: workers/temporal-flood/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r workers/temporal-flood/requirements.txt
+      - name: Run Bura–Sisal 30-day screening
+        env:
+          PYTHONPATH: ${{ github.workspace }}/workers/temporal-flood
+          GDAL_HTTP_MAX_RETRY: "5"
+          GDAL_HTTP_RETRY_DELAY: "2"
+        run: |
+          python workers/temporal-flood/run_aoi.py \
+            --aoi "workers/temporal-flood/aoi/bura_sisal_bbox (1).geojson" \
+            --start "2026-11-15" \
+            --end-exclusive "2026-12-15" \
+            --output "outputs/bura_sisal_flood_screening.gpkg" \
+            --resolution-m 90 \
+            --composite median \
+            --threshold-db -15.0
+      - name: Upload screening outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bura-sisal-temporal-flood-screening
+          path: |
+            outputs/
+          if-no-files-found: warn
+          retention-days: 14
