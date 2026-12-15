@@ -1,6 +1,6 @@
 name: Temporal flood AOI screening
 
-on:
+"on":
   workflow_dispatch:
   push:
     branches:
