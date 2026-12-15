@@ -42,8 +42,8 @@
   "stack_file": "bura_sisal_vh_by_acquisition.tif",
   "delta_file": "bura_sisal_vh_first_to_last_delta.tif",
   "paired_valid_pixel_count": 476324,
-  "delta_median_db": -0.058381080627441406,
-  "delta_p10_db": -2.4635941982269287,
-  "delta_p90_db": 1.7248402833938599,
+  "delta_median_db": -0.0583806037902832,
+  "delta_p10_db": -2.463595390319824,
+  "delta_p90_db": 1.7248409986495972,
   "warning": "First-to-last backscatter change is a screening diagnostic, not a flood map. Acquisition geometry, rainfall, soil moisture, vegetation, and land cover can also change VH backscatter."
 }

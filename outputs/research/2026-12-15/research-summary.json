@@ -22,9 +22,9 @@
   "change_diagnostic": {
     "matched_relative_orbit": 57,
     "paired_valid_pixels": 476324,
-    "median_delta_db": -0.058381080627441406,
-    "p10_delta_db": -2.4635941982269287,
-    "p90_delta_db": 1.7248402833938599
+    "median_delta_db": -0.0583806037902832,
+    "p10_delta_db": -2.463595390319824,
+    "p90_delta_db": 1.7248409986495972
   },
   "limitations": [
     "Exploratory screening only; not a validated flood extent.",
