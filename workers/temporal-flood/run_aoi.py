@@ -1,6 +1,6 @@
 """Run the temporal flood screening pipeline from a GeoJSON AOI.
 
-The workflow publishes dated research outputs and supporting figures alongside every run.
+The workflow publishes dated research outputs and supporting figures alongside each scheduled or manually triggered run.
 """
 from __future__ import annotations
 
