@@ -7,7 +7,8 @@ def test_priority_flood_fills_interior_pit():
     dem = np.array([[5, 5, 5, 5, 5], [5, 4, 4, 4, 5],
                     [5, 4, 0, 4, 5], [5, 4, 4, 4, 5], [5, 5, 5, 5, 5]], dtype=float)
     filled = priority_flood_fill(dem)
-    assert filled[2, 2] == 4
+    assert np.isclose(filled[2, 2], 5)
+    assert np.allclose(filled[1:4, 1:4], 5)
 
 
 def test_flow_accumulation_routes_contributing_cells():
@@ -43,7 +44,7 @@ def test_temporal_composite_latest_and_median(monkeypatch):
 def test_linear_rtc_backscatter_is_converted_to_db():
     values = np.ma.array([[1.0, 0.1, 0.01, 0.0]], mask=[[False, False, False, False]])
     db = linear_power_to_db(values)
-    assert db[0, 0] == 0
-    assert db[0, 1] == -10
-    assert db[0, 2] == -20
+    assert np.isclose(db[0, 0], 0)
+    assert np.isclose(db[0, 1], -10)
+    assert np.isclose(db[0, 2], -20)
     assert np.ma.getmaskarray(db)[0, 3]
