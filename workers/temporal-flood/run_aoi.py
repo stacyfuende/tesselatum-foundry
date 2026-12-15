@@ -1,4 +1,7 @@
-"""Run the temporal flood screening pipeline from a GeoJSON AOI."""
+"""Run the temporal flood screening pipeline from a GeoJSON AOI.
+
+The workflow publishes dated, reproducible research outputs alongside the run.
+"""
 from __future__ import annotations
 
 import argparse
