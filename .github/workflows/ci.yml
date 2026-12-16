@@ -61,7 +61,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-18 postgresql-18-postgis-3
-          sudo pg_ctlcluster 18 main start
+          sudo pg_ctlcluster 18 main status || sudo pg_ctlcluster 18 main start
           sudo -u postgres psql -c "ALTER ROLE postgres WITH PASSWORD 'postgres';"
           sudo -u postgres createdb foundry
       - name: Enable PostGIS extension
