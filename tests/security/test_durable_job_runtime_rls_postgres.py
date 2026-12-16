@@ -43,6 +43,7 @@ def restricted_runtime():
             "0003_stage_effect_reconciliation.sql",
             "0007_durable_job_runtime_rls.sql",
             "0008_job_bound_stage_effects.sql",
+            "0009_restrict_security_function_owner.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -237,6 +238,25 @@ def test_runtime_principal_has_no_direct_mutation_privileges(restricted_runtime)
                 WHERE effect_id = 'effect:a'
                 """
             )
+
+
+def test_security_definer_identity_helpers_have_restricted_owner(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        owner = conn.execute(
+            """
+            SELECT role.rolcanlogin, role.rolsuper, role.rolbypassrls,
+                   role.rolcreaterole, role.rolcreatedb,
+                   pg_get_userbyid(proc.proowner)
+            FROM pg_proc AS proc
+            JOIN pg_roles AS role ON role.rolname = pg_get_userbyid(proc.proowner)
+            WHERE proc.oid = 'foundry_security.current_worker_id()'::regprocedure
+            """
+        ).fetchone()
+        assert owner == (False, False, False, False, False, "foundry_security_owner")
+        assert conn.execute(
+            "SELECT pg_has_role(session_user, 'foundry_security_owner', 'MEMBER')"
+        ).fetchone() == (False,)
 
 
 def test_runtime_login_is_non_privileged_and_cannot_insert_jobs(restricted_runtime):
