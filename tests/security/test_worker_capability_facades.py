@@ -57,7 +57,7 @@ def test_worker_job_repository_exposes_only_worker_operations():
     jobs = FakeJobs()
     worker = WorkerJobRepository(jobs, worker_id="worker-a")
     assert worker.claim(worker_id="worker-a") == {"job_id": "job-a"}
-    assert jobs.calls[0] == ("claim_authenticated", {})
+    assert jobs.calls[0] == ("claim_authenticated", {"lease_seconds": 60})
     assert worker.heartbeat(
         tenant_id="forged-tenant", project_id="forged-project",
         job_id="job-a", worker_id="worker-a",
