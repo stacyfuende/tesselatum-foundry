@@ -29,9 +29,22 @@ def ledger():
 
     root = Path(__file__).resolve().parents[2]
     with connect() as conn:
-        for name in ("0001_durable_jobs.sql", "0002_stage_effect_ledger.sql", "0003_stage_effect_reconciliation.sql"):
+        for name in ("0001_durable_jobs.sql", "0002_stage_effect_ledger.sql",
+                     "0003_stage_effect_reconciliation.sql", "0008_job_bound_stage_effects.sql"):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
     try:
+        with connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO foundry_jobs
+                    (job_id, tenant_id, project_id, operation, status,
+                     idempotency_key, request_checksum, request, worker_id,
+                     lease_expires_at, heartbeat_at)
+                VALUES ('job-a', 'tenant-a', 'project-a', 'gazette.route.reconstruct',
+                        'running', 'job-key', repeat('a', 64), '{}'::jsonb, 'worker-a',
+                        clock_timestamp() + interval '10 minutes', clock_timestamp())
+                """
+            )
         yield PostgresStageEffectLedger(connect), connect
     finally:
         with psycopg.connect(_DSN, autocommit=True) as admin:
@@ -40,7 +53,7 @@ def ledger():
 
 def _begin(repository, *, key="stage-1", request=None, lease_seconds=120):
     return repository.begin(
-        tenant_id="tenant-a", project_id="project-a",
+        tenant_id="tenant-a", project_id="project-a", job_id="job-a", worker_id="worker-a",
         operation="gazette.route.reconstruct", stage="source_acquisition",
         idempotency_key=key,
         request=request or {"route_id": "GN16879-01", "direction": "outbound"},
@@ -54,7 +67,7 @@ def test_first_execution_and_completed_replay(ledger):
     assert first["status"] == "in_progress" and first["replayed"] is False
     completed = repository.complete(
         effect_id=first["effect_id"], execution_token=first["execution_token"],
-        result={"artifact_id": "artifact-1", "run_id": "run-1"},
+        job_id="job-a", worker_id="worker-a", result={"artifact_id": "artifact-1", "run_id": "run-1"},
     )
     assert completed["status"] == "succeeded"
     replay = _begin(repository)
@@ -110,7 +123,7 @@ def test_expired_execution_cannot_commit_result(ledger):
     with pytest.raises(StageEffectError, match="lease expired"):
         repository.complete(
             effect_id=first["effect_id"], execution_token=first["execution_token"],
-            result={"artifact_id": "must-not-commit"},
+            job_id="job-a", worker_id="worker-a", result={"artifact_id": "must-not-commit"},
         )
 
 
@@ -119,7 +132,7 @@ def test_uncertain_provider_failure_requires_reconciliation(ledger):
     first = _begin(repository)
     state = repository.require_reconciliation(
         effect_id=first["effect_id"], execution_token=first["execution_token"],
-        reason="provider_response_lost",
+        job_id="job-a", worker_id="worker-a", reason="provider_response_lost",
     )
     assert state["status"] == "reconciliation_required"
     with pytest.raises(StageEffectReconciliationRequired):
@@ -131,7 +144,7 @@ def test_live_effect_lease_can_be_heartbeated_but_not_resurrected(ledger):
     first = _begin(repository, lease_seconds=5)
     renewed = repository.heartbeat(
         effect_id=first["effect_id"], execution_token=first["execution_token"],
-        lease_seconds=30,
+        job_id="job-a", worker_id="worker-a", lease_seconds=30,
     )
     assert renewed["lease_expires_at"] > first["lease_expires_at"]
     with connect() as conn:
@@ -141,7 +154,8 @@ def test_live_effect_lease_can_be_heartbeated_but_not_resurrected(ledger):
         )
     with pytest.raises(StageEffectError, match="heartbeat rejected"):
         repository.heartbeat(
-            effect_id=first["effect_id"], execution_token=first["execution_token"]
+            effect_id=first["effect_id"], execution_token=first["execution_token"],
+            job_id="job-a", worker_id="worker-a"
         )
 
 
