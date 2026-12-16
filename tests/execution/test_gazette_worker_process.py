@@ -67,6 +67,7 @@ class _IdentityConnection:
         return {
             "session_user": self.role,
             "rolcanlogin": True,
+            "rolinherit": True,
             "rolsuper": self.superuser,
             "rolbypassrls": False,
             "rolcreaterole": False,
