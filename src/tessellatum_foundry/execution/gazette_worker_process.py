@@ -31,6 +31,7 @@ from tessellatum_foundry.api.worker_runtime import create_tenant_scoped_gazette_
 from tessellatum_foundry.execution import (
     PostgresGazetteReviewArtifactVerifier,
     PostgresJobRepository,
+    WorkerJobRepository,
     PostgresStageEffectLedger,
     create_gazette_gateway_job_worker,
     create_gazette_stage_handlers,
@@ -307,7 +308,10 @@ def run(*, serve_operator: bool = False) -> None:
         application_catalog = PostgresArtifactCatalog(application_pool.connection, object_store)
         worker_catalog = PostgresArtifactCatalog(worker_pool.connection, object_store)
         application_jobs = PostgresJobRepository(application_pool.connection)
-        worker_jobs = PostgresJobRepository(worker_pool.connection)
+        worker_jobs = WorkerJobRepository(
+            PostgresJobRepository(worker_pool.connection),
+            worker_id=settings.worker_id,
+        )
         stage_effects = PostgresStageEffectLedger(worker_pool.connection)
         resolver = StaticWorkerPrincipalResolver(
             token=settings.worker_token,
