@@ -31,7 +31,31 @@ CREATE INDEX IF NOT EXISTS foundry_stage_effects_job_worker_idx
 -- A worker may read queued jobs in its own tenant/project and jobs it owns.
 -- It cannot read another worker's claimed jobs or effects.
 ALTER TABLE foundry_security.runtime_principals
-    ADD COLUMN worker_id text;
+    ADD COLUMN IF NOT EXISTS worker_id text,
+    ADD COLUMN IF NOT EXISTS principal_type text NOT NULL DEFAULT 'application';
+
+ALTER TABLE foundry_security.runtime_principals
+    DROP CONSTRAINT IF EXISTS runtime_principals_type_worker_check,
+    ADD CONSTRAINT runtime_principals_type_worker_check
+        CHECK (
+            (principal_type = 'application' AND worker_id IS NULL)
+            OR (principal_type = 'worker' AND worker_id IS NOT NULL AND btrim(worker_id) <> '')
+        );
+
+CREATE OR REPLACE FUNCTION foundry_security.current_principal_type()
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, foundry_security
+AS $function$
+    SELECT principal_type
+    FROM foundry_security.runtime_principals
+    WHERE login_role = session_user AND active
+$function$;
+
+REVOKE ALL ON FUNCTION foundry_security.current_principal_type() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION foundry_security.current_principal_type() TO foundry_runtime;
 
 CREATE OR REPLACE FUNCTION foundry_security.current_worker_id()
 RETURNS text
