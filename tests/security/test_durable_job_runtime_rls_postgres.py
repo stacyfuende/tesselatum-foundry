@@ -42,6 +42,7 @@ def restricted_runtime():
             "0002_stage_effect_ledger.sql",
             "0003_stage_effect_reconciliation.sql",
             "0007_durable_job_runtime_rls.sql",
+            "0008_job_bound_stage_effects.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -57,8 +58,8 @@ def restricted_runtime():
         admin.execute(
             """
             INSERT INTO foundry_security.runtime_principals
-                (login_role, tenant_id, project_id, active)
-            VALUES (%s, 'tenant-a', 'project-a', true)
+                (login_role, tenant_id, project_id, worker_id, active)
+            VALUES (%s, 'tenant-a', 'project-a', 'worker-a', true)
             """,
             (login_role,),
         )
@@ -81,11 +82,13 @@ def restricted_runtime():
                     """
                     INSERT INTO foundry_jobs
                         (job_id, tenant_id, project_id, operation, status,
-                         idempotency_key, request_checksum, request)
-                    VALUES (%s, %s, %s, 'gazette.route.reconstruct', 'queued',
-                            %s, repeat('a', 64), '{}'::jsonb)
+                         idempotency_key, request_checksum, request, worker_id,
+                         lease_expires_at, heartbeat_at)
+                    VALUES (%s, %s, %s, 'gazette.route.reconstruct', 'running',
+                            %s, repeat('a', 64), '{}'::jsonb,
+                            %s, clock_timestamp() + interval '1 minute', clock_timestamp())
                     """,
-                    (job_id, tenant, project, f"key-{suffix}"),
+                    (job_id, tenant, project, f"key-{suffix}", f"worker-{suffix}"),
                 )
                 conn.execute(
                     """
@@ -97,14 +100,15 @@ def restricted_runtime():
                 conn.execute(
                     """
                     INSERT INTO foundry_stage_effects
-                        (effect_id, tenant_id, project_id, operation, stage,
-                         idempotency_key, request_checksum, request, status,
-                         execution_token, lease_expires_at)
-                    VALUES (%s, %s, %s, 'gazette.route.reconstruct',
+                        (effect_id, tenant_id, project_id, job_id, worker_id,
+                         operation, stage, idempotency_key, request_checksum, request,
+                         status, execution_token, lease_expires_at)
+                    VALUES (%s, %s, %s, %s, %s, 'gazette.route.reconstruct',
                             'source_acquisition', %s, repeat('b', 64), '{}'::jsonb,
                             'in_progress', %s, clock_timestamp() + interval '1 minute')
                     """,
-                    (f"effect:{suffix}", tenant, project, f"effect-key-{suffix}", f"token-{suffix}"),
+                    (f"effect:{suffix}", tenant, project, f"job:{suffix}",
+                     f"worker-{suffix}", f"effect-key-{suffix}", f"token-{suffix}"),
                 )
         yield runtime_dsn, schema, login_role
     finally:
@@ -132,10 +136,11 @@ def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricte
             SELECT session_user::text AS session_user,
                    current_user::text AS current_user,
                    foundry_security.current_tenant_id() AS tenant_id,
-                   foundry_security.current_project_id() AS project_id
+                   foundry_security.current_project_id() AS project_id,
+                   foundry_security.current_worker_id() AS worker_id
             """
         ).fetchone()
-        assert identity == (login_role, login_role, "tenant-a", "project-a")
+        assert identity == (login_role, login_role, "tenant-a", "project-a", "worker-a")
 
         assert conn.execute(
             "SELECT job_id FROM foundry_jobs ORDER BY job_id"
