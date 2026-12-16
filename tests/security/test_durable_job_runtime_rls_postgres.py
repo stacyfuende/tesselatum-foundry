@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -8,6 +9,9 @@ import psycopg
 import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+
+from tessellatum_foundry.api.identity import AuthenticatedPrincipal
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
 
 _DSN = os.environ.get("FOUNDRY_POSTGIS_DSN")
 pytestmark = pytest.mark.skipif(not _DSN, reason="FOUNDRY_POSTGIS_DSN is not configured")
@@ -267,6 +271,98 @@ def test_application_login_creates_idempotent_jobs_only_with_its_database_scope(
             "SELECT count(*) FROM foundry_job_events WHERE job_id=%s",
             (first["job"]["job_id"],),
         ).fetchone()[0] == 1
+
+
+
+def test_signed_reviewer_assertion_resumes_job_and_is_database_audited(restricted_runtime):
+    _, _, _, app_dsn = restricted_runtime
+    secret = b"x" * 32
+    signer = ReviewerAssertionSigner(secret, key_id="test-review-key")
+    principal = AuthenticatedPrincipal(
+        issuer="https://identity.example.test/",
+        subject="reviewer-17",
+        audience="foundry-api",
+        tenant_id="tenant-a",
+        project_id="project-a",
+        actions=frozenset({"gazette.review.submit"}),
+    )
+    queue_ref = {
+        "artifact_id": "queue:review",
+        "version": "1.0.0",
+        "checksum": "a" * 64,
+    }
+    decision_ref = {
+        "artifact_id": "decision:review",
+        "version": "1.0.0",
+        "checksum": "b" * 64,
+    }
+    assertion = signer.issue(
+        principal,
+        job_id="job:review",
+        queue_artifact=queue_ref,
+        decision_artifact=decision_ref,
+        now=int(time.time()),
+    )
+    with psycopg.connect(app_dsn) as conn:
+        result = conn.execute(
+            "SELECT foundry_resume_gazette_review_job(%s)",
+            (assertion,),
+        ).fetchone()[0]
+        assert result["status"] == "queued"
+        assert result["checkpoint"]["road_review_decision"] == decision_ref
+        assert result["checkpoint"]["review_resume"]["reviewer_subject"] == (
+            "https://identity.example.test/|reviewer-17"
+        )
+        event = conn.execute(
+            """
+            SELECT event_type, detail->>'reviewer_issuer', detail->>'reviewer_subject'
+            FROM foundry_job_events
+            WHERE job_id='job:review' AND event_type='job_review_resumed'
+            """
+        ).fetchone()
+        assert event == (
+            "job_review_resumed",
+            "https://identity.example.test/",
+            "reviewer-17",
+        )
+
+    # A second use cannot bind another decision to the same paused review gate.
+    with psycopg.connect(app_dsn) as conn:
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute(
+                "SELECT foundry_resume_gazette_review_job(%s)",
+                (assertion,),
+            )
+
+    forged = assertion[:-1] + ("A" if assertion[-1] != "A" else "B")
+    with psycopg.connect(app_dsn) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                "SELECT foundry_resume_gazette_review_job(%s)",
+                (forged,),
+            )
+
+    with psycopg.connect(make_conninfo(
+        _DSN,
+        user="",
+        options="-c search_path=public",
+    )) if False else psycopg.connect(_DSN) as admin:
+        assert admin.execute(
+            """
+            SELECT has_function_privilege(%s,
+                'foundry_resume_gazette_review_job(text)', 'EXECUTE')
+            """,
+            ("foundry_runtime",),
+        ).fetchone() == (True,)
+
+
+def test_worker_login_cannot_invoke_reviewer_resume(restricted_runtime):
+    worker_dsn, _, _, _ = restricted_runtime
+    with psycopg.connect(worker_dsn) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                "SELECT foundry_resume_gazette_review_job('v1.invalid.invalid.invalid')"
+            )
 
 
 def test_application_login_cannot_forge_scope_or_call_worker_capabilities(restricted_runtime):
