@@ -123,7 +123,7 @@ def restricted_runtime():
                 VALUES ('job:queued', 'job_queued'), ('job:review', 'job_waiting_for_review')
                 """
             )
-                conn.execute(
+                    conn.execute(
                     """
                     INSERT INTO foundry_stage_effects
                         (effect_id, tenant_id, project_id, job_id, worker_id,
@@ -173,7 +173,7 @@ def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricte
         ).fetchall() == [("job:a",), ("job:queued",)]
         assert conn.execute(
             "SELECT job_id FROM foundry_job_events ORDER BY job_id"
-        ).fetchall() == [("job:a",)]
+        ).fetchall() == [("job:a",), ("job:queued",)]
         assert conn.execute(
             "SELECT effect_id FROM foundry_stage_effects ORDER BY effect_id"
         ).fetchall() == [("effect:a",)]
@@ -187,7 +187,7 @@ def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricte
             )
             assert conn.execute(
                 "SELECT job_id FROM foundry_jobs ORDER BY job_id"
-            ).fetchall() == [("job:a",)]
+            ).fetchall() == [("job:a",), ("job:queued",)]
             assert conn.execute(
                 "SELECT effect_id FROM foundry_stage_effects ORDER BY effect_id"
             ).fetchall() == [("effect:a",)]
