@@ -422,7 +422,8 @@ class WorkerJobRepository:
         self._repository = repository
         self._worker_id = worker_id
 
-    def claim(self, *, lease_seconds: int = 60) -> dict[str, Any] | None:
+    def claim(self, *, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
+        self._require_worker(worker_id)
         return self._repository.claim(
             worker_id=self._worker_id, lease_seconds=lease_seconds
         )
