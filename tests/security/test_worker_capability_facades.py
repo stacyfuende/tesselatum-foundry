@@ -74,7 +74,7 @@ def test_worker_job_repository_exposes_only_worker_operations():
         event_type="job_succeeded", job_id="job-a", tenant_id="forged-tenant",
         project_id="forged-project", stage="report",
     ) == {"job_id": "job-a"}
-    assert jobs.calls[2] == (
+    assert jobs.calls[3] == (
         "transition_authenticated",
         {
             "job_id": "job-a", "new_status": "succeeded",
