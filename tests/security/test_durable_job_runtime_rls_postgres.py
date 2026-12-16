@@ -181,3 +181,25 @@ def test_runtime_principal_has_no_direct_mutation_privileges(restricted_runtime)
                 WHERE effect_id = 'effect:a'
                 """
             )
+
+
+def test_runtime_login_is_non_privileged_and_cannot_insert_jobs(restricted_runtime):
+    runtime_dsn, _, login_role = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        role_flags = conn.execute(
+            """
+            SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
+            FROM pg_roles WHERE rolname = session_user
+            """
+        ).fetchone()
+        assert role_flags == (False, False, False, False)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                """
+                INSERT INTO foundry_jobs
+                    (job_id, tenant_id, project_id, operation, status,
+                     idempotency_key, request_checksum, request)
+                VALUES ('forged', 'tenant-a', 'project-a', 'op', 'queued',
+                        'forged', repeat('f', 64), '{}'::jsonb)
+                """
+            )
