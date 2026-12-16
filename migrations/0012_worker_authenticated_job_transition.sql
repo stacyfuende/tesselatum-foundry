@@ -88,6 +88,7 @@ DECLARE
     terminal boolean;
 BEGIN
     IF p_job_id IS NULL OR btrim(p_job_id) = ''
+       OR p_new_status IS NULL
        OR p_event_type IS NULL OR btrim(p_event_type) = ''
        OR p_new_status NOT IN ('running','queued','waiting_for_review','succeeded','failed','cancelled') THEN
         RAISE EXCEPTION 'Job, event type and supported target status are required'
