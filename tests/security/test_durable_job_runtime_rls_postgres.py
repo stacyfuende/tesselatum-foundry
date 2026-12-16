@@ -391,3 +391,33 @@ def test_worker_transition_rejects_unsupported_target_status(restricted_runtime)
             conn.execute(
                 "SELECT * FROM foundry_transition_gazette_job('job:a','reviewed','job_reviewed')"
             )
+
+
+def test_worker_mutation_functions_have_restricted_owner_and_runtime_only_execute(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        for signature in (
+            "foundry_claim_gazette_job(integer)",
+            "foundry_heartbeat_gazette_job(text,integer)",
+            "foundry_transition_gazette_job(text,text,text,text,jsonb,jsonb,jsonb,jsonb,jsonb)",
+        ):
+            row = conn.execute(
+                """
+                SELECT pg_get_userbyid(proc.proowner),
+                       has_function_privilege(session_user, proc.oid, 'EXECUTE'),
+                       has_function_privilege('public', proc.oid, 'EXECUTE')
+                FROM pg_proc AS proc
+                WHERE proc.oid = to_regprocedure(%s)
+                """,
+                (signature,),
+            ).fetchone()
+            assert row == ("foundry_worker_function_owner", True, False)
+        assert conn.execute(
+            """
+            SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
+            FROM pg_roles WHERE rolname='foundry_worker_function_owner'
+            """
+        ).fetchone() == (False, False, False, False, False)
+        assert conn.execute(
+            "SELECT pg_has_role(session_user,'foundry_worker_function_owner','MEMBER')"
+        ).fetchone() == (False,)
