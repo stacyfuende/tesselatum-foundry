@@ -145,7 +145,7 @@ def test_effect_mutations_are_bound_to_the_original_job_and_worker(ledger):
     with pytest.raises(StageEffectError, match="heartbeat rejected"):
         repository.heartbeat(
             effect_id=first["effect_id"], execution_token=first["execution_token"],
-            job_id="job-a", worker_id="worker-b",
+            job_id="job-not-owned", worker_id="worker-a",
         )
     with pytest.raises(StageEffectError, match="cannot be completed"):
         repository.complete(
