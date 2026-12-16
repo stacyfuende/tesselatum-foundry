@@ -46,6 +46,7 @@ def restricted_runtime():
             "0009_restrict_security_function_owner.sql",
             "0010_worker_authenticated_job_claim.sql",
             "0011_worker_authenticated_job_heartbeat.sql",
+            "0012_worker_authenticated_job_transition.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -345,3 +346,48 @@ def test_worker_heartbeat_rejects_unowned_or_missing_claim(restricted_runtime):
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             conn.execute("SELECT * FROM foundry_heartbeat_gazette_job('job:review', 60)")
+
+
+def test_worker_transition_is_bound_to_live_login_claim_and_writes_event(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        updated = conn.execute(
+            """
+            SELECT job_id, worker_id, status, finished_at IS NOT NULL
+            FROM foundry_transition_gazette_job(
+                'job:a', 'succeeded', 'job_succeeded', 'report',
+                '{"report":"artifact"}'::jsonb, NULL, '[{"artifact_id":"a"}]'::jsonb,
+                NULL, '{"source":"worker"}'::jsonb
+            )
+            """
+        ).fetchone()
+        assert updated == ("job:a", None, "succeeded", True)
+        assert conn.execute(
+            """
+            SELECT event_type, stage, worker_id, detail
+            FROM foundry_job_events
+            WHERE job_id='job:a' AND event_type='job_succeeded'
+            """
+        ).fetchone() == ("job_succeeded", "report", "worker-a", {"source": "worker"})
+
+
+def test_worker_transition_rejects_other_worker_and_non_gazette_job(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute(
+                "SELECT * FROM foundry_transition_gazette_job('job:c','failed','job_failed')"
+            )
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute(
+                "SELECT * FROM foundry_transition_gazette_job('job:other','failed','job_failed')"
+            )
+
+
+def test_worker_transition_rejects_unsupported_target_status(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            conn.execute(
+                "SELECT * FROM foundry_transition_gazette_job('job:a','reviewed','job_reviewed')"
+            )
