@@ -1,6 +1,6 @@
 # Decision 060: Separate operator application and worker database principals
 
-- Status: accepted design; implementation pending
+- Status: accepted; application Job creation capability implemented, reviewer/maintenance capabilities pending
 - Date: 2026-12-16
 - Scope: Gazette operator service database connectivity
 
@@ -38,6 +38,7 @@ Both database credentials are server-side secrets. Neither is exposed to browser
 - Split the current shared connection factory in the operator composition root.
 - Wire `PostgresJobRepository` used by the worker and `WorkerStageAuthorizer` to the worker factory; wire Jobs HTTP to the application repository/factory.
 - Replace worker-side direct SQL writes with database capability calls that derive identity from `session_user`.
+- Application Job creation uses a separate non-login SECURITY DEFINER owner and a narrowly scoped database function. The function requires an active `application` principal, verifies the requested tenant/project against the protected `session_user` mapping, creates queued Jobs and their initial event atomically, and enforces idempotency. The application login has no direct Job/event DML privileges.
 - Ensure the application role cannot invoke worker-only functions and the worker role cannot invoke application create/review functions.
 - Add actual-login PostgreSQL tests for both roles and verify the privilege matrix, including same-tenant cross-worker isolation.
 - Ensure no environment fallback or shared pool blurs the two principals.
