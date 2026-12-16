@@ -286,7 +286,7 @@ def test_worker_claim_is_database_bound_to_the_real_login(restricted_runtime):
     runtime_dsn, _, login_role = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         claimed = conn.execute(
-            "SELECT job_id, worker_id, operation, status FROM public.foundry_claim_gazette_job(45)"
+            "SELECT job_id, worker_id, operation, status FROM foundry_claim_gazette_job(45)"
         ).fetchone()
         assert claimed == ("job:queued", "worker-a", "gazette.route.reconstruct", "running")
         assert conn.execute(
@@ -315,4 +315,4 @@ def test_worker_claim_function_rejects_invalid_lease(restricted_runtime):
     runtime_dsn, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.InvalidParameterValue):
-            conn.execute("SELECT * FROM public.foundry_claim_gazette_job(4)")
+            conn.execute("SELECT * FROM foundry_claim_gazette_job(4)")
