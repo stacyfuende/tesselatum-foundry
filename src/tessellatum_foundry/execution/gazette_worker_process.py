@@ -44,6 +44,7 @@ _LOG = logging.getLogger("tessellatum.foundry.gazette_worker")
 @dataclass(frozen=True, slots=True)
 class WorkerSettings:
     database_url: str
+    worker_database_url: str
     supabase_url: str
     storage_key: str
     artifact_bucket: str
@@ -135,6 +136,7 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_operator: boo
 
     return WorkerSettings(
         database_url=required("FOUNDRY_DATABASE_URL", 16),
+        worker_database_url=required("FOUNDRY_WORKER_DATABASE_URL", 16),
         supabase_url=supabase_url,
         storage_key=required("SUPABASE_SERVICE_ROLE_KEY", 32),
         artifact_bucket=required("FOUNDRY_ARTIFACT_BUCKET", 1),
@@ -202,13 +204,24 @@ def run(*, serve_operator: bool = False) -> None:
             project_id=settings.project_id,
         )
 
-    pool = create_postgres_connection_pool(
+    application_pool = create_postgres_connection_pool(
         settings.database_url,
         min_size=1,
         max_size=settings.postgres_pool_max,
         timeout=10,
         max_waiting=16,
     )
+    try:
+        worker_pool = create_postgres_connection_pool(
+            settings.worker_database_url,
+            min_size=1,
+            max_size=settings.postgres_pool_max,
+            timeout=10,
+            max_waiting=16,
+        )
+    except Exception:
+        application_pool.close()
+        raise
     servers = []
     server_threads = []
     stop = threading.Event()
@@ -220,9 +233,11 @@ def run(*, serve_operator: bool = False) -> None:
     signal.signal(signal.SIGINT, request_stop)
 
     try:
-        catalog = PostgresArtifactCatalog(pool.connection, object_store)
-        jobs = PostgresJobRepository(pool.connection)
-        stage_effects = PostgresStageEffectLedger(pool.connection)
+        application_catalog = PostgresArtifactCatalog(application_pool.connection, object_store)
+        worker_catalog = PostgresArtifactCatalog(worker_pool.connection, object_store)
+        application_jobs = PostgresJobRepository(application_pool.connection)
+        worker_jobs = PostgresJobRepository(worker_pool.connection)
+        stage_effects = PostgresStageEffectLedger(worker_pool.connection)
         resolver = StaticWorkerPrincipalResolver(
             token=settings.worker_token,
             worker_id=settings.worker_id,
@@ -246,15 +261,15 @@ def run(*, serve_operator: bool = False) -> None:
             return path
 
         executor = create_tenant_scoped_gazette_stage_executor(
-            connection_factory=pool.connection,
+            connection_factory=worker_pool.connection,
             runtime_root=scoped_runtime_root,
             handlers=handlers,
             network_route_worker=network_route_worker,
         )
         worker_gateway_server = create_worker_gateway_server(
             resolver=resolver,
-            job_repository=jobs,
-            artifact_catalog=catalog,
+            job_repository=worker_jobs,
+            artifact_catalog=worker_catalog,
             stage_executor=executor,
             stage_effect_ledger=stage_effects,
             host="127.0.0.1",
@@ -263,17 +278,17 @@ def run(*, serve_operator: bool = False) -> None:
         servers.append(("worker-gateway", worker_gateway_server))
 
         if serve_operator:
-            review_verifier = PostgresGazetteReviewArtifactVerifier(catalog)
+            review_verifier = PostgresGazetteReviewArtifactVerifier(application_catalog)
             jobs_api = create_jobs_server(
                 principal_resolver=operator_resolver,
-                repository=jobs,
+                repository=application_jobs,
                 artifact_verifier=review_verifier,
                 host="127.0.0.1",
                 port=settings.jobs_port,
             )
             artifacts_api = create_artifact_content_server(
                 principal_resolver=operator_resolver,
-                artifact_catalog=catalog,
+                artifact_catalog=application_catalog,
                 host="127.0.0.1",
                 port=settings.artifacts_port,
             )
@@ -314,7 +329,7 @@ def run(*, serve_operator: bool = False) -> None:
             allow_loopback_http=True,
         )
         worker = create_gazette_gateway_job_worker(
-            repository=jobs,
+            repository=worker_jobs,
             stage_effect_ledger=stage_effects,
             worker_gateway_client=gateway_client,
             worker_id=settings.worker_id,
@@ -330,7 +345,7 @@ def run(*, serve_operator: bool = False) -> None:
             try:
                 now = time.monotonic()
                 if now - last_lease_recovery >= 30:
-                    recovered = jobs.recover_expired_leases(limit=50)
+                    recovered = worker_jobs.recover_expired_leases(limit=50)
                     if recovered:
                         _LOG.info("Recovered %s expired Gazette Job lease(s).", len(recovered))
                     last_lease_recovery = now
@@ -352,7 +367,8 @@ def run(*, serve_operator: bool = False) -> None:
         for _name, server in servers:
             if not any(server is existing for existing, _thread in server_threads):
                 server.server_close()
-        pool.close()
+        worker_pool.close()
+        application_pool.close()
 
 
 def _configure_logging() -> None:
