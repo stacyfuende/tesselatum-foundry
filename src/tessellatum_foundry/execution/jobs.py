@@ -80,13 +80,22 @@ class PostgresJobRepository:
                     )
             return self._row(row), created
 
-    def claim(self, *, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
+    def claim(
+        self, *, worker_id: str, lease_seconds: int = 60,
+        operation: str | None = None,
+    ) -> dict[str, Any] | None:
         if not worker_id or not 5 <= lease_seconds <= 3600:
             raise ValueError("Worker ID and lease between 5 and 3600 seconds are required.")
+        if operation is not None and (
+            not isinstance(operation, str) or not operation.strip()
+        ):
+            raise ValueError("A non-empty Job operation is required when operation-scoped claiming is used.")
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                """SELECT * FROM foundry_jobs WHERE status='queued'
-                ORDER BY created_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED"""
+                """SELECT * FROM foundry_jobs
+                WHERE status='queued' AND (%s IS NULL OR operation=%s)
+                ORDER BY created_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED""",
+                (operation, operation),
             )
             row = cur.fetchone()
             if row is None:
@@ -416,16 +425,23 @@ class PostgresJobRepository:
 class WorkerJobRepository:
     """Narrow worker capability facade; no create, review or maintenance methods."""
 
-    def __init__(self, repository: PostgresJobRepository, *, worker_id: str) -> None:
+    def __init__(
+        self, repository: PostgresJobRepository, *, worker_id: str,
+        operation: str = "gazette.route.reconstruct",
+    ) -> None:
         if not isinstance(worker_id, str) or not worker_id.strip():
             raise ValueError("Worker identity is required.")
+        if not isinstance(operation, str) or not operation.strip():
+            raise ValueError("Worker operation is required.")
         self._repository = repository
         self._worker_id = worker_id
+        self._operation = operation
 
     def claim(self, *, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
         self._require_worker(worker_id)
         return self._repository.claim(
-            worker_id=self._worker_id, lease_seconds=lease_seconds
+            worker_id=self._worker_id, lease_seconds=lease_seconds,
+            operation=self._operation,
         )
 
     def heartbeat(
@@ -440,6 +456,8 @@ class WorkerJobRepository:
 
     def transition(self, **kwargs: Any) -> dict[str, Any]:
         self._require_worker(kwargs.get("worker_id"))
+        if kwargs.get("expected_status") != "running":
+            raise JobStateError("Worker transitions are permitted only from an active running claim.")
         kwargs["worker_id"] = self._worker_id
         return self._repository.transition(**kwargs)
 
