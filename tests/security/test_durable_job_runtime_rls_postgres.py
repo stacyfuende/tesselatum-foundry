@@ -123,7 +123,7 @@ def restricted_runtime():
                 VALUES ('job:queued', 'job_queued'), ('job:review', 'job_waiting_for_review')
                 """
             )
-                    conn.execute(
+                conn.execute(
                     """
                     INSERT INTO foundry_stage_effects
                         (effect_id, tenant_id, project_id, job_id, worker_id,
