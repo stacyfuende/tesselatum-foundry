@@ -142,7 +142,10 @@ def create_jobs_server(
                 idempotency_key = self.headers.get("Idempotency-Key", "")
                 if not idempotency_key or len(idempotency_key) > 255:
                     raise ValueError("A 1–255 character Idempotency-Key header is required.")
-                job, created = repository.create(
+                create_authenticated = getattr(repository, "create_authenticated", None)
+                if create_authenticated is None:
+                    raise RuntimeError("Jobs repository lacks the database-authenticated application create capability.")
+                job, created = create_authenticated(
                     tenant_id=principal.tenant_id,
                     project_id=principal.project_id,
                     operation=operation,
