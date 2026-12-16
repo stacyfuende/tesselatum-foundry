@@ -97,6 +97,32 @@ def restricted_runtime():
                     """,
                     (job_id,),
                 )
+            conn.execute(
+                """
+                INSERT INTO foundry_jobs
+                    (job_id, tenant_id, project_id, operation, status,
+                     idempotency_key, request_checksum, request)
+                VALUES ('job:queued', 'tenant-a', 'project-a',
+                        'gazette.route.reconstruct', 'queued',
+                        'key-queued', repeat('c', 64), '{}'::jsonb)
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO foundry_jobs
+                    (job_id, tenant_id, project_id, operation, status,
+                     idempotency_key, request_checksum, request)
+                VALUES ('job:review', 'tenant-a', 'project-a',
+                        'gazette.route.reconstruct', 'waiting_for_review',
+                        'key-review', repeat('d', 64), '{}'::jsonb)
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO foundry_job_events (job_id, event_type)
+                VALUES ('job:queued', 'job_queued'), ('job:review', 'job_waiting_for_review')
+                """
+            )
                 conn.execute(
                     """
                     INSERT INTO foundry_stage_effects
@@ -144,7 +170,7 @@ def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricte
 
         assert conn.execute(
             "SELECT job_id FROM foundry_jobs ORDER BY job_id"
-        ).fetchall() == [("job:a",)]
+        ).fetchall() == [("job:a",), ("job:queued",)]
         assert conn.execute(
             "SELECT job_id FROM foundry_job_events ORDER BY job_id"
         ).fetchall() == [("job:a",)]
