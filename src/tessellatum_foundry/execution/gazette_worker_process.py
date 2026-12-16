@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import signal
 import tempfile
 import threading
@@ -45,6 +46,8 @@ _LOG = logging.getLogger("tessellatum.foundry.gazette_worker")
 class WorkerSettings:
     database_url: str
     worker_database_url: str
+    application_database_role: str
+    worker_database_role: str
     supabase_url: str
     storage_key: str
     artifact_bucket: str
@@ -134,9 +137,19 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_operator: boo
             "reviews_port": reviews_port,
         }
 
+    application_role = required("FOUNDRY_APPLICATION_DB_ROLE", 1)
+    worker_role = required("FOUNDRY_WORKER_DB_ROLE", 1)
+    role_pattern = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+    if not role_pattern.fullmatch(application_role) or not role_pattern.fullmatch(worker_role):
+        raise ValueError("Database role settings must be simple PostgreSQL role identifiers.")
+    if application_role == worker_role or application_role in {"postgres", "service_role"} or worker_role in {"postgres", "service_role"}:
+        raise ValueError("Application and worker database roles must be distinct restricted logins.")
+
     return WorkerSettings(
         database_url=required("FOUNDRY_DATABASE_URL", 16),
         worker_database_url=required("FOUNDRY_WORKER_DATABASE_URL", 16),
+        application_database_role=application_role,
+        worker_database_role=worker_role,
         supabase_url=supabase_url,
         storage_key=required("SUPABASE_SERVICE_ROLE_KEY", 32),
         artifact_bucket=required("FOUNDRY_ARTIFACT_BUCKET", 1),
@@ -183,6 +196,17 @@ class StaticWorkerPrincipalResolver:
         )
 
 
+def _assert_database_login(pool, expected_role: str, label: str) -> None:
+    """Fail closed unless the live PostgreSQL login is the configured restricted principal."""
+    with pool.connection() as conn:
+        row = conn.execute("SELECT session_user::text AS session_user").fetchone()
+    actual_role = row["session_user"] if isinstance(row, Mapping) else row[0]
+    if actual_role != expected_role:
+        raise RuntimeError(
+            f"Configured {label} database role does not match the authenticated PostgreSQL login."
+        )
+
+
 def run(*, serve_operator: bool = False) -> None:
     """Start the durable worker and, optionally, its owner-authenticated operator API."""
     settings = load_settings(require_operator=serve_operator)
@@ -222,6 +246,8 @@ def run(*, serve_operator: bool = False) -> None:
     except Exception:
         application_pool.close()
         raise
+    _assert_database_login(application_pool, settings.application_database_role, "application")
+    _assert_database_login(worker_pool, settings.worker_database_role, "worker")
     servers = []
     server_threads = []
     stop = threading.Event()
