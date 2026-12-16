@@ -158,7 +158,7 @@ BEGIN
         RETURN;
     END IF;
 
-    SELECT * INTO found
+    SELECT * INTO existing_effect
     FROM foundry_stage_effects
     WHERE tenant_id = foundry_security.current_tenant_id()
       AND project_id = foundry_security.current_project_id()
@@ -184,7 +184,7 @@ BEGIN
         RAISE EXCEPTION 'Stage effect requires reconciliation before retry'
             USING ERRCODE = '55000';
     END IF;
-    IF existing_effect.status = 'in_progress' AND found.lease_expires_at > clock_timestamp() THEN
+    IF existing_effect.status = 'in_progress' AND existing_effect.lease_expires_at > clock_timestamp() THEN
         RAISE EXCEPTION 'Stage effect already has a live execution'
             USING ERRCODE = '55000';
     END IF;
