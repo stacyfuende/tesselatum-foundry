@@ -40,8 +40,7 @@ class PostgresStageEffectLedger:
         request: dict[str, Any], lease_seconds: int = 120,
     ) -> dict[str, Any]:
         scope = (tenant_id, project_id, operation, stage, idempotency_key)
-        if not all(isinstance(v, str) and v.strip() for v in
-                   (*scope, job_id, worker_id)):
+        if not all(isinstance(v, str) and v.strip() for v in (*scope, job_id, worker_id)):
             raise ValueError("Tenant, project, Job, worker, operation, stage and idempotency key are required.")
         if not isinstance(request, dict):
             raise ValueError("Stage-effect request must be a JSON object.")
@@ -51,88 +50,73 @@ class PostgresStageEffectLedger:
         checksum = hashlib.sha256(payload.encode()).hexdigest()
         effect_id = "effect:" + uuid.uuid4().hex
         execution_token = uuid.uuid4().hex
-        quarantined_expired_effect = False
 
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                """INSERT INTO foundry_stage_effects
-                (effect_id,tenant_id,project_id,job_id,worker_id,operation,stage,idempotency_key,
-                 request_checksum,request,status,execution_token,lease_expires_at)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'in_progress',%s,
-                        clock_timestamp()+(%s * interval '1 second'))
-                ON CONFLICT (tenant_id,project_id,operation,stage,idempotency_key)
-                DO NOTHING RETURNING *""",
-                (effect_id, tenant_id, project_id, job_id, worker_id, operation,
-                 stage, idempotency_key, checksum, payload, execution_token, lease_seconds),
-            )
-            row = cur.fetchone()
-            if row is not None:
-                return self._row(row, execution_token=execution_token, replayed=False)
-
-            cur.execute(
-                """SELECT *, (lease_expires_at > clock_timestamp()) AS lease_valid
-                FROM foundry_stage_effects
-                WHERE tenant_id=%s AND project_id=%s AND operation=%s
-                  AND stage=%s AND idempotency_key=%s FOR UPDATE""",
-                scope,
-            )
-            row = cur.fetchone()
-            if row is None:
-                raise StageEffectError("Stage-effect conflict could not be resolved.")
-            if row["job_id"] != job_id or row["worker_id"] != worker_id:
-                raise StageEffectError("Stage-effect key is bound to a different Job or worker.")
-            if row["request_checksum"].strip() != checksum:
-                raise StageEffectConflict(
-                    "Idempotency key was already used with a different stage request."
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    """SELECT * FROM foundry_begin_gazette_stage_effect(
+                        %s,%s,%s,%s,%s,%s,%s::jsonb,%s
+                    )""",
+                    (effect_id, execution_token, job_id, stage, idempotency_key,
+                     checksum, payload, lease_seconds),
                 )
-            if row["status"] == "succeeded":
-                return self._row(row, replayed=True)
-            if row["status"] == "reconciliation_required":
+                row = cur.fetchone()
+        except Exception as exc:
+            code = getattr(exc, "sqlstate", None)
+            message = str(exc).lower()
+            if code == "23505":
+                raise StageEffectConflict(
+                    "Idempotency key was already used with a different Job or request."
+                ) from exc
+            if code == "55000" and "reconciliation" in message:
                 raise StageEffectReconciliationRequired(
                     "Prior stage effect requires reconciliation before any retry."
-                )
-            if row["lease_valid"]:
-                raise StageEffectInProgress("A live execution already owns this stage effect.")
+                ) from exc
+            if code == "55000" and "live execution" in message:
+                raise StageEffectInProgress(
+                    "A live execution already owns this stage effect."
+                ) from exc
+            if code == "55000":
+                raise StageEffectError(
+                    "A live Gazette Job claim owned by this worker is required."
+                ) from exc
+            raise
 
-            cur.execute(
-                """UPDATE foundry_stage_effects SET status='reconciliation_required',
-                execution_token=NULL,lease_expires_at=NULL,
-                reconciliation_reason='execution_lease_expired',updated_at=clock_timestamp()
-                WHERE effect_id=%s AND job_id=%s AND worker_id=%s RETURNING *""",
-                (row["effect_id"], job_id, worker_id),
-            )
-            cur.fetchone()
-            quarantined_expired_effect = True
-
-        # Raise only after the transaction commits the quarantine transition.
-        if quarantined_expired_effect:
+        if row is None:
+            raise StageEffectError("Database stage-effect capability returned no record.")
+        result = self._row(row)
+        if result["status"] == "reconciliation_required":
+            # The function returns this state so the quarantine update commits
+            # before the application raises the retry-blocking exception.
             raise StageEffectReconciliationRequired(
                 "Stage-effect lease expired; the prior provider effect must be reconciled."
             )
-        raise StageEffectError("Unexpected stage-effect ledger state.")
+        if result["status"] == "succeeded":
+            return self._row(row, replayed=True)
+        return self._row(row, execution_token=execution_token, replayed=False)
 
     def heartbeat(
         self, *, effect_id: str, execution_token: str, job_id: str,
         worker_id: str, lease_seconds: int = 120
     ) -> dict[str, Any]:
-        """Extend a live effect lease without permitting resurrection after expiry."""
         if not 5 <= lease_seconds <= 3600:
             raise ValueError("Stage-effect lease must be between 5 and 3600 seconds.")
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                """UPDATE foundry_stage_effects
-                SET lease_expires_at=clock_timestamp()+(%s * interval '1 second'),
-                    updated_at=clock_timestamp()
-                WHERE effect_id=%s AND job_id=%s AND worker_id=%s
-                  AND status='in_progress' AND execution_token=%s
-                  AND lease_expires_at>clock_timestamp()
-                RETURNING *""",
-                (lease_seconds, effect_id, job_id, worker_id, execution_token),
-            )
-            row = cur.fetchone()
-            if row is None:
-                raise StageEffectError("Stage-effect heartbeat rejected: owner or lease is invalid.")
-            return self._row(row)
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM foundry_heartbeat_gazette_stage_effect(%s,%s,%s,%s)",
+                    (effect_id, execution_token, job_id, lease_seconds),
+                )
+                row = cur.fetchone()
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) == "55000":
+                raise StageEffectError(
+                    "Stage-effect heartbeat rejected: owner, Job claim or lease is invalid."
+                ) from exc
+            raise
+        if row is None:
+            raise StageEffectError("Stage-effect heartbeat returned no record.")
+        return self._row(row)
 
     def complete(
         self, *, effect_id: str, execution_token: str, job_id: str,
@@ -141,22 +125,22 @@ class PostgresStageEffectLedger:
         if not isinstance(result, dict):
             raise ValueError("Stage-effect result must be a JSON object.")
         payload = _canonical_json(result)
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                """UPDATE foundry_stage_effects SET status='succeeded',result=%s::jsonb,
-                execution_token=NULL,lease_expires_at=NULL,reconciliation_reason=NULL,
-                completed_at=clock_timestamp(),updated_at=clock_timestamp()
-                WHERE effect_id=%s AND job_id=%s AND worker_id=%s
-                  AND status='in_progress' AND execution_token=%s
-                  AND lease_expires_at>clock_timestamp() RETURNING *""",
-                (payload, effect_id, job_id, worker_id, execution_token),
-            )
-            row = cur.fetchone()
-            if row is None:
-                raise StageEffectError(
-                    "Stage effect cannot be completed: token is invalid or lease expired."
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM foundry_complete_gazette_stage_effect(%s,%s,%s,%s::jsonb)",
+                    (effect_id, execution_token, job_id, payload),
                 )
-            return self._row(row)
+                row = cur.fetchone()
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) == "55000":
+                raise StageEffectError(
+                    "Stage effect cannot be completed: token, Job claim or lease is invalid."
+                ) from exc
+            raise
+        if row is None:
+            raise StageEffectError("Stage-effect completion returned no record.")
+        return self._row(row)
 
     def require_reconciliation(
         self, *, effect_id: str, execution_token: str, job_id: str,
@@ -164,20 +148,22 @@ class PostgresStageEffectLedger:
     ) -> dict[str, Any]:
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("A reconciliation reason is required.")
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                """UPDATE foundry_stage_effects SET status='reconciliation_required',
-                execution_token=NULL,lease_expires_at=NULL,reconciliation_reason=%s,
-                updated_at=clock_timestamp()
-                WHERE effect_id=%s AND job_id=%s AND worker_id=%s
-                  AND status='in_progress' AND execution_token=%s
-                RETURNING *""",
-                (reason.strip()[:200], effect_id, job_id, worker_id, execution_token),
-            )
-            row = cur.fetchone()
-            if row is None:
-                raise StageEffectError("Stage effect is not owned by this execution.")
-            return self._row(row)
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM foundry_quarantine_gazette_stage_effect(%s,%s,%s,%s)",
+                    (effect_id, execution_token, job_id, reason.strip()[:200]),
+                )
+                row = cur.fetchone()
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) == "55000":
+                raise StageEffectError(
+                    "Stage effect is not owned by this live execution."
+                ) from exc
+            raise
+        if row is None:
+            raise StageEffectError("Stage-effect quarantine returned no record.")
+        return self._row(row)
 
     def resolve_reconciliation(
         self, *, tenant_id: str, project_id: str, effect_id: str,
