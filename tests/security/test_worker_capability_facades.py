@@ -72,7 +72,7 @@ def test_worker_job_repository_exposes_only_worker_operations():
     assert worker.transition(
         worker_id="worker-a", expected_status="running", new_status="succeeded",
         event_type="job_succeeded", job_id="job-a", tenant_id="forged-tenant",
-        project_id="forged-project", worker_id="worker-a", stage="report",
+        project_id="forged-project", stage="report",
     ) == {"job_id": "job-a"}
     assert jobs.calls[2] == (
         "transition_authenticated",
