@@ -83,11 +83,13 @@ class PostgresJobRepository:
     def create_authenticated(
         self,
         *,
+        tenant_id: str,
+        project_id: str,
         operation: str,
         idempotency_key: str,
         request: dict[str, Any],
     ) -> tuple[dict[str, Any], bool]:
-        """Create a Job with tenant/project scope derived from session_user."""
+        """Create a Job only when supplied scope matches session_user identity."""
         if not isinstance(operation, str) or not operation.strip():
             raise ValueError("Job operation is required.")
         if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 255:
@@ -98,8 +100,8 @@ class PostgresJobRepository:
         checksum = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                "SELECT foundry_create_application_job(%s,%s,%s,%s::jsonb) AS result",
-                (operation, idempotency_key, checksum, payload),
+                "SELECT foundry_create_application_job(%s,%s,%s,%s,%s,%s::jsonb) AS result",
+                (tenant_id, project_id, operation, idempotency_key, checksum, payload),
             )
             row = cur.fetchone()
             if row is None:
