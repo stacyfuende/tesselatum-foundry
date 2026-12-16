@@ -98,8 +98,8 @@ class PostgresStageEffectLedger:
                 """UPDATE foundry_stage_effects SET status='reconciliation_required',
                 execution_token=NULL,lease_expires_at=NULL,
                 reconciliation_reason='execution_lease_expired',updated_at=clock_timestamp()
-                WHERE effect_id=%s RETURNING *""",
-                (row["effect_id"],),
+                WHERE effect_id=%s AND job_id=%s AND worker_id=%s RETURNING *""",
+                (row["effect_id"], job_id, worker_id),
             )
             cur.fetchone()
             quarantined_expired_effect = True
