@@ -45,6 +45,7 @@ def restricted_runtime():
             "0008_job_bound_stage_effects.sql",
             "0009_restrict_security_function_owner.sql",
             "0010_worker_authenticated_job_claim.sql",
+            "0011_worker_authenticated_job_heartbeat.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -316,3 +317,31 @@ def test_worker_claim_function_rejects_invalid_lease(restricted_runtime):
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.InvalidParameterValue):
             conn.execute("SELECT * FROM foundry_claim_gazette_job(4)")
+
+
+def test_worker_heartbeat_is_bound_to_the_mapped_login_and_live_claim(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        conn.execute("SELECT * FROM foundry_claim_gazette_job(45)")
+        heartbeat = conn.execute(
+            """
+            SELECT job_id, worker_id, status,
+                   lease_expires_at > clock_timestamp() AS lease_valid
+            FROM foundry_heartbeat_gazette_job('job:queued', 90)
+            """
+        ).fetchone()
+        assert heartbeat == ("job:queued", "worker-a", "running", True)
+        assert conn.execute(
+            """
+            SELECT event_type, worker_id, detail->>'lease_seconds'
+            FROM foundry_job_events
+            WHERE job_id='job:queued' AND event_type='job_heartbeat'
+            """
+        ).fetchone() == ("job_heartbeat", "worker-a", "90")
+
+
+def test_worker_heartbeat_rejects_unowned_or_missing_claim(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute("SELECT * FROM foundry_heartbeat_gazette_job('job:review', 60)")
