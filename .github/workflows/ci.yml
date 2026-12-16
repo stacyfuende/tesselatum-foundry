@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgis:
-        image: ghcr.io/gui/postgis:16.15-trixie-postgis-3.7
+        image: ghcr.io/gui/postgis:16-postgis-3.7
         env:
           POSTGRES_DB: foundry
           POSTGRES_USER: postgres
