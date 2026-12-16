@@ -13,7 +13,8 @@ from tessellatum_foundry.execution.gazette_worker_process import (
 
 def valid_env():
     return {
-        "FOUNDRY_DATABASE_URL": "postgresql://foundry:secret@db.example/foundry",
+        "FOUNDRY_DATABASE_URL": "postgresql://foundry_app:secret@db.example/foundry",
+        "FOUNDRY_WORKER_DATABASE_URL": "postgresql://foundry_worker:secret@db.example/foundry",
         "SUPABASE_URL": "https://project.supabase.co",
         "SUPABASE_SERVICE_ROLE_KEY": "s" * 48,
         "FOUNDRY_ARTIFACT_BUCKET": "foundry-private-artifacts",
