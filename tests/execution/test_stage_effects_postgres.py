@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import psycopg
+from psycopg import sql as psypsql
+from psycopg.conninfo import make_conninfo
 import pytest
 from psycopg.rows import dict_row
 
@@ -20,36 +22,93 @@ pytestmark = pytest.mark.skipif(not _DSN, reason="FOUNDRY_POSTGIS_DSN is not con
 
 @pytest.fixture
 def ledger():
-    schema = "effect_test_" + uuid.uuid4().hex
+    schema = "effect_test_" + uuid.uuid4().hex[:12]
+    login_role = "f_effect_" + uuid.uuid4().hex[:12]
+    password = uuid.uuid4().hex + uuid.uuid4().hex
     with psycopg.connect(_DSN, autocommit=True) as admin:
         admin.execute(f'CREATE SCHEMA "{schema}"')
+        admin.execute(
+            f'CREATE ROLE "{login_role}" LOGIN INHERIT NOSUPERUSER NOCREATEDB '
+            f'NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %s',
+            (password,),
+        )
 
-    def connect():
-        return psycopg.connect(_DSN, row_factory=dict_row, options=f"-c search_path={schema}")
+    def owner_connect():
+        return psycopg.connect(
+            _DSN, row_factory=dict_row, options=f"-c search_path={schema},public"
+        )
 
-    root = Path(__file__).resolve().parents[2]
-    with connect() as conn:
-        for name in ("0001_durable_jobs.sql", "0002_stage_effect_ledger.sql",
-                     "0003_stage_effect_reconciliation.sql", "0007_durable_job_runtime_rls.sql",
-                     "0008_job_bound_stage_effects.sql"):
-            conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
-    try:
-        with connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO foundry_jobs
-                    (job_id, tenant_id, project_id, operation, status,
-                     idempotency_key, request_checksum, request, worker_id,
-                     lease_expires_at, heartbeat_at)
-                VALUES ('job-a', 'tenant-a', 'project-a', 'gazette.route.reconstruct',
-                        'running', 'job-key', repeat('a', 64), '{}'::jsonb, 'worker-a',
-                        clock_timestamp() + interval '10 minutes', clock_timestamp())
-                """
+    with owner_connect() as conn:
+        for name in (
+            "0001_durable_jobs.sql", "0002_stage_effect_ledger.sql",
+            "0003_stage_effect_reconciliation.sql", "0007_durable_job_runtime_rls.sql",
+            "0008_job_bound_stage_effects.sql", "0009_restrict_security_function_owner.sql",
+            "0010_worker_authenticated_job_claim.sql",
+            "0011_worker_authenticated_job_heartbeat.sql",
+            "0012_worker_authenticated_job_transition.sql",
+            "0013_worker_authenticated_stage_effects.sql",
+        ):
+            conn.execute((Path(__file__).resolve().parents[2] / "migrations" / name).read_text(encoding="utf-8"))
+
+    with psycopg.connect(_DSN, autocommit=True) as admin:
+        admin.execute(
+            psypsql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+                psypsql.Identifier(schema), psycopg.sql.Identifier(login_role)
             )
-        yield PostgresStageEffectLedger(connect), connect
+        )
+        admin.execute(
+            psycopg.sql.SQL("GRANT foundry_runtime TO {}").format(
+                psycopg.sql.Identifier(login_role)
+            )
+        )
+        admin.execute(
+            """
+            INSERT INTO foundry_security.runtime_principals
+                (login_role,tenant_id,project_id,worker_id,principal_type,active)
+            VALUES (%s,'tenant-a','project-a','worker-a','worker',true)
+            """,
+            (login_role,),
+        )
+
+    runtime_dsn = make_conninfo(
+        _DSN, user=login_role, password=password,
+        options=f"-c search_path={schema},public",
+    )
+
+    with owner_connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO foundry_jobs
+                (job_id,tenant_id,project_id,operation,status,idempotency_key,
+                 request_checksum,request,worker_id,lease_expires_at,heartbeat_at)
+            VALUES ('job-a','tenant-a','project-a','gazette.route.reconstruct',
+                    'running','job-key',repeat('a',64),'{}'::jsonb,'worker-a',
+                    clock_timestamp()+interval '10 minutes',clock_timestamp())
+            """
+        )
+
+    def worker_connect():
+        return psycopg.connect(runtime_dsn, row_factory=dict_row)
+
+    try:
+        yield PostgresStageEffectLedger(worker_connect), owner_connect
     finally:
         with psycopg.connect(_DSN, autocommit=True) as admin:
-            admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
+            admin.execute(
+                "DELETE FROM foundry_security.runtime_principals WHERE login_role=%s",
+                (login_role,),
+            )
+            admin.execute(
+                psycopg.sql.SQL("REVOKE foundry_runtime FROM {}").format(
+                    psycopg.sql.Identifier(login_role)
+                )
+            )
+            admin.execute(psycopg.sql.SQL("DROP ROLE IF EXISTS {}").format(
+                psycopg.sql.Identifier(login_role)
+            ))
+            admin.execute(psypsql.sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(
+                psypsql.sql.Identifier(schema)
+            ))
 
 
 def _begin(
