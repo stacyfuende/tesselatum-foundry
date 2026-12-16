@@ -80,6 +80,37 @@ class PostgresJobRepository:
                     )
             return self._row(row), created
 
+    def create_authenticated(
+        self,
+        *,
+        operation: str,
+        idempotency_key: str,
+        request: dict[str, Any],
+    ) -> tuple[dict[str, Any], bool]:
+        """Create a Job with tenant/project scope derived from session_user."""
+        if not isinstance(operation, str) or not operation.strip():
+            raise ValueError("Job operation is required.")
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 255:
+            raise ValueError("A 1–255 character idempotency key is required.")
+        if not isinstance(request, dict):
+            raise ValueError("Job request must be an object.")
+        payload = _canonical_json(request)
+        checksum = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT foundry_create_application_job(%s,%s,%s,%s::jsonb) AS result",
+                (operation, idempotency_key, checksum, payload),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise JobStateError("Authenticated Job creation returned no result.")
+            result = row["result"]
+            if isinstance(result, str):
+                result = json.loads(result)
+            if not isinstance(result, dict) or not isinstance(result.get("job"), dict):
+                raise JobStateError("Authenticated Job creation returned an invalid result.")
+            return result["job"], bool(result.get("created"))
+
     def claim(
         self, *, worker_id: str, lease_seconds: int = 60,
         operation: str | None = None,
