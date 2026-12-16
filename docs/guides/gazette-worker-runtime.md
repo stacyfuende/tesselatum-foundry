@@ -66,6 +66,8 @@ Operator mode additionally requires:
 | `FOUNDRY_JOBS_API_PORT` | Private Jobs API port (default 8766) |
 | `FOUNDRY_ARTIFACTS_API_PORT` | Private Artifact API port (default 8767) |
 | `FOUNDRY_REVIEWS_API_PORT` | Private review API port (default 8768) |
+| `FOUNDRY_REVIEW_ASSERTION_SECRET` | Optional high-entropy HMAC key (at least 32 bytes); enables signed human review resume only after the matching key is provisioned in the protected database table |
+| `FOUNDRY_REVIEW_ASSERTION_KEY_ID` | Optional active verifier key ID (default `review-v1`) |
 
 The public API exposes only `GET /v1/jobs`, `GET /v1/jobs/{id}`,
 `GET /v1/jobs/{id}/events`, `POST /v1/jobs`,
@@ -78,6 +80,18 @@ fixed server-side. `user_metadata` is never used for authorization.
 The process fails closed when required settings are absent or invalid. It
 does not run schema migrations, create a bucket, change Storage policies, or
 provision database roles.
+
+Human review remains unavailable unless the optional signing secret is configured
+and its matching key ID/secret has been provisioned in
+`foundry_security.reviewer_assertion_keys`. The application database login
+must be a member of both `foundry_runtime` and `foundry_reviewer_runtime`
+when review signing is enabled. The worker login must not be a member of
+`foundry_reviewer_runtime`. The database key is readable only by the dedicated
+non-login reviewer function owner; never grant table access to either runtime
+login. Provision and rotate the database and Render secrets through an
+owner-controlled secret procedure. Do not put key material in migrations,
+Git, SQL logs, or browser configuration. If either side is missing or
+mismatched, review resume fails closed.
 
 ## Database and bucket prerequisites
 
