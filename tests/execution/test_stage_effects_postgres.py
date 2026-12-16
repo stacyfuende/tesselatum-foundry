@@ -52,9 +52,12 @@ def ledger():
             admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
 
 
-def _begin(repository, *, key="stage-1", request=None, lease_seconds=120):
+def _begin(
+    repository, *, key="stage-1", request=None, lease_seconds=120,
+    job_id="job-a", worker_id="worker-a",
+):
     return repository.begin(
-        tenant_id="tenant-a", project_id="project-a", job_id="job-a", worker_id="worker-a",
+        tenant_id="tenant-a", project_id="project-a", job_id=job_id, worker_id=worker_id,
         operation="gazette.route.reconstruct", stage="source_acquisition",
         idempotency_key=key,
         request=request or {"route_id": "GN16879-01", "direction": "outbound"},
@@ -101,6 +104,19 @@ def test_same_key_with_changed_payload_conflicts(ledger):
     _begin(repository)
     with pytest.raises(StageEffectConflict):
         _begin(repository, request={"route_id": "GN16879-02", "direction": "outbound"})
+
+
+def test_effect_idempotency_key_cannot_be_rebound_to_another_worker(ledger):
+    repository, _ = ledger
+    _begin(repository)
+    with pytest.raises(StageEffectError, match="different Job or worker"):
+        _begin(repository, worker_id="worker-b")
+
+
+def test_effect_must_reference_an_existing_parent_job(ledger):
+    repository, _ = ledger
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        _begin(repository, job_id="job-not-registered")
 
 
 def test_concurrent_duplicate_cannot_start_second_execution(ledger):
