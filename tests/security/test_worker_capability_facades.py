@@ -20,8 +20,8 @@ class FakeJobs:
         self.calls.append(("heartbeat_authenticated", kwargs))
         return {"job_id": kwargs["job_id"]}
 
-    def transition(self, **kwargs):
-        self.calls.append(("transition", kwargs))
+    def transition_authenticated(self, **kwargs):
+        self.calls.append(("transition_authenticated", kwargs))
         return {"job_id": kwargs["job_id"]}
 
     def get_claimed_job(self, **kwargs):
@@ -69,6 +69,20 @@ def test_worker_job_repository_exposes_only_worker_operations():
     assert not hasattr(worker, "recover_expired_leases")
     with pytest.raises(JobStateError, match="does not match"):
         worker.claim(worker_id="worker-b")
+    assert worker.transition(
+        worker_id="worker-a", expected_status="running", new_status="succeeded",
+        event_type="job_succeeded", job_id="job-a", tenant_id="forged-tenant",
+        project_id="forged-project", worker_id="worker-a", stage="report",
+    ) == {"job_id": "job-a"}
+    assert jobs.calls[2] == (
+        "transition_authenticated",
+        {
+            "job_id": "job-a", "new_status": "succeeded",
+            "event_type": "job_succeeded", "stage": "report",
+            "checkpoint": None, "run_ids": None, "artifact_refs": None,
+            "error": None, "detail": None,
+        },
+    )
     with pytest.raises(JobStateError, match="active running claim"):
         worker.transition(
             worker_id="worker-a", expected_status="waiting_for_review",
