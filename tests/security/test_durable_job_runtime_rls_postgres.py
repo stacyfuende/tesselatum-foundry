@@ -122,6 +122,23 @@ def restricted_runtime():
                 """
                 INSERT INTO foundry_jobs
                     (job_id, tenant_id, project_id, operation, status,
+                     idempotency_key, request_checksum, request, worker_id,
+                     lease_expires_at, heartbeat_at)
+                VALUES ('job:other', 'tenant-a', 'project-a', 'other.operation', 'running',
+                        'key-other', repeat('e', 64), '{}'::jsonb, 'worker-a',
+                        clock_timestamp() + interval '1 minute', clock_timestamp())
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO foundry_job_events (job_id, event_type)
+                VALUES ('job:other', 'other_operation_event')
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO foundry_jobs
+                    (job_id, tenant_id, project_id, operation, status,
                      idempotency_key, request_checksum, request)
                 VALUES ('job:queued', 'tenant-a', 'project-a',
                         'gazette.route.reconstruct', 'queued',
