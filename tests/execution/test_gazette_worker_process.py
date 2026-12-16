@@ -15,6 +15,8 @@ def valid_env():
     return {
         "FOUNDRY_DATABASE_URL": "postgresql://foundry_app:secret@db.example/foundry",
         "FOUNDRY_WORKER_DATABASE_URL": "postgresql://foundry_worker:secret@db.example/foundry",
+        "FOUNDRY_APPLICATION_DB_ROLE": "foundry_app",
+        "FOUNDRY_WORKER_DB_ROLE": "foundry_worker",
         "SUPABASE_URL": "https://project.supabase.co",
         "SUPABASE_SERVICE_ROLE_KEY": "s" * 48,
         "FOUNDRY_ARTIFACT_BUCKET": "foundry-private-artifacts",
@@ -28,6 +30,18 @@ def test_settings_require_separate_worker_database_identity():
     env = valid_env()
     env.pop("FOUNDRY_WORKER_DATABASE_URL")
     with pytest.raises(ValueError, match="FOUNDRY_WORKER_DATABASE_URL"):
+        load_settings(env)
+
+
+def test_settings_require_distinct_restricted_database_role_names():
+    env = valid_env()
+    env["FOUNDRY_WORKER_DB_ROLE"] = env["FOUNDRY_APPLICATION_DB_ROLE"]
+    with pytest.raises(ValueError, match="distinct restricted logins"):
+        load_settings(env)
+
+    env = valid_env()
+    env["FOUNDRY_WORKER_DB_ROLE"] = "service_role"
+    with pytest.raises(ValueError, match="distinct restricted logins"):
         load_settings(env)
 
 
