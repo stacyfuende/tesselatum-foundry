@@ -86,6 +86,7 @@ CREATE POLICY foundry_jobs_runtime_tenant_scope ON foundry_jobs
             foundry_security.current_principal_type() = 'application'
             OR (
                 foundry_security.current_principal_type() = 'worker'
+                AND operation = 'gazette.route.reconstruct'
                 AND (
                     (status = 'queued' AND worker_id IS NULL)
                     OR worker_id = foundry_security.current_worker_id()
@@ -125,6 +126,7 @@ CREATE POLICY foundry_stage_effects_runtime_tenant_scope ON foundry_stage_effect
             foundry_security.current_principal_type() = 'application'
             OR (
                 foundry_security.current_principal_type() = 'worker'
+                AND operation = 'gazette.route.reconstruct'
                 AND worker_id = foundry_security.current_worker_id()
             )
         )
