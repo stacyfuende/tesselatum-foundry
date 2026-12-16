@@ -326,6 +326,7 @@ def run(*, serve_operator: bool = False) -> None:
         _assert_database_login(
             worker_pool, settings.worker_database_role, "worker",
             expected_principal_type="worker", expected_worker_id=settings.worker_id,
+            expected_reviewer_member=False,
         )
     except Exception:
         worker_pool.close()
