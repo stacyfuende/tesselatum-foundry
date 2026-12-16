@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
 from tessellatum_foundry.api.identity import (
     PrincipalResolver,
     reject_untrusted_scope,
@@ -144,6 +145,7 @@ def resume_gazette_review_job(
     *,
     authorization: str | None,
     payload: dict[str, Any],
+    assertion_signer: ReviewerAssertionSigner,
 ) -> dict[str, Any]:
     """Authenticate reviewer, verify immutable evidence, then atomically requeue."""
     principal = resolve_principal(
@@ -193,11 +195,10 @@ def resume_gazette_review_job(
         expected_role=decision_role,
         parent_reference=queue_artifact,
     )
-    return repository.resume_after_gazette_review(
-        tenant_id=principal.tenant_id,
-        project_id=principal.project_id,
+    assertion = assertion_signer.issue(
+        principal,
         job_id=job_id,
         queue_artifact=queue_artifact,
         decision_artifact=decision_artifact,
-        reviewer_subject=principal.issuer + "|" + principal.subject,
     )
+    return repository.resume_after_gazette_review(assertion=assertion)
