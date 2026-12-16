@@ -58,8 +58,8 @@ def restricted_runtime():
         admin.execute(
             """
             INSERT INTO foundry_security.runtime_principals
-                (login_role, tenant_id, project_id, worker_id, active)
-            VALUES (%s, 'tenant-a', 'project-a', 'worker-a', true)
+                (login_role, tenant_id, project_id, worker_id, principal_type, active)
+            VALUES (%s, 'tenant-a', 'project-a', 'worker-a', 'worker', true)
             """,
             (login_role,),
         )
