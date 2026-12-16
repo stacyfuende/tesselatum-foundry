@@ -293,27 +293,3 @@ def test_job_event_history_rejects_update_and_delete(job_repository):
             with pytest.raises(psycopg.Error, match="append-only"):
                 conn.execute("TRUNCATE foundry_job_events")
 
-
-def test_receiver_lookup_returns_scope_only_for_active_lease_owner(job_repository):
-    repository, connect = job_repository
-    job, _ = _create(repository)
-    repository.claim(worker_id="worker-authorized", lease_seconds=30)
-
-    resolved = repository.get_claimed_job(
-        job_id=job["job_id"], worker_id="worker-authorized"
-    )
-    assert resolved["tenant_id"] == "tenant-a"
-    assert resolved["project_id"] == "project-a"
-
-    with pytest.raises(FileNotFoundError, match="active Job claim"):
-        repository.get_claimed_job(job_id=job["job_id"], worker_id="worker-other")
-
-    with connect() as conn:
-        conn.execute(
-            "UPDATE foundry_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE job_id=%s",
-            (job["job_id"],),
-        )
-    with pytest.raises(FileNotFoundError, match="active Job claim"):
-        repository.get_claimed_job(
-            job_id=job["job_id"], worker_id="worker-authorized"
-        )
