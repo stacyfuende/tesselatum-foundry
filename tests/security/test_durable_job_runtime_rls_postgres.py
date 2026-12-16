@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import os
+import uuid
+from pathlib import Path
+
+import psycopg
+import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+
+_DSN = os.environ.get("FOUNDRY_POSTGIS_DSN")
+pytestmark = pytest.mark.skipif(not _DSN, reason="FOUNDRY_POSTGIS_DSN is not configured")
+
+
+@pytest.fixture
+def restricted_runtime():
+    """Exercise RLS through a real LOGIN connection, never SET ROLE."""
+    schema = "runtime_rls_" + uuid.uuid4().hex[:12]
+    login_role = "f_rt_" + uuid.uuid4().hex[:12]
+    password = uuid.uuid4().hex + uuid.uuid4().hex
+    root = Path(__file__).resolve().parents[2]
+
+    with psycopg.connect(_DSN, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB "
+                    "NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}").format(
+                sql.Identifier(login_role), sql.Literal(password)
+            )
+        )
+
+    def owner_connect():
+        return psycopg.connect(
+            _DSN,
+            options=f"-c search_path={schema},public",
+        )
+
+    with owner_connect() as conn:
+        for name in (
+            "0001_durable_jobs.sql",
+            "0002_stage_effect_ledger.sql",
+            "0003_stage_effect_reconciliation.sql",
+            "0007_durable_job_runtime_rls.sql",
+        ):
+            conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
+
+    with psycopg.connect(_DSN, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA {} TO foundry_runtime").format(
+                sql.Identifier(schema)
+            )
+        )
+        admin.execute(
+            sql.SQL("GRANT foundry_runtime TO {}").format(sql.Identifier(login_role))
+        )
+        admin.execute(
+            """
+            INSERT INTO foundry_security.runtime_principals
+                (login_role, tenant_id, project_id, active)
+            VALUES (%s, 'tenant-a', 'project-a', true)
+            """,
+            (login_role,),
+        )
+
+    runtime_dsn = make_conninfo(
+        _DSN,
+        user=login_role,
+        password=password,
+        options=f"-c search_path={schema},public",
+    )
+
+    try:
+        with owner_connect() as conn:
+            for tenant, project, suffix in (
+                ("tenant-a", "project-a", "a"),
+                ("tenant-b", "project-b", "b"),
+            ):
+                job_id = f"job:{suffix}"
+                conn.execute(
+                    """
+                    INSERT INTO foundry_jobs
+                        (job_id, tenant_id, project_id, operation, status,
+                         idempotency_key, request_checksum, request)
+                    VALUES (%s, %s, %s, 'gazette.route.reconstruct', 'queued',
+                            %s, repeat('a', 64), '{}'::jsonb)
+                    """,
+                    (job_id, tenant, project, f"key-{suffix}"),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO foundry_job_events (job_id, event_type)
+                    VALUES (%s, 'job_queued')
+                    """,
+                    (job_id,),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO foundry_stage_effects
+                        (effect_id, tenant_id, project_id, operation, stage,
+                         idempotency_key, request_checksum, request, status,
+                         execution_token, lease_expires_at)
+                    VALUES (%s, %s, %s, 'gazette.route.reconstruct',
+                            'source_acquisition', %s, repeat('b', 64), '{}'::jsonb,
+                            'in_progress', %s, clock_timestamp() + interval '1 minute')
+                    """,
+                    (f"effect:{suffix}", tenant, project, f"effect-key-{suffix}", f"token-{suffix}"),
+                )
+        yield runtime_dsn, schema, login_role
+    finally:
+        with psycopg.connect(_DSN, autocommit=True) as admin:
+            admin.execute(
+                "DELETE FROM foundry_security.runtime_principals WHERE login_role = %s",
+                (login_role,),
+            )
+            admin.execute(
+                sql.SQL("REVOKE foundry_runtime FROM {}").format(sql.Identifier(login_role))
+            )
+            admin.execute(
+                sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(login_role))
+            )
+            admin.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )
+
+
+def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricted_runtime):
+    runtime_dsn, _, login_role = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        identity = conn.execute(
+            """
+            SELECT session_user::text AS session_user,
+                   current_user::text AS current_user,
+                   foundry_security.current_tenant_id() AS tenant_id,
+                   foundry_security.current_project_id() AS project_id
+            """
+        ).fetchone()
+        assert identity == (login_role, login_role, "tenant-a", "project-a")
+
+        assert conn.execute(
+            "SELECT job_id FROM foundry_jobs ORDER BY job_id"
+        ).fetchall() == [("job:a",)]
+        assert conn.execute(
+            "SELECT job_id FROM foundry_job_events ORDER BY job_id"
+        ).fetchall() == [("job:a",)]
+        assert conn.execute(
+            "SELECT effect_id FROM foundry_stage_effects ORDER BY effect_id"
+        ).fetchall() == [("effect:a",)]
+
+        with conn.transaction():
+            conn.execute(
+                "SELECT set_config('foundry.tenant_id', 'tenant-b', true)"
+            )
+            conn.execute(
+                "SELECT set_config('foundry.project_id', 'project-b', true)"
+            )
+            assert conn.execute(
+                "SELECT job_id FROM foundry_jobs ORDER BY job_id"
+            ).fetchall() == [("job:a",)]
+            assert conn.execute(
+                "SELECT effect_id FROM foundry_stage_effects ORDER BY effect_id"
+            ).fetchall() == [("effect:a",)]
+
+
+def test_runtime_principal_has_no_direct_mutation_privileges(restricted_runtime):
+    runtime_dsn, schema, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        assert conn.execute(
+            "SELECT has_table_privilege(current_user, %s, 'INSERT')",
+            (f"{schema}.foundry_jobs",),
+        ).fetchone() == (False,)
+        assert conn.execute(
+            "SELECT has_table_privilege(current_user, %s, 'UPDATE')",
+            (f"{schema}.foundry_stage_effects",),
+        ).fetchone() == (False,)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                """
+                UPDATE foundry_stage_effects
+                SET reconciliation_reason = 'forged'
+                WHERE effect_id = 'effect:a'
+                """
+            )
