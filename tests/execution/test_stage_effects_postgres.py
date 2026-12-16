@@ -28,9 +28,10 @@ def ledger():
     with psycopg.connect(_DSN, autocommit=True) as admin:
         admin.execute(f'CREATE SCHEMA "{schema}"')
         admin.execute(
-            f'CREATE ROLE "{login_role}" LOGIN INHERIT NOSUPERUSER NOCREATEDB '
-            f'NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %s',
-            (password,),
+            psypsql.SQL(
+                "CREATE ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB "
+                "NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}"
+            ).format(psypsql.Identifier(login_role), psypsql.Literal(password))
         )
 
     def owner_connect():
@@ -53,11 +54,11 @@ def ledger():
     with psycopg.connect(_DSN, autocommit=True) as admin:
         admin.execute(
             psypsql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
-                psypsql.Identifier(schema), psycopg.sql.Identifier(login_role)
+                psypsql.Identifier(schema), psypsql.Identifier(login_role)
             )
         )
         admin.execute(
-            psycopg.sql.SQL("GRANT foundry_runtime TO {}").format(
+            psypsql.SQL("GRANT foundry_runtime TO {}").format(
                 psycopg.sql.Identifier(login_role)
             )
         )
@@ -106,7 +107,7 @@ def ledger():
             admin.execute(psycopg.sql.SQL("DROP ROLE IF EXISTS {}").format(
                 psycopg.sql.Identifier(login_role)
             ))
-            admin.execute(psypsql.sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(
+            admin.execute(psypsql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(
                 psypsql.sql.Identifier(schema)
             ))
 
@@ -168,13 +169,14 @@ def test_same_key_with_changed_payload_conflicts(ledger):
 def test_effect_idempotency_key_cannot_be_rebound_to_another_worker(ledger):
     repository, _ = ledger
     _begin(repository)
-    with pytest.raises(StageEffectError, match="different Job or worker"):
+    # A forged worker_id argument is ignored; the actual PostgreSQL login remains worker-a.
+    with pytest.raises(StageEffectInProgress):
         _begin(repository, worker_id="worker-b")
 
 
 def test_effect_must_reference_an_existing_parent_job(ledger):
     repository, _ = ledger
-    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+    with pytest.raises(StageEffectError, match="live Gazette Job claim"):
         _begin(repository, job_id="job-not-registered")
 
 
@@ -216,7 +218,7 @@ def test_expired_execution_cannot_commit_result(ledger):
             "UPDATE foundry_stage_effects SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE effect_id=%s",
             (first["effect_id"],),
         )
-    with pytest.raises(StageEffectError, match="lease expired"):
+    with pytest.raises(StageEffectError, match="claim or lease is invalid"):
         repository.complete(
             effect_id=first["effect_id"], execution_token=first["execution_token"],
             job_id="job-a", worker_id="worker-a", result={"artifact_id": "must-not-commit"},
@@ -255,55 +257,21 @@ def test_live_effect_lease_can_be_heartbeated_but_not_resurrected(ledger):
         )
 
 
-def test_reconciliation_can_publish_verified_existing_result_and_replay(ledger):
+def test_worker_login_cannot_resolve_stage_effect_reconciliation(ledger):
     repository, _ = ledger
     first = _begin(repository)
     repository.require_reconciliation(
         effect_id=first["effect_id"], execution_token=first["execution_token"],
         job_id="job-a", worker_id="worker-a", reason="provider_response_lost",
     )
-    resolved = repository.resolve_reconciliation(
-        tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"],
-        reconciler_id="operator:reviewer-7",
-        evidence={"method": "provider_lookup", "reference": "provider-request-abc"},
-        result={"artifact_id": "artifact-existing", "run_id": "run-existing"},
-    )
-    assert resolved["status"] == "succeeded"
-    assert resolved["resolved_by"] == "operator:reviewer-7"
-    assert resolved["reconciliation_evidence"] == {
-        "method": "provider_lookup", "reference": "provider-request-abc"
-    }
-    replay = _begin(repository)
-    assert replay["replayed"] is True
-    assert replay["result"] == {
-        "artifact_id": "artifact-existing", "run_id": "run-existing"
-    }
-
-
-def test_reconciliation_cannot_cross_tenant_or_resolve_twice(ledger):
-    repository, _ = ledger
-    first = _begin(repository)
-    repository.require_reconciliation(
-        effect_id=first["effect_id"], execution_token=first["execution_token"],
-        job_id="job-a", worker_id="worker-a", reason="uncertain",
-    )
-    with pytest.raises(StageEffectError, match="not awaiting reconciliation"):
-        repository.resolve_reconciliation(
-            tenant_id="tenant-b", project_id="project-a", effect_id=first["effect_id"],
-            reconciler_id="operator:reviewer-7",
-            evidence={"method": "manual", "reference": "ticket-1"},
-            result={"artifact_id": "artifact-1"},
-        )
-    repository.resolve_reconciliation(
-        tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"],
-        reconciler_id="operator:reviewer-7",
-        evidence={"method": "manual", "reference": "ticket-1"},
-        result={"artifact_id": "artifact-1"},
-    )
-    with pytest.raises(StageEffectError, match="not awaiting reconciliation"):
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
         repository.resolve_reconciliation(
             tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"],
-            reconciler_id="operator:reviewer-8",
-            evidence={"method": "manual", "reference": "ticket-2"},
-            result={"artifact_id": "artifact-2"},
+            reconciler_id="operator:reviewer-7",
+            evidence={"method": "provider_lookup", "reference": "provider-request-abc"},
+            result={"artifact_id": "artifact-existing"},
         )
+    state = repository.get(
+        tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"]
+    )
+    assert state["status"] == "reconciliation_required"
