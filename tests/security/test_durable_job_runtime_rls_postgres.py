@@ -265,8 +265,10 @@ def test_application_login_cannot_forge_scope_or_call_worker_capabilities(restri
                 )
                 """
             )
+        conn.rollback()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("SELECT * FROM foundry_claim_gazette_job(60)")
+        conn.rollback()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(
                 """
