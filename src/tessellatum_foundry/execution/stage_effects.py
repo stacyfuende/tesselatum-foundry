@@ -123,10 +123,11 @@ class PostgresStageEffectLedger:
                 """UPDATE foundry_stage_effects
                 SET lease_expires_at=clock_timestamp()+(%s * interval '1 second'),
                     updated_at=clock_timestamp()
-                WHERE effect_id=%s AND status='in_progress'
-                  AND execution_token=%s AND lease_expires_at>clock_timestamp()
+                WHERE effect_id=%s AND job_id=%s AND worker_id=%s
+                  AND status='in_progress' AND execution_token=%s
+                  AND lease_expires_at>clock_timestamp()
                 RETURNING *""",
-                (lease_seconds, effect_id, execution_token),
+                (lease_seconds, effect_id, job_id, worker_id, execution_token),
             )
             row = cur.fetchone()
             if row is None:
@@ -145,9 +146,10 @@ class PostgresStageEffectLedger:
                 """UPDATE foundry_stage_effects SET status='succeeded',result=%s::jsonb,
                 execution_token=NULL,lease_expires_at=NULL,reconciliation_reason=NULL,
                 completed_at=clock_timestamp(),updated_at=clock_timestamp()
-                WHERE effect_id=%s AND status='in_progress' AND execution_token=%s
+                WHERE effect_id=%s AND job_id=%s AND worker_id=%s
+                  AND status='in_progress' AND execution_token=%s
                   AND lease_expires_at>clock_timestamp() RETURNING *""",
-                (payload, effect_id, execution_token),
+                (payload, effect_id, job_id, worker_id, execution_token),
             )
             row = cur.fetchone()
             if row is None:
@@ -167,9 +169,10 @@ class PostgresStageEffectLedger:
                 """UPDATE foundry_stage_effects SET status='reconciliation_required',
                 execution_token=NULL,lease_expires_at=NULL,reconciliation_reason=%s,
                 updated_at=clock_timestamp()
-                WHERE effect_id=%s AND status='in_progress' AND execution_token=%s
+                WHERE effect_id=%s AND job_id=%s AND worker_id=%s
+                  AND status='in_progress' AND execution_token=%s
                 RETURNING *""",
-                (reason.strip()[:200], effect_id, execution_token),
+                (reason.strip()[:200], effect_id, job_id, worker_id, execution_token),
             )
             row = cur.fetchone()
             if row is None:
