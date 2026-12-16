@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 
 import pytest
 
 from tessellatum_foundry.execution.gazette_route_http_driver import FoundryRouteApiClient
 from tessellatum_foundry.execution.gazette_worker_process import (
     StaticWorkerPrincipalResolver,
+    _assert_database_login,
     load_settings,
 )
 
@@ -50,6 +52,31 @@ def test_settings_keep_application_and_worker_database_urls_distinct():
     assert settings.database_url != settings.worker_database_url
     assert "foundry_app" in settings.database_url
     assert "foundry_worker" in settings.worker_database_url
+
+
+class _IdentityConnection:
+    def __init__(self, role):
+        self.role = role
+
+    def execute(self, _query):
+        return self
+
+    def fetchone(self):
+        return {"session_user": self.role}
+
+
+class _IdentityPool:
+    def __init__(self, role):
+        self.role = role
+
+    def connection(self):
+        return nullcontext(_IdentityConnection(self.role))
+
+
+def test_database_pool_must_authenticate_as_configured_login():
+    _assert_database_login(_IdentityPool("foundry_worker"), "foundry_worker", "worker")
+    with pytest.raises(RuntimeError, match="does not match"):
+        _assert_database_login(_IdentityPool("postgres"), "foundry_worker", "worker")
 
 
 def test_settings_require_all_trusted_runtime_dependencies():
