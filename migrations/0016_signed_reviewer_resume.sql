@@ -280,7 +280,7 @@ END
 $function$
     $ddl$, target_schema, target_schema);
 
-    EXECUTE format('GRANT CREATE ON SCHEMA %I TO foundry_reviewer_function_owner', target_schema);
+    EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO foundry_reviewer_function_owner', target_schema);
     EXECUTE format(
         'ALTER FUNCTION %I.foundry_resume_gazette_review_job(text) OWNER TO foundry_reviewer_function_owner',
         target_schema
