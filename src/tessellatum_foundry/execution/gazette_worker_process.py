@@ -33,6 +33,7 @@ from tessellatum_foundry.execution import (
     PostgresJobRepository,
     WorkerJobRepository,
     PostgresStageEffectLedger,
+    WorkerStageEffectLedger,
     create_gazette_gateway_job_worker,
     create_gazette_stage_handlers,
 )
@@ -312,7 +313,10 @@ def run(*, serve_operator: bool = False) -> None:
             PostgresJobRepository(worker_pool.connection),
             worker_id=settings.worker_id,
         )
-        stage_effects = PostgresStageEffectLedger(worker_pool.connection)
+        stage_effects = WorkerStageEffectLedger(
+            PostgresStageEffectLedger(worker_pool.connection),
+            worker_id=settings.worker_id,
+        )
         resolver = StaticWorkerPrincipalResolver(
             token=settings.worker_token,
             worker_id=settings.worker_id,
