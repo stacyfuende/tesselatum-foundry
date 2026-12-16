@@ -1,5 +1,23 @@
 -- Database-authenticated worker Job transition capability.
 -- Only a live claim owned by session_user's mapped worker can advance the Job.
+DROP POLICY IF EXISTS foundry_jobs_worker_function_select ON foundry_jobs;
+CREATE POLICY foundry_jobs_worker_function_select ON foundry_jobs
+    FOR SELECT TO foundry_worker_function_owner
+    USING (
+        tenant_id = foundry_security.current_tenant_id()
+        AND project_id = foundry_security.current_project_id()
+        AND foundry_security.current_principal_type() = 'worker'
+        AND operation = 'gazette.route.reconstruct'
+        AND (
+            (status = 'queued' AND worker_id IS NULL)
+            OR worker_id = foundry_security.current_worker_id()
+            OR (
+                status IN ('waiting_for_review','succeeded','failed','cancelled')
+                AND worker_id IS NULL
+            )
+        )
+    );
+
 DROP POLICY IF EXISTS foundry_jobs_worker_function_update ON foundry_jobs;
 CREATE POLICY foundry_jobs_worker_function_update ON foundry_jobs
     FOR UPDATE TO foundry_worker_function_owner
