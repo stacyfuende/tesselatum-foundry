@@ -319,94 +319,19 @@ class PostgresJobRepository:
             )
             return self._row(updated)
 
-    def resume_after_gazette_review(
-        self,
-        *,
-        tenant_id: str,
-        project_id: str,
-        job_id: str,
-        queue_artifact: dict[str, str],
-        decision_artifact: dict[str, str],
-        reviewer_subject: str,
-    ) -> dict[str, Any]:
-        """Atomically bind a trusted analyst decision to the paused queue and requeue."""
-        required = ("artifact_id", "version", "checksum")
-        for label, reference in (
-            ("queue_artifact", queue_artifact),
-            ("decision_artifact", decision_artifact),
-        ):
-            if not isinstance(reference, dict) or any(
-                not isinstance(reference.get(key), str) or not reference[key].strip()
-                for key in required
-            ):
-                raise ValueError(f"{label} requires artifact_id, version and checksum.")
-        if not isinstance(reviewer_subject, str) or not reviewer_subject.strip():
-            raise ValueError("A trusted reviewer subject is required.")
-
+    def resume_after_gazette_review(self, *, assertion: str) -> dict[str, Any]:
+        """Resume only through the database-verified signed reviewer capability."""
+        if not isinstance(assertion, str) or not assertion or len(assertion) > 16384:
+            raise ValueError("A bounded signed reviewer assertion is required.")
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                """SELECT * FROM foundry_jobs WHERE job_id=%s AND tenant_id=%s
-                AND project_id=%s FOR UPDATE""",
-                (job_id, tenant_id, project_id),
+                "SELECT foundry_resume_gazette_review_job(%s) AS result",
+                (assertion,),
             )
-            current = cur.fetchone()
-            if current is None:
-                raise FileNotFoundError(f"Job {job_id} was not found.")
-            if current["status"] != "waiting_for_review":
-                raise JobStateError("Only a Job waiting for review can be resumed.")
-            checkpoint = current["checkpoint"] or {}
-            waiting_stage = checkpoint.get("waiting_at_stage")
-            stage_fields = {
-                "road_review": ("road_review_queue", "road_review_decision", "place_review"),
-                "place_review": ("place_review_queue", "place_review_decision", "reconstruction"),
-            }
-            if waiting_stage not in stage_fields:
-                raise JobStateError("Job is not paused at a supported Gazette review gate.")
-            queue_field, decision_field, next_stage = stage_fields[waiting_stage]
-            expected_queue = checkpoint.get(queue_field)
-            if not isinstance(expected_queue, dict) or any(
-                expected_queue.get(key) != queue_artifact[key] for key in required
-            ):
-                raise JobStateError("Review decision does not reference the exact paused queue snapshot.")
-            if checkpoint.get(decision_field) is not None:
-                raise JobStateError("A decision Artifact is already bound to this review gate.")
-
-            updated_checkpoint = {
-                **checkpoint,
-                decision_field: dict(decision_artifact),
-                "next_stage": next_stage,
-                "review_resume": {
-                    "reviewer_subject": reviewer_subject,
-                    "reviewed_queue_artifact": dict(queue_artifact),
-                },
-            }
-            artifacts = list(current["artifact_refs"] or [])
-            decision_ref = dict(decision_artifact)
-            if decision_ref not in artifacts:
-                artifacts.append(decision_ref)
-            cur.execute(
-                """UPDATE foundry_jobs SET status='queued',checkpoint=%s::jsonb,
-                artifact_refs=%s::jsonb,worker_id=NULL,lease_expires_at=NULL,
-                heartbeat_at=NULL,finished_at=NULL,updated_at=now()
-                WHERE job_id=%s RETURNING *""",
-                (_canonical_json(updated_checkpoint), _canonical_json(artifacts), job_id),
-            )
-            updated = cur.fetchone()
-            cur.execute(
-                """INSERT INTO foundry_job_events(job_id,event_type,stage,detail)
-                VALUES (%s,'job_review_resumed',%s,%s::jsonb)""",
-                (
-                    job_id,
-                    waiting_stage,
-                    _canonical_json({
-                        "reviewer_subject": reviewer_subject,
-                        "queue_artifact": dict(queue_artifact),
-                        "decision_artifact": decision_ref,
-                        "next_stage": next_stage,
-                    }),
-                ),
-            )
-            return self._row(updated)
+            row = cur.fetchone()
+            if row is None or not isinstance(row.get("result"), dict):
+                raise JobStateError("Authenticated review resume returned no Job.")
+            return self._row(row["result"])
 
     def list_recent(self, *, tenant_id: str, project_id: str, limit: int = 50) -> list[dict[str, Any]]:
         """List the newest Jobs visible to one trusted tenant/project scope."""
