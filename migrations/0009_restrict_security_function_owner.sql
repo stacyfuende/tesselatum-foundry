@@ -13,7 +13,7 @@ $$;
 ALTER ROLE foundry_security_owner NOLOGIN NOSUPERUSER NOCREATEDB
     NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 
-GRANT USAGE ON SCHEMA foundry_security TO foundry_security_owner;
+GRANT USAGE, CREATE ON SCHEMA foundry_security TO foundry_security_owner;
 GRANT SELECT ON foundry_security.runtime_principals TO foundry_security_owner;
 
 ALTER FUNCTION foundry_security.current_tenant_id() OWNER TO foundry_security_owner;
