@@ -111,7 +111,7 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
-    IF p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+    IF p_effect_operation IS NULL OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
         RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_effect_id IS NULL OR btrim(p_effect_id) = ''
@@ -120,7 +120,7 @@ BEGIN
        OR p_idempotency_key IS NULL OR btrim(p_idempotency_key) = ''
        OR p_request_checksum IS NULL OR length(btrim(p_request_checksum)) <> 64
        OR p_request IS NULL OR jsonb_typeof(p_request) <> 'object'
-       OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
+       OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
        OR p_stage NOT IN ('route_candidate','source_acquisition','road_review','place_review',
                           'reconstruction','validation','report')
        OR p_lease_seconds IS NULL OR p_lease_seconds < 5 OR p_lease_seconds > 3600 THEN
@@ -218,7 +218,7 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
-    IF p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+    IF p_effect_operation IS NULL OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
         RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_lease_seconds IS NULL OR p_lease_seconds < 5 OR p_lease_seconds > 3600 THEN
@@ -269,7 +269,7 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
-    IF p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+    IF p_effect_operation IS NULL OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
         RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_result IS NULL OR jsonb_typeof(p_result) <> 'object' THEN
@@ -322,7 +322,7 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
-    IF p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+    IF p_effect_operation IS NULL OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
         RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_reason IS NULL OR btrim(p_reason) = '' THEN
