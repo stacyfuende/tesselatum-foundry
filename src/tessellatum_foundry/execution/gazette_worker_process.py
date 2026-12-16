@@ -227,7 +227,7 @@ def _assert_database_login(
                    EXISTS (
                        SELECT 1 FROM pg_roles AS privileged_role
                        WHERE privileged_role.rolname IN
-                           ('postgres', 'service_role', 'foundry_function_owner', 'foundry_security_owner', 'foundry_worker_function_owner')
+                           ('postgres', 'service_role', 'foundry_function_owner', 'foundry_security_owner', 'foundry_worker_function_owner', 'foundry_reviewer_function_owner')
                          AND pg_has_role(session_user, privileged_role.oid, 'MEMBER')
                    ) AS privileged_membership
             FROM pg_roles AS role
