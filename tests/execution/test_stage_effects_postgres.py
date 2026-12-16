@@ -76,6 +76,26 @@ def test_first_execution_and_completed_replay(ledger):
     assert replay["result"] == {"artifact_id": "artifact-1", "run_id": "run-1"}
 
 
+def test_effect_mutations_are_bound_to_the_original_job_and_worker(ledger):
+    repository, _ = ledger
+    first = _begin(repository)
+    with pytest.raises(StageEffectError, match="heartbeat rejected"):
+        repository.heartbeat(
+            effect_id=first["effect_id"], execution_token=first["execution_token"],
+            job_id="job-a", worker_id="worker-b",
+        )
+    with pytest.raises(StageEffectError, match="cannot be completed"):
+        repository.complete(
+            effect_id=first["effect_id"], execution_token=first["execution_token"],
+            job_id="job-a", worker_id="worker-b", result={"forged": True},
+        )
+    with pytest.raises(StageEffectError, match="not owned"):
+        repository.require_reconciliation(
+            effect_id=first["effect_id"], execution_token=first["execution_token"],
+            job_id="job-a", worker_id="worker-b", reason="forged",
+        )
+
+
 def test_same_key_with_changed_payload_conflicts(ledger):
     repository, _ = ledger
     _begin(repository)
