@@ -23,9 +23,14 @@ from tessellatum_foundry.execution.stage_effects import (
 class StageEffectLedger:
     def __init__(self):
         self.effects = {}
+        self.begin_calls = []
 
     def begin(self, *, tenant_id, project_id, job_id, worker_id, operation, stage,
               idempotency_key, request, lease_seconds):
+        self.begin_calls.append({
+            "tenant_id": tenant_id, "project_id": project_id, "job_id": job_id,
+            "worker_id": worker_id, "operation": operation, "stage": stage,
+        })
         key = (tenant_id, project_id, operation, stage, idempotency_key)
         existing = self.effects.get(key)
         if existing:
@@ -154,6 +159,9 @@ def test_authorized_worker_stage_receives_job_derived_scope_and_artifact_store(g
     assert (artifacts.tenant_id, artifacts.project_id) == ("tenant-1", "project-1")
     assert scope.idempotency_key == "job-123:route_candidate"
     assert payload["route_id"] == "GN16879-01"
+    effect_scope = server.server_address
+    assert gateway[0] is server
+    assert gateway[0].server_address == effect_scope
 
 
 
