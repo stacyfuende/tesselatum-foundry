@@ -113,7 +113,9 @@ BEGIN
 END
 $function$
     $ddl$, target_schema, target_schema);
+    EXECUTE format('GRANT CREATE ON SCHEMA %I TO foundry_worker_function_owner', target_schema);
     EXECUTE format('ALTER FUNCTION %I.foundry_transition_gazette_job(text,text,text,text,jsonb,jsonb,jsonb,jsonb,jsonb) OWNER TO foundry_worker_function_owner', target_schema);
+    EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM foundry_worker_function_owner', target_schema);
     EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_transition_gazette_job(text,text,text,text,jsonb,jsonb,jsonb,jsonb,jsonb) FROM PUBLIC', target_schema);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_transition_gazette_job(text,text,text,text,jsonb,jsonb,jsonb,jsonb,jsonb) TO foundry_runtime', target_schema);
 END
