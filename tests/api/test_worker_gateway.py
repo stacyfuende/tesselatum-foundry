@@ -24,6 +24,7 @@ class StageEffectLedger:
     def __init__(self):
         self.effects = {}
         self.begin_calls = []
+        self.complete_calls = []
 
     def begin(self, *, tenant_id, project_id, job_id, worker_id, operation, stage,
               idempotency_key, request, lease_seconds):
@@ -48,6 +49,9 @@ class StageEffectLedger:
                 "execution_token": effect["execution_token"]}
 
     def complete(self, *, effect_id, execution_token, job_id, worker_id, operation, result):
+        self.complete_calls.append({
+            "job_id": job_id, "worker_id": worker_id, "operation": operation,
+        })
         for effect in self.effects.values():
             if effect["effect_id"] == effect_id and effect["execution_token"] == execution_token:
                 effect["status"] = "succeeded"
@@ -166,6 +170,10 @@ def test_authorized_worker_stage_receives_job_derived_scope_and_artifact_store(g
         "job_id": "job-123", "worker_id": "worker-01",
         "operation": "gazette.route.reconstruct.gateway",
         "stage": "route_candidate",
+    }]
+    assert server.stage_effect_ledger.complete_calls == [{
+        "job_id": "job-123", "worker_id": "worker-01",
+        "operation": "gazette.route.reconstruct.gateway",
     }]
 
 
