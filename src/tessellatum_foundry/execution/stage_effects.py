@@ -250,14 +250,26 @@ class PostgresStageEffectLedger:
 class WorkerStageEffectLedger:
     """Worker-only stage-effect capability; reconciliation resolution is excluded."""
 
-    def __init__(self, ledger: PostgresStageEffectLedger, *, worker_id: str) -> None:
+    def __init__(
+        self, ledger: PostgresStageEffectLedger, *, worker_id: str,
+        operation: str = "gazette.route.reconstruct",
+    ) -> None:
         if not isinstance(worker_id, str) or not worker_id.strip():
             raise ValueError("Worker identity is required.")
+        if not isinstance(operation, str) or not operation.strip():
+            raise ValueError("Worker operation is required.")
         self._ledger = ledger
         self._worker_id = worker_id
+        self._operation = operation
+        self._stages = frozenset({
+            "route_candidate", "source_acquisition", "road_review",
+            "place_review", "reconstruction", "validation", "report",
+        })
 
     def begin(self, **kwargs: Any) -> dict[str, Any]:
         self._require_worker(kwargs.get("worker_id"))
+        if kwargs.get("operation") != self._operation or kwargs.get("stage") not in self._stages:
+            raise StageEffectError("Operation or stage is outside this worker capability.")
         return self._ledger.begin(**kwargs)
 
     def heartbeat(self, **kwargs: Any) -> dict[str, Any]:
