@@ -23,6 +23,7 @@ from tessellatum_foundry.api.artifacts_http import create_artifact_content_serve
 from tessellatum_foundry.api.jobs_http import create_jobs_server
 from tessellatum_foundry.api.operator_gateway import create_operator_gateway_server
 from tessellatum_foundry.api.review_decisions_http import create_review_decisions_server
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
 from tessellatum_foundry.api.supabase_identity import SupabaseAuthPrincipalResolver
 from tessellatum_foundry.api.worker_gateway import create_worker_gateway_server
 from tessellatum_foundry.api.worker_identity import AuthenticatedWorker
@@ -62,6 +63,8 @@ class WorkerSettings:
     overpass_endpoint: str
     publishable_key: str | None = None
     operator_user_id: str | None = None
+    reviewer_assertion_secret: bytes | None = None
+    reviewer_assertion_key_id: str = "review-v1"
     tenant_id: str | None = None
     project_id: str | None = None
     public_port: int | None = None
@@ -127,9 +130,17 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_operator: boo
             raise ValueError("Operator API ports are outside the permitted range.")
         if len(set(ports)) != len(ports) or public_port in ports:
             raise ValueError("Public and loopback operator ports must be distinct.")
+        reviewer_secret_text = values.get("FOUNDRY_REVIEW_ASSERTION_SECRET", "").strip()
+        if reviewer_secret_text and len(reviewer_secret_text.encode("utf-8")) < 32:
+            raise ValueError("FOUNDRY_REVIEW_ASSERTION_SECRET must contain at least 32 bytes.")
+        reviewer_key_id = values.get("FOUNDRY_REVIEW_ASSERTION_KEY_ID", "review-v1").strip()
+        if not reviewer_key_id or "." in reviewer_key_id:
+            raise ValueError("FOUNDRY_REVIEW_ASSERTION_KEY_ID must be non-empty and contain no periods.")
         operator = {
             "publishable_key": required("SUPABASE_PUBLISHABLE_KEY", 16),
             "operator_user_id": required("FOUNDRY_OPERATOR_USER_ID", 36),
+            "reviewer_assertion_secret": reviewer_secret_text.encode("utf-8") if reviewer_secret_text else None,
+            "reviewer_assertion_key_id": reviewer_key_id,
             "tenant_id": required("FOUNDRY_TENANT_ID", 1),
             "project_id": required("FOUNDRY_PROJECT_ID", 1),
             "public_port": public_port,
@@ -379,10 +390,19 @@ def run(*, serve_operator: bool = False) -> None:
 
         if serve_operator:
             review_verifier = PostgresGazetteReviewArtifactVerifier(application_catalog)
+            review_signer = (
+                ReviewerAssertionSigner(
+                    settings.reviewer_assertion_secret,
+                    key_id=settings.reviewer_assertion_key_id,
+                )
+                if settings.reviewer_assertion_secret is not None
+                else None
+            )
             jobs_api = create_jobs_server(
                 principal_resolver=operator_resolver,
                 repository=application_jobs,
                 artifact_verifier=review_verifier,
+                reviewer_assertion_signer=review_signer,
                 host="127.0.0.1",
                 port=settings.jobs_port,
             )
