@@ -13,39 +13,42 @@ The worker has two distinct access patterns:
 
 These must not share broad table privileges.
 
-## Critical RLS trust boundary
+## Trust model decision for the current single-tenant staging pilot
 
-A policy that trusts only `current_setting('foundry.tenant_id')` and `current_setting('foundry.project_id')` is not a sufficient database security boundary when the runtime role can issue arbitrary SQL: a caller can set custom PostgreSQL GUC values itself. Transaction-local settings remain useful for scoping and defence in depth, but they must not be treated as proof of tenant identity.
+The staging pilot must not pretend that a caller-set tenant GUC is authentication. For this deployment, use a **database principal permanently bound to one tenant/project**:
 
-Likewise, a SECURITY DEFINER function that accepts an arbitrary tenant ID, project ID, worker ID, or job ID and then returns data merely moves the vulnerability into the function.
+- Create a dedicated non-login group role for the exact staging tenant/project and a dedicated login role for the Gazette runtime.
+- Store the tenant/project binding in a protected database mapping keyed by `session_user` (not `current_user`, because SECURITY DEFINER changes current_user). The runtime login must not own or modify the mapping table, and must not be a member of any other tenant role.
+- RLS policies derive tenant/project exclusively from that protected mapping. GUC values may be set transaction-locally for query ergonomics, but policies must compare them to the protected mapping and reject mismatches.
+- Do not grant the runtime login membership in the migration owner, postgres, service_role, or any role with BYPASSRLS. Do not allow it to SET ROLE into another tenant principal.
+- Queue claim/recovery must not bypass this tenant boundary. The staging worker claims only within its fixed tenant/project. If a later deployment requires a genuinely shared cross-tenant queue, it needs a separate broker principal and a narrowly audited claim protocol; do not expand this pilot role.
+- Worker authentication remains separate from tenant identity. The database must validate a worker credential against a protected worker registry and bind every claim to the authenticated worker principal. A caller-supplied worker_id is not proof of identity.
 
-Before implementation, choose and test one non-forgeable trust model:
+This is intentionally a single-tenant pilot architecture, not a claim that one shared runtime login is safe for arbitrary tenants. A future multi-tenant service must use distinct database principals per tenant or a separately designed cryptographically authenticated scope assertion.
 
-- **Per-tenant database principals:** tenant identity comes from the authenticated database role, with narrowly scoped membership and no ability for the shared runtime role to assume arbitrary tenant roles; or
-- **Signed, short-lived scope assertions:** a trusted gateway issues assertions bound to tenant, project, job, worker, audience, and expiry. PostgreSQL validates the signature using a verification key unavailable for modification/read by the runtime role. The runtime can present but cannot mint or alter assertions.
-
-The worker's claim-resolution path must also bind to an authenticated worker principal. A caller-supplied `worker_id` alone is not authentication. Claim and recovery entry points must be separately privileged and return only the minimum data needed.
-
-## Required design
+## Required implementation
 
 - Enable and FORCE RLS on `foundry_jobs`, `foundry_job_events`, and `foundry_stage_effects`.
-- Owner-facing operations must execute inside a transaction that establishes the verified tenant/project scope; retain explicit SQL predicates as defence in depth.
-- Queue coordination must use narrowly scoped database entry points. A claim operation should return only a minimal claim envelope (job ID, authenticated worker identity, lease expiry and opaque claim identifier), not the tenant payload. The worker then resolves the claim through a separate trusted entry point which returns scope only after validating the live lease and authenticated worker identity.
-- Lease recovery must be a bounded operation that changes only expired running rows, clears the lease, increments attempt, and appends an immutable event atomically.
-- Stage-effect methods must be bound to the verified scope derived from the authenticated live Job claim. Effect-ID-only heartbeat/complete calls must validate both scope and execution token and unexpired lease.
-- Runtime role must be non-superuser, NOBYPASSRLS, and receive only the grants required by the above entry points and tenant-scoped repositories. No service-role key or database credential may be exposed to browser code.
+- Add protected tenant/project and worker-principal registries. Only the migration owner may modify them.
+- RLS policies derive scope from `session_user` and the protected principal mapping; any GUC must match that mapping.
+- Owner-facing operations retain explicit tenant/project predicates and establish transaction-local scope.
+- Queue claim/recovery operations are tenant-bounded for this pilot. Claim results are minimal and claim resolution checks the authenticated worker, job, and live lease.
+- Lease recovery is bounded and atomic, preserves checkpoints, increments attempts, clears lease ownership, and appends an immutable event.
+- Stage-effect heartbeat, completion, and reconciliation are tenant/project bound and validate the active worker/job claim as well as execution token and lease.
+- Runtime login is non-superuser, NOBYPASSRLS, non-owner, and receives only necessary table/function grants. No service-role key or database credential is exposed to browser code.
 
 ## Mandatory verification before migration
 
-1. Run migration tests against PostgreSQL using the exact proposed runtime principal and grants, not the migration owner.
-2. Prove tenant A cannot read, update, delete, or infer tenant B Jobs, Events, Stage Effects, Runs, Definitions, or Artifacts, including attempts to forge GUC values or caller-supplied scope arguments.
-3. Prove a worker cannot resolve another worker's claim, an expired claim, or a reassigned claim, including attempts to spoof worker IDs.
-4. Prove concurrent claimers cannot receive the same queued Job.
-5. Prove recovery is bounded, atomic, idempotent under concurrent workers, and preserves checkpoints.
-6. Prove event tables reject UPDATE, DELETE and TRUNCATE for the runtime role.
-7. Prove Stage Effect replay, lease expiry quarantine, and reconciliation are tenant-bound.
-8. Verify existing RouteTool tables and rows remain unchanged.
+1. Run migration tests against PostgreSQL using the exact proposed runtime login and grants, not the migration owner.
+2. Prove the staging principal cannot read, update, delete, or infer another tenant's Jobs, Events, Stage Effects, Runs, Definitions, or Artifacts.
+3. Prove setting arbitrary `foundry.tenant_id` / `foundry.project_id` GUC values cannot change the principal's protected scope.
+4. Prove a worker cannot spoof another worker ID, resolve another worker's claim, use an expired claim, or use a reassigned claim.
+5. Prove concurrent claimers cannot receive the same queued Job.
+6. Prove recovery is bounded, atomic, idempotent under concurrent workers, and preserves checkpoints.
+7. Prove event tables reject UPDATE, DELETE and TRUNCATE for the runtime role.
+8. Prove Stage Effect replay, lease expiry quarantine, and reconciliation are tenant-bound.
+9. Verify existing RouteTool tables and rows remain unchanged.
 
 ## Deployment gate
 
-Do not apply migrations, create the runtime role, change the Render start command, or deploy until the trust model, implementation, and all tests above pass. Do not grant BYPASSRLS, trust caller-set GUCs as authentication, or use a superuser connection as a workaround.
+Do not apply migrations, create the runtime role, change the Render start command, or deploy until the principal binding, worker authentication, implementation, and all tests above pass. Do not grant BYPASSRLS, trust caller-set GUCs as authentication, or use a superuser connection as a workaround.
