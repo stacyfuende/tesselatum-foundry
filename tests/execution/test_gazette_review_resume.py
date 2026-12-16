@@ -75,7 +75,7 @@ def payload():
     return {
         "job_id": "job-1",
         "queue_artifact": {
-            "artifact_id": "queue-1", "version": "1.0.0", "checksum": "queue-hash"
+            "artifact_id": "queue-1", "version": "1.0.0", "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
         "decision_artifact": {
             "artifact_id": "decision-1", "version": "1.0.0", "checksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
