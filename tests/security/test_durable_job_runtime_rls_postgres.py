@@ -484,11 +484,13 @@ def test_worker_stage_effect_cannot_use_another_workers_job(restricted_runtime):
 
 
 def test_worker_stage_effect_expiry_is_quarantined_not_replayed(restricted_runtime):
-    runtime_dsn, _, _ = restricted_runtime
-    with psycopg.connect(runtime_dsn) as conn:
-        conn.execute(
+    runtime_dsn, schema, _ = restricted_runtime
+    owner_dsn = make_conninfo(_DSN, options=f"-c search_path={schema},public")
+    with psycopg.connect(owner_dsn) as owner:
+        owner.execute(
             "UPDATE foundry_stage_effects SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE effect_id='effect:a'"
         )
+    with psycopg.connect(runtime_dsn) as conn:
         row = conn.execute(
             """
             SELECT effect_id, status, execution_token, reconciliation_reason
