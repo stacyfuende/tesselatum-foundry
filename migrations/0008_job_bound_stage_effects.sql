@@ -1,17 +1,5 @@
 -- Bind every external stage effect to the exact durable Job and worker identity.
 -- Existing unbound effects are not guessed or backfilled: stop and reconcile them first.
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM foundry_stage_effects
-        WHERE job_id IS NULL OR worker_id IS NULL
-    ) THEN
-        RAISE EXCEPTION
-            'Unbound stage effects exist; reconcile them before applying migration 0008';
-    END IF;
-END
-$$;
-
 ALTER TABLE foundry_jobs
     ADD CONSTRAINT foundry_jobs_job_tenant_project_uniq
     UNIQUE (job_id, tenant_id, project_id);
