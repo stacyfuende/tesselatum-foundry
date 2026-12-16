@@ -57,12 +57,18 @@ def test_worker_job_repository_exposes_only_worker_operations():
     jobs = FakeJobs()
     worker = WorkerJobRepository(jobs, worker_id="worker-a")
     assert worker.claim(worker_id="worker-a") == {"job_id": "job-a"}
+    assert jobs.calls[0][1]["operation"] == "gazette.route.reconstruct"
     assert worker.get_claimed_job(job_id="job-a", worker_id="worker-a") == {"job_id": "job-a"}
     assert not hasattr(worker, "create")
     assert not hasattr(worker, "resume_after_gazette_review")
     assert not hasattr(worker, "recover_expired_leases")
     with pytest.raises(JobStateError, match="does not match"):
         worker.claim(worker_id="worker-b")
+    with pytest.raises(JobStateError, match="active running claim"):
+        worker.transition(
+            worker_id="worker-a", expected_status="waiting_for_review",
+            new_status="queued", job_id="job-a",
+        )
 
 
 def test_worker_stage_effect_ledger_excludes_analyst_reconciliation():
