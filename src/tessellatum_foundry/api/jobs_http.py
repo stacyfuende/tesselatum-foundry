@@ -19,6 +19,7 @@ from tessellatum_foundry.api.identity import (
     reject_untrusted_scope,
     resolve_principal,
 )
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
 from tessellatum_foundry.execution.jobs import JobStateError, PostgresJobRepository
 from tessellatum_foundry.execution.gazette_review_resume import (
     GazetteReviewArtifactVerifier,
@@ -37,6 +38,7 @@ def create_jobs_server(
     port: int = 8081,
     max_concurrency: int = 8,
     artifact_verifier: GazetteReviewArtifactVerifier | None = None,
+    reviewer_assertion_signer: ReviewerAssertionSigner | None = None,
 ) -> ThreadingHTTPServer:
     """Create an independently mountable Jobs API with injected trust and storage."""
     if principal_resolver is None or repository is None:
@@ -96,6 +98,9 @@ def create_jobs_server(
                     if artifact_verifier is None:
                         self._json(503, {"error": {"code": "review_verifier_unavailable"}})
                         return
+                    if reviewer_assertion_signer is None:
+                        self._json(503, {"error": {"code": "review_signer_unavailable"}})
+                        return
                     job_id = unquote(review_match.group(1))
                     if not _JOB_ID.fullmatch(job_id):
                         self._json(400, {"error": {"code": "invalid_job_id"}})
@@ -109,6 +114,7 @@ def create_jobs_server(
                         artifact_verifier,
                         authorization=self.headers.get("Authorization"),
                         payload={"job_id": job_id, **payload},
+                        assertion_signer=reviewer_assertion_signer,
                     )
                     self._json(200, {"job": result})
                 except AuthenticationError as error:
