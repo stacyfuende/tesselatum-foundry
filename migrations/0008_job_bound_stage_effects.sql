@@ -6,7 +6,7 @@ ALTER TABLE foundry_jobs
 
 ALTER TABLE foundry_stage_effects
     ADD COLUMN job_id text,
-    ADD COLUMN worker_id text;
+    ADD COLUMN IF NOT EXISTS worker_id text;
 
 DO $$
 BEGIN
