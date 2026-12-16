@@ -58,6 +58,7 @@ def restricted_runtime():
             "0013_worker_authenticated_stage_effects.sql",
             "0014_worker_authenticated_job_read.sql",
             "0015_application_authenticated_job_create.sql",
+            "0016_signed_reviewer_resume.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -88,6 +89,14 @@ def restricted_runtime():
             VALUES (%s, 'tenant-a', 'project-a', NULL, 'application', true)
             """,
             (app_role,),
+        )
+        admin.execute(
+            """
+            INSERT INTO foundry_security.reviewer_assertion_keys (key_id, secret, active)
+            VALUES ('test-review-key', decode(repeat('78',32), 'hex'), true)
+            ON CONFLICT (key_id) DO UPDATE
+            SET secret = EXCLUDED.secret, active = true
+            """
         )
 
     runtime_dsn = make_conninfo(
@@ -181,10 +190,17 @@ def restricted_runtime():
                 """
                 INSERT INTO foundry_jobs
                     (job_id, tenant_id, project_id, operation, status,
-                     idempotency_key, request_checksum, request)
+                     idempotency_key, request_checksum, request, checkpoint)
                 VALUES ('job:review', 'tenant-a', 'project-a',
                         'gazette.route.reconstruct', 'waiting_for_review',
-                        'key-review', repeat('d', 64), '{}'::jsonb)
+                        'key-review', repeat('d', 64), '{}'::jsonb,
+                        jsonb_build_object(
+                            'waiting_at_stage', 'road_review',
+                            'road_review_queue', jsonb_build_object(
+                                'artifact_id', 'queue:review', 'version', '1.0.0',
+                                'checksum', repeat('a',64)
+                            )
+                        ))
                 """
             )
             conn.execute(
