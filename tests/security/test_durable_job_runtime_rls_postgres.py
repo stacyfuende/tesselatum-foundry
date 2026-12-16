@@ -44,6 +44,7 @@ def restricted_runtime():
             "0007_durable_job_runtime_rls.sql",
             "0008_job_bound_stage_effects.sql",
             "0009_restrict_security_function_owner.sql",
+            "0010_worker_authenticated_job_claim.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -279,3 +280,39 @@ def test_runtime_login_is_non_privileged_and_cannot_insert_jobs(restricted_runti
                         'forged', repeat('f', 64), '{}'::jsonb)
                 """
             )
+
+
+def test_worker_claim_is_database_bound_to_the_real_login(restricted_runtime):
+    runtime_dsn, _, login_role = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        claimed = conn.execute(
+            "SELECT job_id, worker_id, operation, status FROM public.foundry_claim_gazette_job(45)"
+        ).fetchone()
+        assert claimed == ("job:queued", "worker-a", "gazette.route.reconstruct", "running")
+        assert conn.execute(
+            """
+            SELECT event_type, worker_id, detail->>'lease_seconds'
+            FROM foundry_job_events
+            WHERE job_id = 'job:queued' AND event_type = 'job_claimed'
+            """
+        ).fetchone() == ("job_claimed", "worker-a", "45")
+        assert conn.execute(
+            "SELECT count(*) FROM foundry_jobs WHERE status='queued'"
+        ).fetchone() == (0,)
+        assert conn.execute(
+            "SELECT pg_has_role(session_user, 'foundry_worker_function_owner', 'MEMBER')"
+        ).fetchone() == (False,)
+        assert conn.execute(
+            """
+            SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
+            FROM pg_roles WHERE rolname = 'foundry_worker_function_owner'
+            """
+        ).fetchone() == (False, False, False, False, False)
+        assert login_role
+
+
+def test_worker_claim_function_rejects_invalid_lease(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            conn.execute("SELECT * FROM public.foundry_claim_gazette_job(4)")
