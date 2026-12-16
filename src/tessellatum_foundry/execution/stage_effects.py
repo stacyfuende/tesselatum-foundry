@@ -55,10 +55,10 @@ class PostgresStageEffectLedger:
             with self._connect() as conn, conn.cursor() as cur:
                 cur.execute(
                     """SELECT * FROM foundry_begin_gazette_stage_effect(
-                        %s,%s,%s,%s,%s,%s,%s::jsonb,%s
+                        %s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s
                     )""",
-                    (effect_id, execution_token, job_id, stage, idempotency_key,
-                     checksum, payload, lease_seconds),
+                    (effect_id, execution_token, job_id, operation, stage,
+                     idempotency_key, checksum, payload, lease_seconds),
                 )
                 row = cur.fetchone()
         except Exception as exc:
@@ -97,15 +97,16 @@ class PostgresStageEffectLedger:
 
     def heartbeat(
         self, *, effect_id: str, execution_token: str, job_id: str,
-        worker_id: str, lease_seconds: int = 120
+        worker_id: str, lease_seconds: int = 120,
+        operation: str = "gazette.route.reconstruct",
     ) -> dict[str, Any]:
         if not 5 <= lease_seconds <= 3600:
             raise ValueError("Stage-effect lease must be between 5 and 3600 seconds.")
         try:
             with self._connect() as conn, conn.cursor() as cur:
                 cur.execute(
-                    "SELECT * FROM foundry_heartbeat_gazette_stage_effect(%s,%s,%s,%s)",
-                    (effect_id, execution_token, job_id, lease_seconds),
+                    "SELECT * FROM foundry_heartbeat_gazette_stage_effect(%s,%s,%s,%s,%s)",
+                    (effect_id, execution_token, job_id, operation, lease_seconds),
                 )
                 row = cur.fetchone()
         except Exception as exc:
@@ -120,7 +121,8 @@ class PostgresStageEffectLedger:
 
     def complete(
         self, *, effect_id: str, execution_token: str, job_id: str,
-        worker_id: str, result: dict[str, Any]
+        worker_id: str, result: dict[str, Any],
+        operation: str = "gazette.route.reconstruct",
     ) -> dict[str, Any]:
         if not isinstance(result, dict):
             raise ValueError("Stage-effect result must be a JSON object.")
@@ -128,8 +130,8 @@ class PostgresStageEffectLedger:
         try:
             with self._connect() as conn, conn.cursor() as cur:
                 cur.execute(
-                    "SELECT * FROM foundry_complete_gazette_stage_effect(%s,%s,%s,%s::jsonb)",
-                    (effect_id, execution_token, job_id, payload),
+                    "SELECT * FROM foundry_complete_gazette_stage_effect(%s,%s,%s,%s,%s::jsonb)",
+                    (effect_id, execution_token, job_id, operation, payload),
                 )
                 row = cur.fetchone()
         except Exception as exc:
@@ -144,15 +146,16 @@ class PostgresStageEffectLedger:
 
     def require_reconciliation(
         self, *, effect_id: str, execution_token: str, job_id: str,
-        worker_id: str, reason: str
+        worker_id: str, reason: str,
+        operation: str = "gazette.route.reconstruct",
     ) -> dict[str, Any]:
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("A reconciliation reason is required.")
         try:
             with self._connect() as conn, conn.cursor() as cur:
                 cur.execute(
-                    "SELECT * FROM foundry_quarantine_gazette_stage_effect(%s,%s,%s,%s)",
-                    (effect_id, execution_token, job_id, reason.strip()[:200]),
+                    "SELECT * FROM foundry_quarantine_gazette_stage_effect(%s,%s,%s,%s,%s)",
+                    (effect_id, execution_token, job_id, operation, reason.strip()[:200]),
                 )
                 row = cur.fetchone()
         except Exception as exc:
@@ -260,14 +263,17 @@ class WorkerStageEffectLedger:
 
     def heartbeat(self, **kwargs: Any) -> dict[str, Any]:
         self._require_worker(kwargs.get("worker_id"))
+        kwargs["operation"] = self._operation
         return self._ledger.heartbeat(**kwargs)
 
     def complete(self, **kwargs: Any) -> dict[str, Any]:
         self._require_worker(kwargs.get("worker_id"))
+        kwargs["operation"] = self._operation
         return self._ledger.complete(**kwargs)
 
     def require_reconciliation(self, **kwargs: Any) -> dict[str, Any]:
         self._require_worker(kwargs.get("worker_id"))
+        kwargs["operation"] = self._operation
         return self._ledger.require_reconciliation(**kwargs)
 
     def _require_worker(self, worker_id: Any) -> None:
