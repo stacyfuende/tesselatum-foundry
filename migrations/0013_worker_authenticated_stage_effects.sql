@@ -8,7 +8,7 @@ CREATE POLICY foundry_stage_effects_worker_function_select ON foundry_stage_effe
     USING (
         tenant_id = foundry_security.current_tenant_id()
         AND project_id = foundry_security.current_project_id()
-        AND operation = 'gazette.route.reconstruct'
+        AND operation IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
         AND worker_id = foundry_security.current_worker_id()
         AND foundry_security.current_principal_type() = 'worker'
         AND EXISTS (
@@ -29,7 +29,7 @@ CREATE POLICY foundry_stage_effects_worker_function_insert ON foundry_stage_effe
     WITH CHECK (
         tenant_id = foundry_security.current_tenant_id()
         AND project_id = foundry_security.current_project_id()
-        AND operation = 'gazette.route.reconstruct'
+        AND operation IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
         AND worker_id = foundry_security.current_worker_id()
         AND foundry_security.current_principal_type() = 'worker'
         AND stage IN (
@@ -55,7 +55,7 @@ CREATE POLICY foundry_stage_effects_worker_function_update ON foundry_stage_effe
     USING (
         tenant_id = foundry_security.current_tenant_id()
         AND project_id = foundry_security.current_project_id()
-        AND operation = 'gazette.route.reconstruct'
+        AND operation IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
         AND worker_id = foundry_security.current_worker_id()
         AND foundry_security.current_principal_type() = 'worker'
         AND EXISTS (
@@ -72,7 +72,7 @@ CREATE POLICY foundry_stage_effects_worker_function_update ON foundry_stage_effe
     WITH CHECK (
         tenant_id = foundry_security.current_tenant_id()
         AND project_id = foundry_security.current_project_id()
-        AND operation = 'gazette.route.reconstruct'
+        AND operation IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
         AND worker_id = foundry_security.current_worker_id()
         AND foundry_security.current_principal_type() = 'worker'
         AND status IN ('in_progress','succeeded','reconciliation_required')
@@ -97,7 +97,7 @@ BEGIN
     EXECUTE format($ddl$
         CREATE OR REPLACE FUNCTION %I.foundry_begin_gazette_stage_effect(
             p_effect_id text, p_execution_token text, p_job_id text,
-            p_stage text, p_idempotency_key text, p_request_checksum text,
+            p_effect_operation text, p_stage text, p_idempotency_key text, p_request_checksum text,
             p_request jsonb, p_lease_seconds integer DEFAULT 120
         )
         RETURNS SETOF foundry_stage_effects
@@ -111,12 +111,16 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
+    IF p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+        RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
+    END IF;
     IF p_effect_id IS NULL OR btrim(p_effect_id) = ''
        OR p_execution_token IS NULL OR btrim(p_execution_token) = ''
        OR p_job_id IS NULL OR btrim(p_job_id) = ''
        OR p_idempotency_key IS NULL OR btrim(p_idempotency_key) = ''
        OR p_request_checksum IS NULL OR length(btrim(p_request_checksum)) <> 64
        OR p_request IS NULL OR jsonb_typeof(p_request) <> 'object'
+       OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
        OR p_stage NOT IN ('route_candidate','source_acquisition','road_review','place_review',
                           'reconstruction','validation','report')
        OR p_lease_seconds IS NULL OR p_lease_seconds < 5 OR p_lease_seconds > 3600 THEN
@@ -142,7 +146,7 @@ BEGIN
     VALUES (
         p_effect_id, foundry_security.current_tenant_id(),
         foundry_security.current_project_id(), p_job_id, actor_worker,
-        'gazette.route.reconstruct', p_stage, p_idempotency_key,
+        p_effect_operation, p_stage, p_idempotency_key,
         p_request_checksum, p_request, 'in_progress', p_execution_token,
         clock_timestamp() + (p_lease_seconds * interval '1 second')
     )
@@ -158,7 +162,7 @@ BEGIN
     FROM foundry_stage_effects
     WHERE tenant_id = foundry_security.current_tenant_id()
       AND project_id = foundry_security.current_project_id()
-      AND operation = 'gazette.route.reconstruct'
+      AND operation = p_effect_operation
       AND stage = p_stage
       AND idempotency_key = p_idempotency_key
     FOR UPDATE;
@@ -167,7 +171,8 @@ BEGIN
         RAISE EXCEPTION 'Idempotency key conflicts with an inaccessible stage effect'
             USING ERRCODE = '55000';
     END IF;
-    IF found.job_id <> p_job_id OR found.worker_id <> actor_worker THEN
+    IF found.job_id <> p_job_id OR found.worker_id <> actor_worker
+       OR found.operation <> p_effect_operation THEN
         RAISE EXCEPTION 'Idempotency key is bound to a different Job or worker'
             USING ERRCODE = '23505';
     END IF;
@@ -200,7 +205,7 @@ $function$
     EXECUTE format($ddl$
         CREATE OR REPLACE FUNCTION %I.foundry_heartbeat_gazette_stage_effect(
             p_effect_id text, p_execution_token text, p_job_id text,
-            p_lease_seconds integer DEFAULT 120
+            p_effect_operation text, p_lease_seconds integer DEFAULT 120
         )
         RETURNS SETOF foundry_stage_effects
         LANGUAGE plpgsql SECURITY DEFINER
@@ -213,6 +218,9 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
+    IF p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+        RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
+    END IF;
     IF p_lease_seconds IS NULL OR p_lease_seconds < 5 OR p_lease_seconds > 3600 THEN
         RAISE EXCEPTION 'Lease must be between 5 and 3600 seconds' USING ERRCODE = '22023';
     END IF;
@@ -224,7 +232,7 @@ BEGIN
       AND effect.tenant_id = foundry_security.current_tenant_id()
       AND effect.project_id = foundry_security.current_project_id()
       AND effect.worker_id = actor_worker
-      AND effect.operation = 'gazette.route.reconstruct'
+      AND effect.operation = p_effect_operation
       AND effect.status = 'in_progress'
       AND effect.execution_token = p_execution_token
       AND effect.lease_expires_at > clock_timestamp()
@@ -247,7 +255,8 @@ $function$
 
     EXECUTE format($ddl$
         CREATE OR REPLACE FUNCTION %I.foundry_complete_gazette_stage_effect(
-            p_effect_id text, p_execution_token text, p_job_id text, p_result jsonb
+            p_effect_id text, p_execution_token text, p_job_id text,
+            p_effect_operation text, p_result jsonb
         )
         RETURNS SETOF foundry_stage_effects
         LANGUAGE plpgsql SECURITY DEFINER
@@ -259,6 +268,9 @@ DECLARE
 BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
+    END IF;
+    IF p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+        RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_result IS NULL OR jsonb_typeof(p_result) <> 'object' THEN
         RAISE EXCEPTION 'Stage-effect result must be a JSON object' USING ERRCODE = '22023';
@@ -296,7 +308,8 @@ $function$
 
     EXECUTE format($ddl$
         CREATE OR REPLACE FUNCTION %I.foundry_quarantine_gazette_stage_effect(
-            p_effect_id text, p_execution_token text, p_job_id text, p_reason text
+            p_effect_id text, p_execution_token text, p_job_id text,
+            p_effect_operation text, p_reason text
         )
         RETURNS SETOF foundry_stage_effects
         LANGUAGE plpgsql SECURITY DEFINER
@@ -308,6 +321,9 @@ DECLARE
 BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
+    END IF;
+    IF p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+        RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_reason IS NULL OR btrim(p_reason) = '' THEN
         RAISE EXCEPTION 'A reconciliation reason is required' USING ERRCODE = '22023';
@@ -341,10 +357,10 @@ END
 $function$
     $ddl$, target_schema, target_schema);
 
-    EXECUTE format('ALTER FUNCTION %I.foundry_begin_gazette_stage_effect(text,text,text,text,text,text,jsonb,integer) OWNER TO foundry_worker_function_owner', target_schema);
-    EXECUTE format('ALTER FUNCTION %I.foundry_heartbeat_gazette_stage_effect(text,text,text,integer) OWNER TO foundry_worker_function_owner', target_schema);
-    EXECUTE format('ALTER FUNCTION %I.foundry_complete_gazette_stage_effect(text,text,text,jsonb) OWNER TO foundry_worker_function_owner', target_schema);
-    EXECUTE format('ALTER FUNCTION %I.foundry_quarantine_gazette_stage_effect(text,text,text,text) OWNER TO foundry_worker_function_owner', target_schema);
+    EXECUTE format('ALTER FUNCTION %I.foundry_begin_gazette_stage_effect(text,text,text,text,text,text,text,jsonb,integer) OWNER TO foundry_worker_function_owner', target_schema);
+    EXECUTE format('ALTER FUNCTION %I.foundry_heartbeat_gazette_stage_effect(text,text,text,text,integer) OWNER TO foundry_worker_function_owner', target_schema);
+    EXECUTE format('ALTER FUNCTION %I.foundry_complete_gazette_stage_effect(text,text,text,text,jsonb) OWNER TO foundry_worker_function_owner', target_schema);
+    EXECUTE format('ALTER FUNCTION %I.foundry_quarantine_gazette_stage_effect(text,text,text,text,text) OWNER TO foundry_worker_function_owner', target_schema);
     EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_begin_gazette_stage_effect(text,text,text,text,text,text,jsonb,integer) FROM PUBLIC', target_schema);
     EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_heartbeat_gazette_stage_effect(text,text,text,integer) FROM PUBLIC', target_schema);
     EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_complete_gazette_stage_effect(text,text,text,jsonb) FROM PUBLIC', target_schema);
