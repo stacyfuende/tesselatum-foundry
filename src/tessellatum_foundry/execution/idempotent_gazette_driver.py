@@ -13,7 +13,7 @@ from tessellatum_foundry.execution.gazette_route_operation import (
     GazetteRouteStageDriver,
     GazetteStageResult,
 )
-from tessellatum_foundry.execution.stage_effects import PostgresStageEffectLedger
+from tessellatum_foundry.execution.stage_effects import WorkerStageEffectLedger
 
 
 def _encode(result: GazetteStageResult) -> dict[str, Any]:
@@ -43,7 +43,7 @@ def _decode(value: dict[str, Any]) -> GazetteStageResult:
 class _LeasedContext:
     """Renew both the Job lease and the stage-effect lease together."""
 
-    def __init__(self, context: Any, ledger: PostgresStageEffectLedger,
+    def __init__(self, context: Any, ledger: WorkerStageEffectLedger,
                  effect_id: str, execution_token: str, lease_seconds: int) -> None:
         self._context = context
         self._ledger = ledger
