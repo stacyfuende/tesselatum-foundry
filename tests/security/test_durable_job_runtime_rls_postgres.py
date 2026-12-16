@@ -124,9 +124,9 @@ def restricted_runtime():
                 VALUES ('job:queued', 'job_queued'), ('job:review', 'job_waiting_for_review')
                 """
             )
-                conn.execute(
-                    """
-                    INSERT INTO foundry_stage_effects
+            conn.execute(
+                """
+                INSERT INTO foundry_stage_effects
                         (effect_id, tenant_id, project_id, job_id, worker_id,
                          operation, stage, idempotency_key, request_checksum, request,
                          status, execution_token, lease_expires_at)
