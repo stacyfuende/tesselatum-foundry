@@ -209,7 +209,14 @@ def _assert_database_login(
                    role.rolsuper, role.rolbypassrls, role.rolcreaterole,
                    role.rolcreatedb, role.rolreplication,
                    foundry_security.current_principal_type() AS principal_type,
-                   foundry_security.current_worker_id() AS worker_id
+                   foundry_security.current_worker_id() AS worker_id,
+                   pg_has_role(session_user, 'foundry_runtime', 'MEMBER') AS runtime_member,
+                   EXISTS (
+                       SELECT 1 FROM pg_roles AS privileged_role
+                       WHERE privileged_role.rolname IN
+                           ('postgres', 'service_role', 'foundry_function_owner')
+                         AND pg_has_role(session_user, privileged_role.oid, 'MEMBER')
+                   ) AS privileged_membership
             FROM pg_roles AS role
             WHERE role.rolname = session_user
             """
@@ -217,7 +224,7 @@ def _assert_database_login(
     identity = dict(row) if isinstance(row, Mapping) else dict(zip(
         ("session_user", "rolcanlogin", "rolsuper", "rolbypassrls",
          "rolcreaterole", "rolcreatedb", "rolreplication",
-         "principal_type", "worker_id"), row
+         "principal_type", "worker_id", "runtime_member", "privileged_membership"), row
     ))
     if identity.get("session_user") != expected_role:
         raise RuntimeError(
@@ -239,6 +246,14 @@ def _assert_database_login(
     if identity.get("worker_id") != expected_worker_id:
         raise RuntimeError(
             f"Configured {label} database login does not match its mapped worker identity."
+        )
+    if identity.get("runtime_member") is not True:
+        raise RuntimeError(
+            f"Configured {label} database login is not a member of the restricted runtime role."
+        )
+    if identity.get("privileged_membership") is not False:
+        raise RuntimeError(
+            f"Configured {label} database login inherits a privileged database role."
         )
 
 
