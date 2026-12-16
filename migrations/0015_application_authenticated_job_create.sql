@@ -62,6 +62,8 @@ DECLARE
 BEGIN
     EXECUTE format($ddl$
         CREATE OR REPLACE FUNCTION %I.foundry_create_application_job(
+            p_tenant_id text,
+            p_project_id text,
             p_operation text,
             p_idempotency_key text,
             p_request_checksum text,
@@ -79,7 +81,9 @@ DECLARE
 BEGIN
     IF foundry_security.current_principal_type() <> 'application'
        OR foundry_security.current_tenant_id() IS NULL
-       OR foundry_security.current_project_id() IS NULL THEN
+       OR foundry_security.current_project_id() IS NULL
+       OR p_tenant_id IS DISTINCT FROM foundry_security.current_tenant_id()
+       OR p_project_id IS DISTINCT FROM foundry_security.current_project_id() THEN
         RAISE EXCEPTION 'Authenticated application principal required'
             USING ERRCODE = '42501';
     END IF;
@@ -138,7 +142,7 @@ $function$
     $ddl$, target_schema, target_schema);
     EXECUTE format('GRANT CREATE ON SCHEMA %I TO foundry_application_function_owner', target_schema);
     EXECUTE format(
-        'ALTER FUNCTION %I.foundry_create_application_job(text,text,text,jsonb) OWNER TO foundry_application_function_owner',
+        'ALTER FUNCTION %I.foundry_create_application_job(text,text,text,text,text,jsonb) OWNER TO foundry_application_function_owner',
         target_schema
     );
     EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM foundry_application_function_owner', target_schema);
