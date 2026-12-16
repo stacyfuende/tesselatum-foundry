@@ -55,9 +55,10 @@ def test_settings_keep_application_and_worker_database_urls_distinct():
 
 
 class _IdentityConnection:
-    def __init__(self, role, *, superuser=False):
+    def __init__(self, role, *, superuser=False, worker_id="worker-a"):
         self.role = role
         self.superuser = superuser
+        self.worker_id = worker_id
 
     def execute(self, _query):
         return self
@@ -71,6 +72,8 @@ class _IdentityConnection:
             "rolcreaterole": False,
             "rolcreatedb": False,
             "rolreplication": False,
+            "principal_type": "worker",
+            "worker_id": self.worker_id,
         }
 
 
@@ -85,14 +88,30 @@ class _IdentityPool:
 def test_database_pool_must_authenticate_as_configured_login():
     _assert_database_login(_IdentityPool("foundry_worker"), "foundry_worker", "worker")
     with pytest.raises(RuntimeError, match="does not match"):
-        _assert_database_login(_IdentityPool("postgres"), "foundry_worker", "worker")
+        _assert_database_login(
+            _IdentityPool("postgres"), "foundry_worker", "worker",
+            expected_principal_type="worker", expected_worker_id="worker-a",
+        )
+
+
+def test_database_pool_must_match_mapped_worker_identity():
+    pool = _IdentityPool("foundry_worker")
+    pool.connection = lambda: nullcontext(_IdentityConnection("foundry_worker", worker_id="worker-b"))
+    with pytest.raises(RuntimeError, match="mapped worker identity"):
+        _assert_database_login(
+            pool, "foundry_worker", "worker",
+            expected_principal_type="worker", expected_worker_id="worker-a",
+        )
 
 
 def test_database_pool_rejects_privileged_login_flags():
     pool = _IdentityPool("foundry_worker")
     pool.connection = lambda: nullcontext(_IdentityConnection("foundry_worker", superuser=True))
     with pytest.raises(RuntimeError, match="restricted non-privileged"):
-        _assert_database_login(pool, "foundry_worker", "worker")
+        _assert_database_login(
+            pool, "foundry_worker", "worker",
+            expected_principal_type="worker", expected_worker_id="worker-a",
+        )
 
 
 def test_settings_require_all_trusted_runtime_dependencies():
