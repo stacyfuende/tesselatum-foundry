@@ -150,12 +150,12 @@ def test_effect_mutations_are_bound_to_the_original_job_and_worker(ledger):
     with pytest.raises(StageEffectError, match="cannot be completed"):
         repository.complete(
             effect_id=first["effect_id"], execution_token=first["execution_token"],
-            job_id="job-a", worker_id="worker-b", result={"forged": True},
+            job_id="job-not-owned", worker_id="worker-a", result={"forged": True},
         )
     with pytest.raises(StageEffectError, match="not owned"):
         repository.require_reconciliation(
             effect_id=first["effect_id"], execution_token=first["execution_token"],
-            job_id="job-a", worker_id="worker-b", reason="forged",
+            job_id="job-not-owned", worker_id="worker-a", reason="forged",
         )
 
 
