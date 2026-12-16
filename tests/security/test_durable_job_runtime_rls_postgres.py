@@ -336,7 +336,7 @@ def test_worker_job_read_is_bound_to_authenticated_login_and_live_lease(restrict
         ).fetchall() == []
 
     # Expiry is checked in the database, not trusted from the worker process.
-    with psycopg.connect(_DSN) as admin:
+    with psycopg.connect(_DSN, options=f"-c search_path={schema},public") as admin:
         admin.execute(
             "UPDATE foundry_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' "
             "WHERE job_id='job:a'"
@@ -404,7 +404,8 @@ def test_worker_transition_is_bound_to_live_login_claim_and_writes_event(restric
             """
         ).fetchone()
         assert updated == ("job:a", None, "succeeded", True)
-        assert conn.execute(
+    with psycopg.connect(_DSN, options=f"-c search_path={schema},public") as owner:
+assert owner.execute(
             """
             SELECT event_type, stage, worker_id, detail
             FROM foundry_job_events
