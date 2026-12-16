@@ -74,6 +74,8 @@ class _IdentityConnection:
             "rolreplication": False,
             "principal_type": "worker",
             "worker_id": self.worker_id,
+            "runtime_member": True,
+            "privileged_membership": False,
         }
 
 
