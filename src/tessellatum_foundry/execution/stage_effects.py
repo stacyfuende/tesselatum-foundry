@@ -245,8 +245,11 @@ class WorkerStageEffectLedger:
     ) -> None:
         if not isinstance(worker_id, str) or not worker_id.strip():
             raise ValueError("Worker identity is required.")
-        if not isinstance(operation, str) or not operation.strip():
-            raise ValueError("Worker operation is required.")
+        if operation not in {
+            "gazette.route.reconstruct",
+            "gazette.route.reconstruct.gateway",
+        }:
+            raise ValueError("Worker operation is outside the Gazette stage-effect capabilities.")
         self._ledger = ledger
         self._worker_id = worker_id
         self._operation = operation
