@@ -76,7 +76,7 @@ def require_worker_secret(authorization: str | None) -> None:
 def bridge(action: str, order_id: str, **payload: Any) -> dict[str, Any]:
     if not SUPABASE_URL or not SUPABASE_KEY:
         raise RuntimeError("Worker is not connected to Supabase.")
-    headers = {"apikey": SUPABASE_KEY, "Content-Type": "application/json"}
+    headers = {"apikey": SUPABASE_KEY, "Authorization": f"Bearer {WORKER_SHARED_SECRET}", "Content-Type": "application/json"}
     body = {"action": action, "order_id": order_id, **payload}
     with httpx.Client(timeout=45) as client:
         response = client.post(BRIDGE_URL, headers=headers, json=body)
