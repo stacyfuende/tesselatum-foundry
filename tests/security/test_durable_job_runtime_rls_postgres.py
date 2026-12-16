@@ -405,7 +405,11 @@ def test_worker_mutation_functions_have_restricted_owner_and_runtime_only_execut
                 """
                 SELECT pg_get_userbyid(proc.proowner),
                        has_function_privilege(session_user, proc.oid, 'EXECUTE'),
-                       has_function_privilege('public', proc.oid, 'EXECUTE')
+                       EXISTS (
+                           SELECT 1
+                           FROM aclexplode(COALESCE(proc.proacl, acldefault('f', proc.proowner))) AS acl
+                           WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+                       )
                 FROM pg_proc AS proc
                 WHERE proc.oid = to_regprocedure(%s)
                 """,
