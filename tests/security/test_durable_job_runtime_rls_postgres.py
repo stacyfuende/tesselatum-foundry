@@ -76,6 +76,7 @@ def restricted_runtime():
             for tenant, project, suffix in (
                 ("tenant-a", "project-a", "a"),
                 ("tenant-b", "project-b", "b"),
+                ("tenant-a", "project-a", "c"),
             ):
                 job_id = f"job:{suffix}"
                 conn.execute(
