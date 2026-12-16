@@ -79,6 +79,7 @@ def restricted_runtime():
                 ("tenant-a", "project-a", "c"),
             ):
                 job_id = f"job:{suffix}"
+                worker_id = f"worker-{suffix}"
                 conn.execute(
                     """
                     INSERT INTO foundry_jobs
@@ -89,7 +90,7 @@ def restricted_runtime():
                             %s, repeat('a', 64), '{}'::jsonb,
                             %s, clock_timestamp() + interval '1 minute', clock_timestamp())
                     """,
-                    (job_id, tenant, project, f"key-{suffix}", f"worker-{suffix}"),
+                    (job_id, tenant, project, f"key-{suffix}", worker_id),
                 )
                 conn.execute(
                     """
@@ -97,6 +98,19 @@ def restricted_runtime():
                     VALUES (%s, 'job_queued')
                     """,
                     (job_id,),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO foundry_stage_effects
+                        (effect_id, tenant_id, project_id, job_id, worker_id,
+                         operation, stage, idempotency_key, request_checksum, request,
+                         status, execution_token, lease_expires_at)
+                    VALUES (%s, %s, %s, %s, %s, 'gazette.route.reconstruct',
+                            'source_acquisition', %s, repeat('b', 64), '{}'::jsonb,
+                            'in_progress', %s, clock_timestamp() + interval '1 minute')
+                    """,
+                    (f"effect:{suffix}", tenant, project, job_id, worker_id,
+                     f"effect-key-{suffix}", f"token-{suffix}"),
                 )
             conn.execute(
                 """
@@ -124,19 +138,6 @@ def restricted_runtime():
                 VALUES ('job:queued', 'job_queued'), ('job:review', 'job_waiting_for_review')
                 """
             )
-            conn.execute(
-                """
-                INSERT INTO foundry_stage_effects
-                        (effect_id, tenant_id, project_id, job_id, worker_id,
-                         operation, stage, idempotency_key, request_checksum, request,
-                         status, execution_token, lease_expires_at)
-                    VALUES (%s, %s, %s, %s, %s, 'gazette.route.reconstruct',
-                            'source_acquisition', %s, repeat('b', 64), '{}'::jsonb,
-                            'in_progress', %s, clock_timestamp() + interval '1 minute')
-                    """,
-                    (f"effect:{suffix}", tenant, project, f"job:{suffix}",
-                     f"worker-{suffix}", f"effect-key-{suffix}", f"token-{suffix}"),
-                )
         yield runtime_dsn, schema, login_role
     finally:
         with psycopg.connect(_DSN, autocommit=True) as admin:
