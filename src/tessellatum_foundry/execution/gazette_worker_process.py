@@ -196,21 +196,27 @@ class StaticWorkerPrincipalResolver:
         )
 
 
-def _assert_database_login(pool, expected_role: str, label: str) -> None:
+def _assert_database_login(
+    pool, expected_role: str, label: str, *,
+    expected_principal_type: str, expected_worker_id: str | None = None,
+) -> None:
     """Fail closed unless the live PostgreSQL login is the configured restricted principal."""
     with pool.connection() as conn:
         row = conn.execute(
             """
             SELECT role.rolname::text AS session_user, role.rolcanlogin,
                    role.rolsuper, role.rolbypassrls, role.rolcreaterole,
-                   role.rolcreatedb, role.rolreplication
+                   role.rolcreatedb, role.rolreplication,
+                   foundry_security.current_principal_type() AS principal_type,
+                   foundry_security.current_worker_id() AS worker_id
             FROM pg_roles AS role
             WHERE role.rolname = session_user
             """
         ).fetchone()
     identity = dict(row) if isinstance(row, Mapping) else dict(zip(
         ("session_user", "rolcanlogin", "rolsuper", "rolbypassrls",
-         "rolcreaterole", "rolcreatedb", "rolreplication"), row
+         "rolcreaterole", "rolcreatedb", "rolreplication",
+         "principal_type", "worker_id"), row
     ))
     if identity.get("session_user") != expected_role:
         raise RuntimeError(
@@ -224,6 +230,14 @@ def _assert_database_login(pool, expected_role: str, label: str) -> None:
     ):
         raise RuntimeError(
             f"Configured {label} database login is not a restricted non-privileged role."
+        )
+    if identity.get("principal_type") != expected_principal_type:
+        raise RuntimeError(
+            f"Configured {label} database login has the wrong Foundry principal type."
+        )
+    if identity.get("worker_id") != expected_worker_id:
+        raise RuntimeError(
+            f"Configured {label} database login does not match its mapped worker identity."
         )
 
 
@@ -267,8 +281,14 @@ def run(*, serve_operator: bool = False) -> None:
         application_pool.close()
         raise
     try:
-        _assert_database_login(application_pool, settings.application_database_role, "application")
-        _assert_database_login(worker_pool, settings.worker_database_role, "worker")
+        _assert_database_login(
+            application_pool, settings.application_database_role, "application",
+            expected_principal_type="application",
+        )
+        _assert_database_login(
+            worker_pool, settings.worker_database_role, "worker",
+            expected_principal_type="worker", expected_worker_id=settings.worker_id,
+        )
     except Exception:
         worker_pool.close()
         application_pool.close()
