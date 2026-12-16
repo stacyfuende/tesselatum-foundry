@@ -7,8 +7,11 @@ from .protocol import SpatialWorkerIdentity, VectorBufferWorker, VectorReproject
 from .remote_worker import RemoteVectorBufferWorker, RemoteVectorReprojectWorker
 from .runs import RunRepository, RunStateError
 from .postgres_runs import PostgresRunRepository
-from .jobs import JobStateError, PostgresJobRepository
-from .stage_effects import PostgresStageEffectLedger, StageEffectConflict, StageEffectError, StageEffectInProgress, StageEffectReconciliationRequired
+from .jobs import JobStateError, PostgresJobRepository, WorkerJobRepository
+from .stage_effects import (
+    PostgresStageEffectLedger, WorkerStageEffectLedger, StageEffectConflict,
+    StageEffectError, StageEffectInProgress, StageEffectReconciliationRequired,
+)
 from .idempotent_gazette_driver import IdempotentGazetteRouteStageDriver
 from .gazette_worker import create_gazette_gateway_job_worker, create_gazette_job_worker
 from .gazette_worker_gateway import WorkerGatewayGazetteRouteStageDriver, WorkerGatewayStageError
@@ -34,8 +37,8 @@ __all__ = [
     "ExecutionPreconditionError", "ExecutionResult", "ImplementationRegistry", "ImplementationRegistryError",
     "FileSystemGazetteReviewArtifactVerifier", "PostgresGazetteReviewArtifactVerifier",
     "GazetteRouteOperation", "GazetteRouteStageDriver", "GazetteStageResult", "JobExecutionContext",
-    "JobOperationRegistry", "JobStateError", "JobStep", "JobWorker", "PostgresJobRepository",
-    "PostgresStageEffectLedger", "StageEffectConflict", "StageEffectError", "StageEffectInProgress",
+    "JobOperationRegistry", "JobStateError", "JobStep", "JobWorker", "PostgresJobRepository", "WorkerJobRepository",
+    "PostgresStageEffectLedger", "WorkerStageEffectLedger", "StageEffectConflict", "StageEffectError", "StageEffectInProgress",
     "StageEffectReconciliationRequired", "RecipeExecutionPreconditionError", "RecipeExecutionResult",
     "RecipeExecutionService", "RemoteVectorBufferWorker", "RemoteVectorReprojectWorker",
     "RunRepository", "PostgresRunRepository", "SpatialWorkerIdentity", "RunStateError", "VectorBufferRunService",
