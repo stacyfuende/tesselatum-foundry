@@ -18,7 +18,9 @@ def restricted_runtime():
     """Exercise RLS through a real LOGIN connection, never SET ROLE."""
     schema = "runtime_rls_" + uuid.uuid4().hex[:12]
     login_role = "f_rt_" + uuid.uuid4().hex[:12]
+    app_role = "f_app_" + uuid.uuid4().hex[:12]
     password = uuid.uuid4().hex + uuid.uuid4().hex
+    app_password = uuid.uuid4().hex + uuid.uuid4().hex
     root = Path(__file__).resolve().parents[2]
 
     with psycopg.connect(_DSN, autocommit=True) as admin:
@@ -27,6 +29,12 @@ def restricted_runtime():
             sql.SQL("CREATE ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB "
                     "NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}").format(
                 sql.Identifier(login_role), sql.Literal(password)
+            )
+        )
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB "
+                    "NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}").format(
+                sql.Identifier(app_role), sql.Literal(app_password)
             )
         )
 
@@ -49,6 +57,7 @@ def restricted_runtime():
             "0012_worker_authenticated_job_transition.sql",
             "0013_worker_authenticated_stage_effects.sql",
             "0014_worker_authenticated_job_read.sql",
+            "0015_application_authenticated_job_create.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -62,6 +71,9 @@ def restricted_runtime():
             sql.SQL("GRANT foundry_runtime TO {}").format(sql.Identifier(login_role))
         )
         admin.execute(
+            sql.SQL("GRANT foundry_runtime TO {}").format(sql.Identifier(app_role))
+        )
+        admin.execute(
             """
             INSERT INTO foundry_security.runtime_principals
                 (login_role, tenant_id, project_id, worker_id, principal_type, active)
@@ -69,11 +81,25 @@ def restricted_runtime():
             """,
             (login_role,),
         )
+        admin.execute(
+            """
+            INSERT INTO foundry_security.runtime_principals
+                (login_role, tenant_id, project_id, worker_id, principal_type, active)
+            VALUES (%s, 'tenant-a', 'project-a', NULL, 'application', true)
+            """,
+            (app_role,),
+        )
 
     runtime_dsn = make_conninfo(
         _DSN,
         user=login_role,
         password=password,
+        options=f"-c search_path={schema},public",
+    )
+    app_dsn = make_conninfo(
+        _DSN,
+        user=app_role,
+        password=app_password,
         options=f"-c search_path={schema},public",
     )
 
@@ -167,7 +193,7 @@ def restricted_runtime():
                 VALUES ('job:queued', 'job_queued'), ('job:review', 'job_waiting_for_review')
                 """
             )
-        yield runtime_dsn, schema, login_role
+        yield runtime_dsn, schema, login_role, app_dsn
     finally:
         with psycopg.connect(_DSN, autocommit=True) as admin:
             admin.execute(
@@ -175,10 +201,20 @@ def restricted_runtime():
                 (login_role,),
             )
             admin.execute(
+                "DELETE FROM foundry_security.runtime_principals WHERE login_role = %s",
+                (app_role,),
+            )
+            admin.execute(
                 sql.SQL("REVOKE foundry_runtime FROM {}").format(sql.Identifier(login_role))
             )
             admin.execute(
+                sql.SQL("REVOKE foundry_runtime FROM {}").format(sql.Identifier(app_role))
+            )
+            admin.execute(
                 sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(login_role))
+            )
+            admin.execute(
+                sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(app_role))
             )
             admin.execute(
                 sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
@@ -186,7 +222,7 @@ def restricted_runtime():
 
 
 def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricted_runtime):
-    runtime_dsn, _, login_role = restricted_runtime
+    runtime_dsn, _, login_role, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         identity = conn.execute(
             """
@@ -225,7 +261,7 @@ def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricte
 
 
 def test_runtime_principal_has_no_direct_mutation_privileges(restricted_runtime):
-    runtime_dsn, schema, _ = restricted_runtime
+    runtime_dsn, schema, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         assert conn.execute(
             "SELECT has_table_privilege(current_user, %s, 'INSERT')",
@@ -246,7 +282,7 @@ def test_runtime_principal_has_no_direct_mutation_privileges(restricted_runtime)
 
 
 def test_security_definer_identity_helpers_have_restricted_owner(restricted_runtime):
-    runtime_dsn, _, _ = restricted_runtime
+    runtime_dsn, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         owner = conn.execute(
             """
