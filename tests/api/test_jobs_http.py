@@ -65,6 +65,17 @@ class MemoryJobs:
         self.rows[job["job_id"]] = job
         return job, True
 
+    def create_authenticated(self, *, tenant_id, project_id, operation, idempotency_key, request):
+        # Test double models the DB check: the supplied scope is accepted only
+        # because this fixture's authenticated application identity matches it.
+        return self.create(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            operation=operation,
+            idempotency_key=idempotency_key,
+            request=request,
+        )
+
     def list_recent(self, *, tenant_id, project_id, limit=50):
         self.scopes.append((tenant_id, project_id))
         return [job for job in self.rows.values() if (job["tenant_id"], job["project_id"]) == (tenant_id, project_id)][:limit]
