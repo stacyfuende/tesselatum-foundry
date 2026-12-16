@@ -12,8 +12,8 @@ class FakeJobs:
     def __init__(self):
         self.calls = []
 
-    def claim(self, **kwargs):
-        self.calls.append(("claim", kwargs))
+    def claim_authenticated(self, **kwargs):
+        self.calls.append(("claim_authenticated", kwargs))
         return {"job_id": "job-a"}
 
     def heartbeat(self, **kwargs):
@@ -57,7 +57,7 @@ def test_worker_job_repository_exposes_only_worker_operations():
     jobs = FakeJobs()
     worker = WorkerJobRepository(jobs, worker_id="worker-a")
     assert worker.claim(worker_id="worker-a") == {"job_id": "job-a"}
-    assert jobs.calls[0][1]["operation"] == "gazette.route.reconstruct"
+    assert jobs.calls[0] == ("claim_authenticated", {})
     assert worker.get_claimed_job(job_id="job-a", worker_id="worker-a") == {"job_id": "job-a"}
     assert not hasattr(worker, "create")
     assert not hasattr(worker, "resume_after_gazette_review")
