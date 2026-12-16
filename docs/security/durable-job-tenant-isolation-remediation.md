@@ -52,3 +52,20 @@ This is intentionally a single-tenant pilot architecture, not a claim that one s
 ## Deployment gate
 
 Do not apply migrations, create the runtime role, change the Render start command, or deploy until the principal binding, worker authentication, implementation, and all tests above pass. Do not grant BYPASSRLS, trust caller-set GUCs as authentication, or use a superuser connection as a workaround.
+
+
+## Supabase connection and worker-credential binding
+
+The staging runtime currently uses the Supabase shared **session pooler** connection string. Keep this deployment on session mode (port 5432); do not silently switch it to transaction mode. Supabase documents that session mode pins a backend connection to a client session, while transaction mode returns it after each transaction and does not preserve session-level state. The custom role must be used as the actual pooler login (the shared-pooler username form is `ROLE.PROJECT_REF`), not merely selected with a caller-controlled `SET ROLE`.
+
+Before enabling the principal mapping, run a smoke test through the exact Render connection string and restricted login that returns both `session_user` and `current_user`. Assert that `session_user` is the dedicated runtime login and that `current_user` cannot be switched to a different tenant role. A local direct-connection test is not a substitute for this pooler test.
+
+The current Gazette process authenticates its internal gateway using a static bearer token held in `FOUNDRY_WORKER_TOKEN`. Its resolver derives a configured worker ID after constant-time token comparison, but the PostgreSQL repository currently receives only that worker ID. Consequently, a compromised runtime SQL credential could call the repository's claim lookup with a forged worker ID. The database boundary must therefore verify the bearer credential itself:
+
+- Provision a protected worker-principal registry containing a SHA-256 digest of each worker token, worker ID, permitted operation, tenant and project. The runtime role may read only through a narrow verification function; it cannot insert, replace or enumerate credentials.
+- Pass the bearer credential to a narrowly scoped database verification/claim function. Compare its digest in PostgreSQL and bind the resulting worker identity to the live Job claim. Never store or log the raw token in PostgreSQL.
+- Claim, claimed-Job resolution, heartbeat, transition, and lease recovery must enforce the registered worker identity and fixed tenant/project. Caller-supplied worker IDs are assertions to compare, never credentials.
+- Token provisioning/rotation is an administrative operation performed out-of-band. Do not let the runtime role self-register or rotate worker credentials.
+- Tests must prove an incorrect token, a correct token paired with a forged worker ID, a token registered for another tenant, and an expired/reassigned claim are all rejected.
+
+This closes a gap in the earlier design: API-layer bearer authentication alone does not prevent a process holding the shared database credential from spoofing a worker ID in direct SQL calls.
