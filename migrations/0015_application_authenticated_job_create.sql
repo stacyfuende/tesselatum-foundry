@@ -151,7 +151,7 @@ $function$
         target_schema
     );
     EXECUTE format(
-        'GRANT EXECUTE ON FUNCTION %I.foundry_create_application_job(text,text,text,jsonb) TO foundry_runtime',
+        'GRANT EXECUTE ON FUNCTION %I.foundry_create_application_job(text,text,text,text,text,jsonb) TO foundry_runtime',
         target_schema
     );
 END
