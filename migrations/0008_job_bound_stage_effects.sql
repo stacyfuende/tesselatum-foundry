@@ -42,7 +42,7 @@ SET search_path = pg_catalog, foundry_security
 AS $function$
     SELECT worker_id
     FROM foundry_security.runtime_principals
-    WHERE login_role = session_user AND active
+    WHERE login_role = session_user AND active AND principal_type = 'worker'
 $function$;
 
 REVOKE ALL ON FUNCTION foundry_security.current_worker_id() FROM PUBLIC;
@@ -55,9 +55,12 @@ CREATE POLICY foundry_jobs_runtime_tenant_scope ON foundry_jobs
         tenant_id = foundry_security.current_tenant_id()
         AND project_id = foundry_security.current_project_id()
         AND (
-            foundry_security.current_worker_id() IS NULL
-            OR worker_id IS NULL
-            OR worker_id = foundry_security.current_worker_id()
+            foundry_security.current_principal_type() = 'application'
+            OR (
+                foundry_security.current_principal_type() = 'worker'
+                AND (worker_id IS NULL
+                     OR worker_id = foundry_security.current_worker_id())
+            )
         )
     );
 
@@ -68,7 +71,10 @@ CREATE POLICY foundry_stage_effects_runtime_tenant_scope ON foundry_stage_effect
         tenant_id = foundry_security.current_tenant_id()
         AND project_id = foundry_security.current_project_id()
         AND (
-            foundry_security.current_worker_id() IS NULL
-            OR worker_id = foundry_security.current_worker_id()
+            foundry_security.current_principal_type() = 'application'
+            OR (
+                foundry_security.current_principal_type() = 'worker'
+                AND worker_id = foundry_security.current_worker_id()
+            )
         )
     );
