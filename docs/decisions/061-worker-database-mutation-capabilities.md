@@ -15,12 +15,12 @@ The worker application connects through its dedicated worker database URL. It in
 - Claim: `foundry_claim_gazette_job` selects only queued `gazette.route.reconstruct` Jobs in the login-mapped tenant/project and assigns the mapped worker.
 - Heartbeat: `foundry_heartbeat_gazette_job` extends only an unexpired claim owned by the mapped worker.
 - Transition: `foundry_transition_gazette_job` advances only a live claim owned by the mapped worker; it records the event atomically and releases the lease when the Job leaves active execution.
-- Stage-effect begin: `foundry_begin_gazette_stage_effect` binds a new or replayed effect to the mapped worker, exact parent Job, operation, stage, idempotency key, and request. Expired uncertain effects are quarantined, never blindly replayed.
+- Stage-effect begin: `foundry_begin_gazette_stage_effect` binds a new or replayed effect to the mapped worker, exact parent Job, operation, stage, idempotency key, and request. It supports only two explicit namespaces: the worker-to-gateway intent and the gateway's internal stage execution. Expired uncertain effects are quarantined, never blindly replayed.
 - Stage-effect heartbeat: `foundry_heartbeat_gazette_stage_effect` extends only a live effect lease under a live parent Job claim.
 - Stage-effect completion: `foundry_complete_gazette_stage_effect` commits a result only while both the effect lease and parent Job claim remain live.
 - Stage-effect quarantine: `foundry_quarantine_gazette_stage_effect` records uncertain provider outcomes without allowing the worker to resolve them.
 
-The transition capability permits only the worker lifecycle targets `running`, `queued`, `waiting_for_review`, `succeeded`, `failed`, and `cancelled`. Analyst review decisions and lease recovery remain separate capabilities and are not exposed to workers.
+The stage-effect operation allowlist permits only `gazette.route.reconstruct` and `gazette.route.reconstruct.gateway`; both must reference a live parent Job whose operation is `gazette.route.reconstruct`. The transition capability permits only the worker lifecycle targets `running`, `queued`, `waiting_for_review`, `succeeded`, `failed`, and `cancelled`. Analyst review decisions and lease recovery remain separate capabilities and are not exposed to workers.
 
 ## Required properties
 
