@@ -206,7 +206,7 @@ def _assert_database_login(
         row = conn.execute(
             """
             SELECT role.rolname::text AS session_user, role.rolcanlogin,
-                   role.rolsuper, role.rolbypassrls, role.rolcreaterole,
+                   role.rolinherit, role.rolsuper, role.rolbypassrls, role.rolcreaterole,
                    role.rolcreatedb, role.rolreplication,
                    foundry_security.current_principal_type() AS principal_type,
                    foundry_security.current_worker_id() AS worker_id,
@@ -222,7 +222,7 @@ def _assert_database_login(
             """
         ).fetchone()
     identity = dict(row) if isinstance(row, Mapping) else dict(zip(
-        ("session_user", "rolcanlogin", "rolsuper", "rolbypassrls",
+        ("session_user", "rolcanlogin", "rolinherit", "rolsuper", "rolbypassrls",
          "rolcreaterole", "rolcreatedb", "rolreplication",
          "principal_type", "worker_id", "runtime_member", "privileged_membership"), row
     ))
@@ -232,6 +232,7 @@ def _assert_database_login(
         )
     if (
         identity.get("rolcanlogin") is not True
+        or identity.get("rolinherit") is not True
         or any(identity.get(flag) is not False for flag in (
             "rolsuper", "rolbypassrls", "rolcreaterole", "rolcreatedb", "rolreplication"
         ))
