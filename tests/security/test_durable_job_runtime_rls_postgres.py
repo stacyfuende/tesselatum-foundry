@@ -47,6 +47,7 @@ def restricted_runtime():
             "0010_worker_authenticated_job_claim.sql",
             "0011_worker_authenticated_job_heartbeat.sql",
             "0012_worker_authenticated_job_transition.sql",
+            "0013_worker_authenticated_stage_effects.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -400,6 +401,10 @@ def test_worker_mutation_functions_have_restricted_owner_and_runtime_only_execut
             "foundry_claim_gazette_job(integer)",
             "foundry_heartbeat_gazette_job(text,integer)",
             "foundry_transition_gazette_job(text,text,text,text,jsonb,jsonb,jsonb,jsonb,jsonb)",
+            "foundry_begin_gazette_stage_effect(text,text,text,text,text,text,jsonb,integer)",
+            "foundry_heartbeat_gazette_stage_effect(text,text,text,integer)",
+            "foundry_complete_gazette_stage_effect(text,text,text,jsonb)",
+            "foundry_quarantine_gazette_stage_effect(text,text,text,text)",
         ):
             row = conn.execute(
                 """
@@ -425,3 +430,91 @@ def test_worker_mutation_functions_have_restricted_owner_and_runtime_only_execut
         assert conn.execute(
             "SELECT pg_has_role(session_user,'foundry_worker_function_owner','MEMBER')"
         ).fetchone() == (False,)
+
+
+def test_worker_stage_effect_begin_heartbeat_and_complete_are_login_bound(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        begun = conn.execute(
+            """
+            SELECT effect_id, job_id, worker_id, operation, stage, status, execution_token
+            FROM foundry_begin_gazette_stage_effect(
+                'effect:new', 'token:new', 'job:a', 'validation',
+                'key:new', repeat('c',64), '{"input":"route"}'::jsonb, 90
+            )
+            """
+        ).fetchone()
+        assert begun == (
+            "effect:new", "job:a", "worker-a", "gazette.route.reconstruct",
+            "validation", "in_progress", "token:new",
+        )
+        heartbeat = conn.execute(
+            """
+            SELECT effect_id, worker_id,
+                   lease_expires_at > clock_timestamp()
+            FROM foundry_heartbeat_gazette_stage_effect(
+                'effect:new','token:new','job:a',120
+            )
+            """
+        ).fetchone()
+        assert heartbeat == ("effect:new", "worker-a", True)
+        completed = conn.execute(
+            """
+            SELECT effect_id, status, result, execution_token, completed_at IS NOT NULL
+            FROM foundry_complete_gazette_stage_effect(
+                'effect:new','token:new','job:a','{"ok":true}'::jsonb
+            )
+            """
+        ).fetchone()
+        assert completed == ("effect:new", "succeeded", {"ok": True}, None, True)
+
+
+def test_worker_stage_effect_cannot_use_another_workers_job(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute(
+                """
+                SELECT * FROM foundry_begin_gazette_stage_effect(
+                    'effect:forged','token:forged','job:c','validation',
+                    'key:forged',repeat('d',64),'{}'::jsonb,60
+                )
+                """
+            )
+
+
+def test_worker_stage_effect_expiry_is_quarantined_not_replayed(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        conn.execute(
+            "UPDATE foundry_stage_effects SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE effect_id='effect:a'"
+        )
+        row = conn.execute(
+            """
+            SELECT effect_id, status, execution_token, reconciliation_reason
+            FROM foundry_begin_gazette_stage_effect(
+                'effect:replacement','token:replacement','job:a','source_acquisition',
+                'effect-key-a',repeat('b',64),'{}'::jsonb,60
+            )
+            """
+        ).fetchone()
+        assert row == (
+            "effect:a", "reconciliation_required", None, "execution_lease_expired"
+        )
+
+
+def test_worker_login_cannot_directly_mutate_stage_effects(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                """
+                INSERT INTO foundry_stage_effects
+                    (effect_id,tenant_id,project_id,job_id,worker_id,operation,stage,
+                     idempotency_key,request_checksum,request,status,execution_token,lease_expires_at)
+                VALUES ('direct','tenant-a','project-a','job:a','worker-a',
+                        'gazette.route.reconstruct','validation','direct-key',
+                        repeat('f',64),'{}'::jsonb,'in_progress','direct-token',
+                        clock_timestamp()+interval '1 minute')
+                """
+            )
