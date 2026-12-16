@@ -84,7 +84,7 @@ BEGIN
         SET search_path = pg_catalog, %I, foundry_security
         AS $function$
 DECLARE
-    claimed foundry_jobs%ROWTYPE;
+    claimed foundry_jobs%%ROWTYPE;
 BEGIN
     IF p_lease_seconds IS NULL OR p_lease_seconds < 5 OR p_lease_seconds > 3600 THEN
         RAISE EXCEPTION 'Lease must be between 5 and 3600 seconds'
