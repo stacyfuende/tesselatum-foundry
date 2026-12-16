@@ -108,3 +108,20 @@ def test_worker_stage_effect_ledger_excludes_analyst_reconciliation():
             worker_id="worker-a", job_id="job-a",
             operation="other.operation", stage="source_acquisition",
         )
+
+
+def test_gateway_stage_effect_capability_uses_its_separate_namespace():
+    ledger = FakeEffects()
+    gateway = WorkerStageEffectLedger(
+        ledger, worker_id="worker-a",
+        operation="gazette.route.reconstruct.gateway",
+    )
+    assert gateway.begin(
+        tenant_id="tenant-a", project_id="project-a",
+        job_id="job-a", worker_id="worker-a",
+        operation="gazette.route.reconstruct.gateway",
+        stage="validation", idempotency_key="job-a:validation",
+        request={"gateway": True},
+    ) == {"effect_id": "effect-a"}
+    assert ledger.calls[0][1]["operation"] == "gazette.route.reconstruct.gateway"
+    assert not hasattr(gateway, "resolve_reconciliation")
