@@ -60,7 +60,7 @@ class JobOperation(Protocol):
 
 
 class JobRepository(Protocol):
-    def claim(self, *, lease_seconds: int = 60) -> dict[str, Any] | None: ...
+    def claim(self, *, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None: ...
     def heartbeat(
         self, *, tenant_id: str, project_id: str, job_id: str,
         worker_id: str, lease_seconds: int = 60,
@@ -148,7 +148,9 @@ class JobWorker:
 
     def run_once(self) -> dict[str, Any] | None:
         """Claim and advance one Job; return None when the queue is empty."""
-        job = self.repository.claim(lease_seconds=self.lease_seconds)
+        job = self.repository.claim(
+            worker_id=self.worker_id, lease_seconds=self.lease_seconds
+        )
         if job is None:
             return None
         context = JobExecutionContext(
