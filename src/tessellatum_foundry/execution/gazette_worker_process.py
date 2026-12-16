@@ -328,9 +328,15 @@ def run(*, serve_operator: bool = False) -> None:
             PostgresJobRepository(worker_pool.connection),
             worker_id=settings.worker_id,
         )
+        stage_effect_ledger = PostgresStageEffectLedger(worker_pool.connection)
         stage_effects = WorkerStageEffectLedger(
-            PostgresStageEffectLedger(worker_pool.connection),
+            stage_effect_ledger,
             worker_id=settings.worker_id,
+        )
+        gateway_stage_effects = WorkerStageEffectLedger(
+            stage_effect_ledger,
+            worker_id=settings.worker_id,
+            operation="gazette.route.reconstruct.gateway",
         )
         resolver = StaticWorkerPrincipalResolver(
             token=settings.worker_token,
@@ -365,7 +371,7 @@ def run(*, serve_operator: bool = False) -> None:
             job_repository=worker_jobs,
             artifact_catalog=worker_catalog,
             stage_executor=executor,
-            stage_effect_ledger=stage_effects,
+            stage_effect_ledger=gateway_stage_effects,
             host="127.0.0.1",
             port=settings.gateway_port,
         )
