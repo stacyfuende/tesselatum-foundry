@@ -13,17 +13,17 @@ $$;
 ALTER ROLE foundry_worker_function_owner NOLOGIN NOSUPERUSER NOCREATEDB
     NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 
-GRANT USAGE ON SCHEMA public, foundry_security TO foundry_worker_function_owner;
+GRANT USAGE ON SCHEMA foundry_security TO foundry_worker_function_owner;
 GRANT EXECUTE ON FUNCTION foundry_security.current_tenant_id() TO foundry_worker_function_owner;
 GRANT EXECUTE ON FUNCTION foundry_security.current_project_id() TO foundry_worker_function_owner;
 GRANT EXECUTE ON FUNCTION foundry_security.current_principal_type() TO foundry_worker_function_owner;
 GRANT EXECUTE ON FUNCTION foundry_security.current_worker_id() TO foundry_worker_function_owner;
 
-GRANT SELECT, UPDATE ON public.foundry_jobs TO foundry_worker_function_owner;
-GRANT INSERT ON public.foundry_job_events TO foundry_worker_function_owner;
+GRANT SELECT, UPDATE ON foundry_jobs TO foundry_worker_function_owner;
+GRANT INSERT ON foundry_job_events TO foundry_worker_function_owner;
 
-DROP POLICY IF EXISTS foundry_jobs_worker_function_select ON public.foundry_jobs;
-CREATE POLICY foundry_jobs_worker_function_select ON public.foundry_jobs
+DROP POLICY IF EXISTS foundry_jobs_worker_function_select ON foundry_jobs;
+CREATE POLICY foundry_jobs_worker_function_select ON foundry_jobs
     FOR SELECT TO foundry_worker_function_owner
     USING (
         tenant_id = foundry_security.current_tenant_id()
@@ -36,8 +36,8 @@ CREATE POLICY foundry_jobs_worker_function_select ON public.foundry_jobs
         )
     );
 
-DROP POLICY IF EXISTS foundry_jobs_worker_function_update ON public.foundry_jobs;
-CREATE POLICY foundry_jobs_worker_function_update ON public.foundry_jobs
+DROP POLICY IF EXISTS foundry_jobs_worker_function_update ON foundry_jobs;
+CREATE POLICY foundry_jobs_worker_function_update ON foundry_jobs
     FOR UPDATE TO foundry_worker_function_owner
     USING (
         tenant_id = foundry_security.current_tenant_id()
@@ -55,13 +55,13 @@ CREATE POLICY foundry_jobs_worker_function_update ON public.foundry_jobs
         AND worker_id = foundry_security.current_worker_id()
     );
 
-DROP POLICY IF EXISTS foundry_job_events_worker_function_insert ON public.foundry_job_events;
-CREATE POLICY foundry_job_events_worker_function_insert ON public.foundry_job_events
+DROP POLICY IF EXISTS foundry_job_events_worker_function_insert ON foundry_job_events;
+CREATE POLICY foundry_job_events_worker_function_insert ON foundry_job_events
     FOR INSERT TO foundry_worker_function_owner
     WITH CHECK (
         worker_id = foundry_security.current_worker_id()
         AND EXISTS (
-            SELECT 1 FROM public.foundry_jobs AS job
+            SELECT 1 FROM foundry_jobs AS job
             WHERE job.job_id = foundry_job_events.job_id
               AND job.tenant_id = foundry_security.current_tenant_id()
               AND job.project_id = foundry_security.current_project_id()
@@ -71,14 +71,20 @@ CREATE POLICY foundry_job_events_worker_function_insert ON public.foundry_job_ev
         )
     );
 
-CREATE OR REPLACE FUNCTION public.foundry_claim_gazette_job(p_lease_seconds integer DEFAULT 60)
-RETURNS SETOF public.foundry_jobs
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public, foundry_security
-AS $function$
+DO $migration$
 DECLARE
-    claimed public.foundry_jobs%ROWTYPE;
+    target_schema name := current_schema();
+BEGIN
+    EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO foundry_worker_function_owner', target_schema);
+    EXECUTE format($ddl$
+        CREATE OR REPLACE FUNCTION %I.foundry_claim_gazette_job(p_lease_seconds integer DEFAULT 60)
+        RETURNS SETOF foundry_jobs
+        LANGUAGE plpgsql
+        SECURITY DEFINER
+        SET search_path = pg_catalog, %I, foundry_security
+        AS $function$
+DECLARE
+    claimed foundry_jobs%ROWTYPE;
 BEGIN
     IF p_lease_seconds IS NULL OR p_lease_seconds < 5 OR p_lease_seconds > 3600 THEN
         RAISE EXCEPTION 'Lease must be between 5 and 3600 seconds'
@@ -92,7 +98,7 @@ BEGIN
 
     WITH candidate AS (
         SELECT job_id
-        FROM public.foundry_jobs
+        FROM foundry_jobs
         WHERE status = 'queued'
           AND worker_id IS NULL
           AND tenant_id = foundry_security.current_tenant_id()
@@ -102,7 +108,7 @@ BEGIN
         LIMIT 1
         FOR UPDATE SKIP LOCKED
     )
-    UPDATE public.foundry_jobs AS job
+    UPDATE foundry_jobs AS job
     SET status = 'running',
         worker_id = foundry_security.current_worker_id(),
         lease_expires_at = clock_timestamp() + (p_lease_seconds * interval '1 second'),
@@ -119,18 +125,18 @@ BEGIN
         RETURN;
     END IF;
 
-    INSERT INTO public.foundry_job_events(job_id, event_type, worker_id, detail)
+    INSERT INTO foundry_job_events(job_id, event_type, worker_id, detail)
     VALUES (
         claimed.job_id, 'job_claimed', foundry_security.current_worker_id(),
         jsonb_build_object('lease_seconds', p_lease_seconds)
     );
     RETURN NEXT claimed;
 END
-$function$;
-
-GRANT CREATE ON SCHEMA public TO foundry_worker_function_owner;
-ALTER FUNCTION public.foundry_claim_gazette_job(integer)
-    OWNER TO foundry_worker_function_owner;
-REVOKE CREATE ON SCHEMA public FROM foundry_worker_function_owner;
-REVOKE ALL ON FUNCTION public.foundry_claim_gazette_job(integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.foundry_claim_gazette_job(integer) TO foundry_runtime;
+$function$
+    $ddl$, target_schema, target_schema);
+    EXECUTE format('ALTER FUNCTION %I.foundry_claim_gazette_job(integer) OWNER TO foundry_worker_function_owner', target_schema);
+    EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM foundry_worker_function_owner', target_schema);
+    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_claim_gazette_job(integer) FROM PUBLIC', target_schema);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_claim_gazette_job(integer) TO foundry_runtime', target_schema);
+END
+$migration$;
