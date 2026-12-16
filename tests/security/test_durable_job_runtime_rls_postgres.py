@@ -221,6 +221,97 @@ def restricted_runtime():
             )
 
 
+def test_application_login_creates_idempotent_jobs_only_with_its_database_scope(restricted_runtime):
+    _, _, _, app_dsn = restricted_runtime
+    with psycopg.connect(app_dsn) as conn:
+        first = conn.execute(
+            """
+            SELECT foundry_create_application_job(
+                'tenant-a', 'project-a', 'spatial.analysis.run',
+                'app-idempotency-1', repeat('a',64),
+                '{"input":"first"}'::jsonb
+            )
+            """
+        ).fetchone()[0]
+        second = conn.execute(
+            """
+            SELECT foundry_create_application_job(
+                'tenant-a', 'project-a', 'spatial.analysis.run',
+                'app-idempotency-1', repeat('a',64),
+                '{"input":"first"}'::jsonb
+            )
+            """
+        ).fetchone()[0]
+        assert first["created"] is True
+        assert second["created"] is False
+        assert first["job"]["job_id"] == second["job"]["job_id"]
+        assert first["job"]["tenant_id"] == "tenant-a"
+        assert first["job"]["project_id"] == "project-a"
+        assert conn.execute(
+            "SELECT count(*) FROM foundry_job_events WHERE job_id=%s",
+            (first["job"]["job_id"],),
+        ).fetchone()[0] == 1
+
+
+def test_application_login_cannot_forge_scope_or_call_worker_capabilities(restricted_runtime):
+    worker_dsn, _, _, app_dsn = restricted_runtime
+    with psycopg.connect(app_dsn) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                """
+                SELECT foundry_create_application_job(
+                    'tenant-b', 'project-b', 'spatial.analysis.run',
+                    'forged-scope', repeat('b',64), '{}'::jsonb
+                )
+                """
+            )
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("SELECT * FROM foundry_claim_gazette_job(60)")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                """
+                INSERT INTO foundry_jobs
+                    (job_id,tenant_id,project_id,operation,status,idempotency_key,
+                     request_checksum,request)
+                VALUES ('direct-app','tenant-a','project-a','test','queued',
+                        'direct-app',repeat('c',64),'{}'::jsonb)
+                """
+            )
+    with psycopg.connect(worker_dsn) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                """
+                SELECT foundry_create_application_job(
+                    'tenant-a','project-a','spatial.analysis.run',
+                    'worker-forged',repeat('d',64),'{}'::jsonb
+                )
+                """
+            )
+
+
+def test_application_job_idempotency_rejects_changed_request(restricted_runtime):
+    _, _, _, app_dsn = restricted_runtime
+    with psycopg.connect(app_dsn) as conn:
+        conn.execute(
+            """
+            SELECT foundry_create_application_job(
+                'tenant-a','project-a','spatial.analysis.run',
+                'app-idempotency-conflict',repeat('e',64),'{"input":"one"}'::jsonb
+            )
+            """
+        )
+    with psycopg.connect(app_dsn) as conn:
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            conn.execute(
+                """
+                SELECT foundry_create_application_job(
+                    'tenant-a','project-a','spatial.analysis.run',
+                    'app-idempotency-conflict',repeat('f',64),'{"input":"two"}'::jsonb
+                )
+                """
+            )
+
+
 def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricted_runtime):
     runtime_dsn, _, login_role, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
