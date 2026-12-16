@@ -86,7 +86,10 @@ class _IdentityPool:
 
 
 def test_database_pool_must_authenticate_as_configured_login():
-    _assert_database_login(_IdentityPool("foundry_worker"), "foundry_worker", "worker")
+    _assert_database_login(
+        _IdentityPool("foundry_worker"), "foundry_worker", "worker",
+        expected_principal_type="worker", expected_worker_id="worker-a",
+    )
     with pytest.raises(RuntimeError, match="does not match"):
         _assert_database_login(
             _IdentityPool("postgres"), "foundry_worker", "worker",
