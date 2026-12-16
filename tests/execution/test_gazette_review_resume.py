@@ -88,7 +88,7 @@ def test_resume_binds_verified_decision_to_trusted_principal_and_scope():
     signer = assertion_signer()
     result = resume_gazette_review_job(
         repository, Resolver(principal()), verifier,
-        authorization="Bearer valid", payload=payload(), assertion_signer=assertion_signer(), assertion_signer=signer,
+        authorization="Bearer valid", payload=payload(), assertion_signer=signer,
     )
     assert result["status"] == "queued"
     claims = signer.verify_for_testing(repository.resume_args["assertion"])
@@ -114,7 +114,7 @@ def test_resume_requires_review_action():
     with pytest.raises(AuthorizationError):
         resume_gazette_review_job(
             Repository(), Resolver(principal(frozenset({"gazette.read"}))), Verifier(),
-            authorization="Bearer valid", payload=payload(),
+            authorization="Bearer valid", payload=payload(), assertion_signer=assertion_signer(),
         )
 
 
@@ -136,7 +136,7 @@ def test_resume_rejects_stale_queue_snapshot_before_verifying_decision():
     with pytest.raises(ValueError, match="different review queue snapshot"):
         resume_gazette_review_job(
             Repository(), Resolver(principal()), verifier,
-            authorization="Bearer valid", payload=request,
+            authorization="Bearer valid", payload=request, assertion_signer=assertion_signer(),
         )
     assert verifier.calls == []
 
