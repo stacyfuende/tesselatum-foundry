@@ -42,6 +42,7 @@ GRANT EXECUTE ON FUNCTION foundry_security.current_principal_type() TO foundry_r
 
 GRANT SELECT, UPDATE ON foundry_jobs TO foundry_reviewer_function_owner;
 GRANT SELECT, INSERT ON foundry_job_events TO foundry_reviewer_function_owner;
+GRANT USAGE, SELECT ON SEQUENCE foundry_job_events_event_id_seq TO foundry_reviewer_function_owner;
 
 DROP POLICY IF EXISTS foundry_jobs_reviewer_function_select ON foundry_jobs;
 CREATE POLICY foundry_jobs_reviewer_function_select ON foundry_jobs
