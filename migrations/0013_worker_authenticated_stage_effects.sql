@@ -171,7 +171,7 @@ BEGIN
         RAISE EXCEPTION 'Idempotency key is bound to a different Job or worker'
             USING ERRCODE = '23505';
     END IF;
-    IF found.request_checksum <> p_request_checksum OR found.request <> p_request THEN
+    IF btrim(found.request_checksum) <> p_request_checksum OR found.request <> p_request THEN
         RAISE EXCEPTION 'Idempotency key was reused with a different request'
             USING ERRCODE = '23505';
     END IF;
