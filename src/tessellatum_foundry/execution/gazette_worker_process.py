@@ -294,7 +294,7 @@ def run(*, serve_operator: bool = False) -> None:
             )
             reviews_api = create_review_decisions_server(
                 principal_resolver=operator_resolver,
-                artifact_catalog=catalog,
+                artifact_catalog=application_catalog,
                 host="127.0.0.1",
                 port=settings.reviews_port,
             )
