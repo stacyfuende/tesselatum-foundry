@@ -94,6 +94,27 @@ CREATE POLICY foundry_jobs_runtime_tenant_scope ON foundry_jobs
         )
     );
 
+DROP POLICY IF EXISTS foundry_job_events_runtime_tenant_scope ON foundry_job_events;
+CREATE POLICY foundry_job_events_runtime_tenant_scope ON foundry_job_events
+    FOR SELECT TO foundry_runtime
+    USING (
+        EXISTS (
+            SELECT 1
+            FROM foundry_jobs AS job
+            WHERE job.job_id = foundry_job_events.job_id
+        )
+        AND (
+            foundry_security.current_principal_type() = 'application'
+            OR (
+                foundry_security.current_principal_type() = 'worker'
+                AND (
+                    foundry_job_events.worker_id IS NULL
+                    OR foundry_job_events.worker_id = foundry_security.current_worker_id()
+                )
+            )
+        )
+    );
+
 DROP POLICY IF EXISTS foundry_stage_effects_runtime_tenant_scope ON foundry_stage_effects;
 CREATE POLICY foundry_stage_effects_runtime_tenant_scope ON foundry_stage_effects
     FOR SELECT TO foundry_runtime
