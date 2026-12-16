@@ -24,6 +24,20 @@ def valid_env():
     }
 
 
+def test_settings_require_separate_worker_database_identity():
+    env = valid_env()
+    env.pop("FOUNDRY_WORKER_DATABASE_URL")
+    with pytest.raises(ValueError, match="FOUNDRY_WORKER_DATABASE_URL"):
+        load_settings(env)
+
+
+def test_settings_keep_application_and_worker_database_urls_distinct():
+    settings = load_settings(valid_env())
+    assert settings.database_url != settings.worker_database_url
+    assert "foundry_app" in settings.database_url
+    assert "foundry_worker" in settings.worker_database_url
+
+
 def test_settings_require_all_trusted_runtime_dependencies():
     env = valid_env()
     env.pop("SUPABASE_SERVICE_ROLE_KEY")
