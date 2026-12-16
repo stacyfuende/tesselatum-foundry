@@ -246,8 +246,13 @@ def run(*, serve_operator: bool = False) -> None:
     except Exception:
         application_pool.close()
         raise
-    _assert_database_login(application_pool, settings.application_database_role, "application")
-    _assert_database_login(worker_pool, settings.worker_database_role, "worker")
+    try:
+        _assert_database_login(application_pool, settings.application_database_role, "application")
+        _assert_database_login(worker_pool, settings.worker_database_role, "worker")
+    except Exception:
+        worker_pool.close()
+        application_pool.close()
+        raise
     servers = []
     server_threads = []
     stop = threading.Event()
