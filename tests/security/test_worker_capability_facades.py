@@ -16,8 +16,8 @@ class FakeJobs:
         self.calls.append(("claim_authenticated", kwargs))
         return {"job_id": "job-a"}
 
-    def heartbeat(self, **kwargs):
-        self.calls.append(("heartbeat", kwargs))
+    def heartbeat_authenticated(self, **kwargs):
+        self.calls.append(("heartbeat_authenticated", kwargs))
         return {"job_id": kwargs["job_id"]}
 
     def transition(self, **kwargs):
@@ -58,6 +58,11 @@ def test_worker_job_repository_exposes_only_worker_operations():
     worker = WorkerJobRepository(jobs, worker_id="worker-a")
     assert worker.claim(worker_id="worker-a") == {"job_id": "job-a"}
     assert jobs.calls[0] == ("claim_authenticated", {})
+    assert worker.heartbeat(
+        tenant_id="forged-tenant", project_id="forged-project",
+        job_id="job-a", worker_id="worker-a",
+    ) == {"job_id": "job-a"}
+    assert jobs.calls[1] == ("heartbeat_authenticated", {"job_id": "job-a", "lease_seconds": 60})
     assert worker.get_claimed_job(job_id="job-a", worker_id="worker-a") == {"job_id": "job-a"}
     assert not hasattr(worker, "create")
     assert not hasattr(worker, "resume_after_gazette_review")
