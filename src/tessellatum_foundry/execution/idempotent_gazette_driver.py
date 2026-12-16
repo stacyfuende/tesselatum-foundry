@@ -81,7 +81,7 @@ class IdempotentGazetteRouteStageDriver:
     def __init__(
         self,
         driver: GazetteRouteStageDriver,
-        ledger: PostgresStageEffectLedger,
+        ledger: WorkerStageEffectLedger,
         *,
         lease_seconds: int = 300,
     ) -> None:
