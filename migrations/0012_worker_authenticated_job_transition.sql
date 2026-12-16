@@ -8,9 +8,12 @@ CREATE POLICY foundry_jobs_worker_function_update ON foundry_jobs
         AND project_id = foundry_security.current_project_id()
         AND foundry_security.current_principal_type() = 'worker'
         AND operation = 'gazette.route.reconstruct'
-        AND status = 'running'
-        AND worker_id = foundry_security.current_worker_id()
-        AND lease_expires_at > clock_timestamp()
+        AND (
+            (status = 'queued' AND worker_id IS NULL)
+            OR (status = 'running'
+                AND worker_id = foundry_security.current_worker_id()
+                AND lease_expires_at > clock_timestamp())
+        )
     )
     WITH CHECK (
         tenant_id = foundry_security.current_tenant_id()
