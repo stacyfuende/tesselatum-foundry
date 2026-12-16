@@ -391,7 +391,7 @@ def test_worker_heartbeat_rejects_unowned_or_missing_claim(restricted_runtime):
 
 
 def test_worker_transition_is_bound_to_live_login_claim_and_writes_event(restricted_runtime):
-    runtime_dsn, _, _ = restricted_runtime
+    runtime_dsn, schema, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         updated = conn.execute(
             """
@@ -405,7 +405,7 @@ def test_worker_transition_is_bound_to_live_login_claim_and_writes_event(restric
         ).fetchone()
         assert updated == ("job:a", None, "succeeded", True)
     with psycopg.connect(_DSN, options=f"-c search_path={schema},public") as owner:
-assert owner.execute(
+        assert owner.execute(
             """
             SELECT event_type, stage, worker_id, detail
             FROM foundry_job_events
