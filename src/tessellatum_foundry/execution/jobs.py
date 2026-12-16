@@ -412,11 +412,11 @@ class PostgresJobRepository:
         ):
             raise ValueError("Job ID and worker ID are required.")
         with self._connect() as conn, conn.cursor() as cur:
+            # The database function derives worker, tenant and project from
+            # session_user. The supplied worker_id is never an authority claim.
             cur.execute(
-                """SELECT * FROM foundry_jobs
-                WHERE job_id=%s AND worker_id=%s AND status='running'
-                AND lease_expires_at>clock_timestamp()""",
-                (job_id, worker_id),
+                "SELECT * FROM foundry_get_claimed_gazette_job(%s)",
+                (job_id,),
             )
             row = cur.fetchone()
             if row is None:
