@@ -401,10 +401,10 @@ def test_worker_mutation_functions_have_restricted_owner_and_runtime_only_execut
             "foundry_claim_gazette_job(integer)",
             "foundry_heartbeat_gazette_job(text,integer)",
             "foundry_transition_gazette_job(text,text,text,text,jsonb,jsonb,jsonb,jsonb,jsonb)",
-            "foundry_begin_gazette_stage_effect(text,text,text,text,text,text,jsonb,integer)",
-            "foundry_heartbeat_gazette_stage_effect(text,text,text,integer)",
-            "foundry_complete_gazette_stage_effect(text,text,text,jsonb)",
-            "foundry_quarantine_gazette_stage_effect(text,text,text,text)",
+            "foundry_begin_gazette_stage_effect(text,text,text,text,text,text,text,jsonb,integer)",
+            "foundry_heartbeat_gazette_stage_effect(text,text,text,text,integer)",
+            "foundry_complete_gazette_stage_effect(text,text,text,text,jsonb)",
+            "foundry_quarantine_gazette_stage_effect(text,text,text,text,text)",
         ):
             row = conn.execute(
                 """
@@ -439,7 +439,7 @@ def test_worker_stage_effect_begin_heartbeat_and_complete_are_login_bound(restri
             """
             SELECT effect_id, job_id, worker_id, operation, stage, status, execution_token
             FROM foundry_begin_gazette_stage_effect(
-                'effect:new', 'token:new', 'job:a', 'validation',
+                'effect:new', 'token:new', 'job:a', 'gazette.route.reconstruct', 'validation',
                 'key:new', repeat('c',64), '{"input":"route"}'::jsonb, 90
             )
             """
@@ -453,7 +453,7 @@ def test_worker_stage_effect_begin_heartbeat_and_complete_are_login_bound(restri
             SELECT effect_id, worker_id,
                    lease_expires_at > clock_timestamp()
             FROM foundry_heartbeat_gazette_stage_effect(
-                'effect:new','token:new','job:a',120
+                'effect:new','token:new','job:a','gazette.route.reconstruct',120
             )
             """
         ).fetchone()
@@ -462,7 +462,7 @@ def test_worker_stage_effect_begin_heartbeat_and_complete_are_login_bound(restri
             """
             SELECT effect_id, status, result, execution_token, completed_at IS NOT NULL
             FROM foundry_complete_gazette_stage_effect(
-                'effect:new','token:new','job:a','{"ok":true}'::jsonb
+                'effect:new','token:new','job:a','gazette.route.reconstruct','{"ok":true}'::jsonb
             )
             """
         ).fetchone()
@@ -476,7 +476,7 @@ def test_worker_stage_effect_cannot_use_another_workers_job(restricted_runtime):
             conn.execute(
                 """
                 SELECT * FROM foundry_begin_gazette_stage_effect(
-                    'effect:forged','token:forged','job:c','validation',
+                    'effect:forged','token:forged','job:c','gazette.route.reconstruct','validation',
                     'key:forged',repeat('d',64),'{}'::jsonb,60
                 )
                 """
@@ -495,7 +495,7 @@ def test_worker_stage_effect_expiry_is_quarantined_not_replayed(restricted_runti
             """
             SELECT effect_id, status, execution_token, reconciliation_reason
             FROM foundry_begin_gazette_stage_effect(
-                'effect:replacement','token:replacement','job:a','source_acquisition',
+                'effect:replacement','token:replacement','job:a','gazette.route.reconstruct','source_acquisition',
                 'effect-key-a',repeat('b',64),'{}'::jsonb,60
             )
             """
@@ -518,5 +518,48 @@ def test_worker_login_cannot_directly_mutate_stage_effects(restricted_runtime):
                         'gazette.route.reconstruct','validation','direct-key',
                         repeat('f',64),'{}'::jsonb,'in_progress','direct-token',
                         clock_timestamp()+interval '1 minute')
+                """
+            )
+
+
+def test_worker_gateway_effect_uses_separate_approved_namespace(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        begun = conn.execute(
+            """
+            SELECT effect_id, operation, job_id, worker_id, status
+            FROM foundry_begin_gazette_stage_effect(
+                'effect:gateway', 'token:gateway', 'job:a',
+                'gazette.route.reconstruct.gateway', 'validation',
+                'key:gateway', repeat('e',64), '{"payload":"gateway"}'::jsonb, 60
+            )
+            """
+        ).fetchone()
+        assert begun == (
+            "effect:gateway", "gazette.route.reconstruct.gateway",
+            "job:a", "worker-a", "in_progress",
+        )
+        completed = conn.execute(
+            """
+            SELECT status, result
+            FROM foundry_complete_gazette_stage_effect(
+                'effect:gateway','token:gateway','job:a',
+                'gazette.route.reconstruct.gateway','{"cached":true}'::jsonb
+            )
+            """
+        ).fetchone()
+        assert completed == ("succeeded", {"cached": True})
+
+
+def test_worker_cannot_invent_stage_effect_operation_namespace(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            conn.execute(
+                """
+                SELECT * FROM foundry_begin_gazette_stage_effect(
+                    'effect:bad-op','token:bad-op','job:a','arbitrary.operation',
+                    'validation','key:bad-op',repeat('f',64),'{}'::jsonb,60
+                )
                 """
             )
