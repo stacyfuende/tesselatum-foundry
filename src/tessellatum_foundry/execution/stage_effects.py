@@ -35,12 +35,14 @@ class PostgresStageEffectLedger:
         self._connect = connection_factory
 
     def begin(
-        self, *, tenant_id: str, project_id: str, operation: str, stage: str,
-        idempotency_key: str, request: dict[str, Any], lease_seconds: int = 120,
+        self, *, tenant_id: str, project_id: str, job_id: str, worker_id: str,
+        operation: str, stage: str, idempotency_key: str,
+        request: dict[str, Any], lease_seconds: int = 120,
     ) -> dict[str, Any]:
         scope = (tenant_id, project_id, operation, stage, idempotency_key)
-        if not all(isinstance(v, str) and v.strip() for v in scope):
-            raise ValueError("Tenant, project, operation, stage and idempotency key are required.")
+        if not all(isinstance(v, str) and v.strip() for v in
+                   (*scope, job_id, worker_id)):
+            raise ValueError("Tenant, project, Job, worker, operation, stage and idempotency key are required.")
         if not isinstance(request, dict):
             raise ValueError("Stage-effect request must be a JSON object.")
         if not 5 <= lease_seconds <= 3600:
@@ -54,13 +56,14 @@ class PostgresStageEffectLedger:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """INSERT INTO foundry_stage_effects
-                (effect_id,tenant_id,project_id,operation,stage,idempotency_key,
+                (effect_id,tenant_id,project_id,job_id,worker_id,operation,stage,idempotency_key,
                  request_checksum,request,status,execution_token,lease_expires_at)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'in_progress',%s,
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'in_progress',%s,
                         clock_timestamp()+(%s * interval '1 second'))
                 ON CONFLICT (tenant_id,project_id,operation,stage,idempotency_key)
                 DO NOTHING RETURNING *""",
-                (effect_id, *scope, checksum, payload, execution_token, lease_seconds),
+                (effect_id, tenant_id, project_id, job_id, worker_id, operation,
+                 stage, idempotency_key, checksum, payload, execution_token, lease_seconds),
             )
             row = cur.fetchone()
             if row is not None:
@@ -76,6 +79,8 @@ class PostgresStageEffectLedger:
             row = cur.fetchone()
             if row is None:
                 raise StageEffectError("Stage-effect conflict could not be resolved.")
+            if row["job_id"] != job_id or row["worker_id"] != worker_id:
+                raise StageEffectError("Stage-effect key is bound to a different Job or worker.")
             if row["request_checksum"].strip() != checksum:
                 raise StageEffectConflict(
                     "Idempotency key was already used with a different stage request."
@@ -107,7 +112,8 @@ class PostgresStageEffectLedger:
         raise StageEffectError("Unexpected stage-effect ledger state.")
 
     def heartbeat(
-        self, *, effect_id: str, execution_token: str, lease_seconds: int = 120
+        self, *, effect_id: str, execution_token: str, job_id: str,
+        worker_id: str, lease_seconds: int = 120
     ) -> dict[str, Any]:
         """Extend a live effect lease without permitting resurrection after expiry."""
         if not 5 <= lease_seconds <= 3600:
@@ -128,7 +134,8 @@ class PostgresStageEffectLedger:
             return self._row(row)
 
     def complete(
-        self, *, effect_id: str, execution_token: str, result: dict[str, Any]
+        self, *, effect_id: str, execution_token: str, job_id: str,
+        worker_id: str, result: dict[str, Any]
     ) -> dict[str, Any]:
         if not isinstance(result, dict):
             raise ValueError("Stage-effect result must be a JSON object.")
@@ -150,7 +157,8 @@ class PostgresStageEffectLedger:
             return self._row(row)
 
     def require_reconciliation(
-        self, *, effect_id: str, execution_token: str, reason: str
+        self, *, effect_id: str, execution_token: str, job_id: str,
+        worker_id: str, reason: str
     ) -> dict[str, Any]:
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("A reconciliation reason is required.")
