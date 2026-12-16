@@ -105,7 +105,7 @@ BEGIN
         SET search_path = pg_catalog, %I, foundry_security
         AS $function$
 DECLARE
-    found foundry_stage_effects%%ROWTYPE;
+    existing_effect foundry_stage_effects%%ROWTYPE;
     actor_worker text := foundry_security.current_worker_id();
 BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
