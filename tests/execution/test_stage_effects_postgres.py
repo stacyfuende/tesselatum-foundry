@@ -30,7 +30,8 @@ def ledger():
     root = Path(__file__).resolve().parents[2]
     with connect() as conn:
         for name in ("0001_durable_jobs.sql", "0002_stage_effect_ledger.sql",
-                     "0003_stage_effect_reconciliation.sql", "0008_job_bound_stage_effects.sql"):
+                     "0003_stage_effect_reconciliation.sql", "0007_durable_job_runtime_rls.sql",
+                     "0008_job_bound_stage_effects.sql"):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
     try:
         with connect() as conn:
@@ -164,7 +165,7 @@ def test_reconciliation_can_publish_verified_existing_result_and_replay(ledger):
     first = _begin(repository)
     repository.require_reconciliation(
         effect_id=first["effect_id"], execution_token=first["execution_token"],
-        reason="provider_response_lost",
+        job_id="job-a", worker_id="worker-a", reason="provider_response_lost",
     )
     resolved = repository.resolve_reconciliation(
         tenant_id="tenant-a", project_id="project-a", effect_id=first["effect_id"],
@@ -189,7 +190,7 @@ def test_reconciliation_cannot_cross_tenant_or_resolve_twice(ledger):
     first = _begin(repository)
     repository.require_reconciliation(
         effect_id=first["effect_id"], execution_token=first["execution_token"],
-        reason="uncertain",
+        job_id="job-a", worker_id="worker-a", reason="uncertain",
     )
     with pytest.raises(StageEffectError, match="not awaiting reconciliation"):
         repository.resolve_reconciliation(
