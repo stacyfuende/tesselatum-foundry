@@ -251,6 +251,47 @@ def test_review_resume_endpoint_fails_closed_without_artifact_verifier(api):
     assert result["error"]["code"] == "review_verifier_unavailable"
 
 
+
+def test_review_resume_fails_closed_without_database_assertion_signer():
+    class Verifier:
+        def verify_reference(self, *args, **kwargs):
+            raise AssertionError("Artifact verification must not run without a signer.")
+
+    resolver = Resolver()
+    repository = MemoryJobs()
+    server = create_jobs_server(
+        principal_resolver=resolver,
+        repository=repository,
+        artifact_verifier=Verifier(),
+        reviewer_assertion_signer=None,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    api = (f"http://127.0.0.1:{server.server_address[1]}", repository)
+    try:
+        status, result = request(
+            api,
+            "POST",
+            "/v1/jobs/job:review/review",
+            payload={
+                "queue_artifact": {
+                    "artifact_id": "queue-1", "version": "1.0.0", "checksum": "a" * 64
+                },
+                "decision_artifact": {
+                    "artifact_id": "decision-1", "version": "1.0.0", "checksum": "b" * 64
+                },
+            },
+        )
+        assert status == 503
+        assert result["error"]["code"] == "review_signer_unavailable"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_review_resume_checks_authorization_before_verifier_configuration(api):
     payload = {
         "queue_artifact": {"artifact_id": "queue-1", "version": "1.0.0", "checksum": "a" * 64},
