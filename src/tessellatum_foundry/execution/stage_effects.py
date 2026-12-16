@@ -245,3 +245,35 @@ class PostgresStageEffectLedger:
         if replayed is not None:
             result["replayed"] = replayed
         return result
+
+
+class WorkerStageEffectLedger:
+    """Worker-only stage-effect capability; reconciliation resolution is excluded."""
+
+    def __init__(self, ledger: PostgresStageEffectLedger, *, worker_id: str) -> None:
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("Worker identity is required.")
+        self._ledger = ledger
+        self._worker_id = worker_id
+
+    def begin(self, **kwargs: Any) -> dict[str, Any]:
+        self._require_worker(kwargs.get("worker_id"))
+        return self._ledger.begin(**kwargs)
+
+    def heartbeat(self, **kwargs: Any) -> dict[str, Any]:
+        self._require_worker(kwargs.get("worker_id"))
+        return self._ledger.heartbeat(**kwargs)
+
+    def complete(self, **kwargs: Any) -> dict[str, Any]:
+        self._require_worker(kwargs.get("worker_id"))
+        return self._ledger.complete(**kwargs)
+
+    def require_reconciliation(self, **kwargs: Any) -> dict[str, Any]:
+        self._require_worker(kwargs.get("worker_id"))
+        return self._ledger.require_reconciliation(**kwargs)
+
+    def _require_worker(self, worker_id: Any) -> None:
+        if worker_id != self._worker_id:
+            raise StageEffectError(
+                "Worker identity does not match this stage-effect capability."
+            )
