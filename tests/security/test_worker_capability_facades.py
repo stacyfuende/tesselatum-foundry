@@ -125,3 +125,10 @@ def test_gateway_stage_effect_capability_uses_its_separate_namespace():
     ) == {"effect_id": "effect-a"}
     assert ledger.calls[0][1]["operation"] == "gazette.route.reconstruct.gateway"
     assert not hasattr(gateway, "resolve_reconciliation")
+
+
+def test_worker_stage_effect_facade_rejects_unregistered_operation_namespace():
+    with pytest.raises(ValueError, match="outside the Gazette stage-effect capabilities"):
+        WorkerStageEffectLedger(
+            FakeEffects(), worker_id="worker-a", operation="arbitrary.operation"
+        )
