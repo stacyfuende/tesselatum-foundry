@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import math
 import os
 import tempfile
@@ -13,7 +14,7 @@ import geopandas as gpd
 import httpx
 import numpy as np
 import rasterio
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pystac_client import Client
 from rasterio.enums import Resampling
@@ -34,6 +35,7 @@ MAX_ITEMS = 80
 TILE = 1024
 NDWI_THRESHOLD = 0.20
 MIN_FEATURE_AREA_M2 = 100.0
+WORKER_SHARED_SECRET = os.getenv("WORKER_SHARED_SECRET", "")
 
 app = FastAPI(title="Tessellatum Surface Water Worker", version="0.2.0")
 app.add_middleware(
@@ -45,6 +47,30 @@ app.add_middleware(
     allow_methods=["POST", "OPTIONS"],
     allow_headers=["content-type"],
 )
+
+
+def require_worker_secret(authorization: str | None) -> None:
+    """Fail closed unless the caller presents the configured service bearer secret."""
+    if not WORKER_SHARED_SECRET:
+        raise HTTPException(status_code=503, detail="Worker authentication is not configured.")
+    if not authorization:
+        raise HTTPException(
+            status_code=401,
+            detail="A worker bearer token is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    scheme, separator, supplied = authorization.partition(" ")
+    if (
+        not separator
+        or scheme.lower() != "bearer"
+        or not supplied
+        or not hmac.compare_digest(supplied, WORKER_SHARED_SECRET)
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid worker credentials.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 def bridge(action: str, order_id: str, **payload: Any) -> dict[str, Any]:
@@ -251,7 +277,12 @@ def health() -> dict[str, str]:
 
 
 @app.post("/jobs/{order_id}/run", status_code=202)
-def process_job(order_id: str, background_tasks: BackgroundTasks) -> dict[str, str]:
+def process_job(
+    order_id: str,
+    background_tasks: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    require_worker_secret(authorization)
     if not SUPABASE_URL or not SUPABASE_KEY:
         raise HTTPException(status_code=503, detail="Worker is not configured.")
     background_tasks.add_task(run_order, order_id)
