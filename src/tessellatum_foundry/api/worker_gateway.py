@@ -16,7 +16,7 @@ from urllib.parse import unquote, urlsplit
 from tessellatum_foundry.api.identity import AuthenticationError, AuthorizationError
 from tessellatum_foundry.api.worker_identity import WorkerPrincipalResolver, WorkerStageAuthorizer
 from tessellatum_foundry.execution.stage_effects import (
-    PostgresStageEffectLedger,
+    WorkerStageEffectLedger,
     StageEffectConflict,
     StageEffectInProgress,
     StageEffectReconciliationRequired,
@@ -37,7 +37,7 @@ def create_worker_gateway_server(
     job_repository: Any,
     artifact_catalog: PostgresArtifactCatalog,
     stage_executor: Callable[..., dict[str, Any]],
-    stage_effect_ledger: PostgresStageEffectLedger,
+    stage_effect_ledger: WorkerStageEffectLedger,
     host: str = "127.0.0.1",
     port: int = 8081,
     max_body_bytes: int = _MAX_BODY_BYTES,
