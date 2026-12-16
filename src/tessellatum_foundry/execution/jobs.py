@@ -131,6 +131,24 @@ class PostgresJobRepository:
             row = cur.fetchone()
             return self._row(row) if row is not None else None
 
+    def heartbeat_authenticated(
+        self, *, job_id: str, lease_seconds: int = 60
+    ) -> dict[str, Any]:
+        """Extend a lease through PostgreSQL's session_user-bound worker capability."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("Job ID is required.")
+        if not 5 <= lease_seconds <= 3600:
+            raise ValueError("Lease must be between 5 and 3600 seconds.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM public.foundry_heartbeat_gazette_job(%s, %s)",
+                (job_id, lease_seconds),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise JobStateError("Authenticated heartbeat returned no Job.")
+            return self._row(row)
+
     def heartbeat(
         self,
         *,
@@ -467,10 +485,12 @@ class WorkerJobRepository:
         worker_id: str, lease_seconds: int = 60,
     ) -> dict[str, Any]:
         self._require_worker(worker_id)
-        return self._repository.heartbeat(
-            tenant_id=tenant_id, project_id=project_id, job_id=job_id,
-            worker_id=self._worker_id, lease_seconds=lease_seconds,
-        )
+        authenticated_heartbeat = getattr(self._repository, "heartbeat_authenticated", None)
+        if authenticated_heartbeat is None:
+            raise JobStateError(
+                "Worker repository does not provide the database-authenticated heartbeat capability."
+            )
+        return authenticated_heartbeat(job_id=job_id, lease_seconds=lease_seconds)
 
     def transition(self, **kwargs: Any) -> dict[str, Any]:
         self._require_worker(kwargs.get("worker_id"))
