@@ -59,7 +59,7 @@ def ledger():
         )
         admin.execute(
             psypsql.SQL("GRANT foundry_runtime TO {}").format(
-                psycopg.sql.Identifier(login_role)
+                psypsql.Identifier(login_role)
             )
         )
         admin.execute(
@@ -100,15 +100,15 @@ def ledger():
                 (login_role,),
             )
             admin.execute(
-                psycopg.sql.SQL("REVOKE foundry_runtime FROM {}").format(
-                    psycopg.sql.Identifier(login_role)
+                psypsql.SQL("REVOKE foundry_runtime FROM {}").format(
+                    psypsql.Identifier(login_role)
                 )
             )
-            admin.execute(psycopg.sql.SQL("DROP ROLE IF EXISTS {}").format(
-                psycopg.sql.Identifier(login_role)
+            admin.execute(psypsql.SQL("DROP ROLE IF EXISTS {}").format(
+                psypsql.Identifier(login_role)
             ))
             admin.execute(psypsql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(
-                psypsql.sql.Identifier(schema)
+                psypsql.Identifier(schema)
             ))
 
 
