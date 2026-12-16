@@ -125,7 +125,7 @@ class PostgresJobRepository:
             raise ValueError("Lease must be between 5 and 3600 seconds.")
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                "SELECT * FROM public.foundry_claim_gazette_job(%s)",
+                "SELECT * FROM foundry_claim_gazette_job(%s)",
                 (lease_seconds,),
             )
             row = cur.fetchone()
@@ -141,12 +141,54 @@ class PostgresJobRepository:
             raise ValueError("Lease must be between 5 and 3600 seconds.")
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                "SELECT * FROM public.foundry_heartbeat_gazette_job(%s, %s)",
+                "SELECT * FROM foundry_heartbeat_gazette_job(%s, %s)",
                 (job_id, lease_seconds),
             )
             row = cur.fetchone()
             if row is None:
                 raise JobStateError("Authenticated heartbeat returned no Job.")
+            return self._row(row)
+
+    def transition_authenticated(
+        self, *, job_id: str, new_status: str, event_type: str,
+        stage: str | None = None, checkpoint: dict[str, Any] | None = None,
+        run_ids: list[str] | None = None,
+        artifact_refs: list[dict[str, Any]] | None = None,
+        error: dict[str, Any] | None = None,
+        detail: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Advance a live claim using identity derived by PostgreSQL."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("Job ID is required.")
+        if new_status not in {"running", "queued", "waiting_for_review", "succeeded", "failed", "cancelled"}:
+            raise ValueError("Unsupported worker Job status.")
+        if not isinstance(event_type, str) or not event_type.strip():
+            raise ValueError("A Job event type is required.")
+        for value, label in ((checkpoint, "checkpoint"), (detail, "detail"), (error, "error")):
+            if value is not None and not isinstance(value, dict):
+                raise ValueError(f"{label} must be a JSON object.")
+        if run_ids is not None and not isinstance(run_ids, list):
+            raise ValueError("run_ids must be a list.")
+        if artifact_refs is not None and not isinstance(artifact_refs, list):
+            raise ValueError("artifact_refs must be a list.")
+        values = (
+            job_id, new_status, event_type, stage,
+            _canonical_json(checkpoint) if checkpoint is not None else None,
+            _canonical_json(run_ids) if run_ids is not None else None,
+            _canonical_json(artifact_refs) if artifact_refs is not None else None,
+            _canonical_json(error) if error is not None else None,
+            _canonical_json(detail or {}),
+        )
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """SELECT * FROM foundry_transition_gazette_job(
+                    %s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb
+                )""",
+                values,
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise JobStateError("Authenticated transition returned no Job.")
             return self._row(row)
 
     def heartbeat(
@@ -496,8 +538,22 @@ class WorkerJobRepository:
         self._require_worker(kwargs.get("worker_id"))
         if kwargs.get("expected_status") != "running":
             raise JobStateError("Worker transitions are permitted only from an active running claim.")
-        kwargs["worker_id"] = self._worker_id
-        return self._repository.transition(**kwargs)
+        authenticated_transition = getattr(self._repository, "transition_authenticated", None)
+        if authenticated_transition is None:
+            raise JobStateError(
+                "Worker repository does not provide the database-authenticated transition capability."
+            )
+        return authenticated_transition(
+            job_id=kwargs["job_id"],
+            new_status=kwargs["new_status"],
+            event_type=kwargs["event_type"],
+            stage=kwargs.get("stage"),
+            checkpoint=kwargs.get("checkpoint"),
+            run_ids=kwargs.get("run_ids"),
+            artifact_refs=kwargs.get("artifact_refs"),
+            error=kwargs.get("error"),
+            detail=kwargs.get("detail"),
+        )
 
     def get_claimed_job(self, *, job_id: str, worker_id: str) -> dict[str, Any]:
         self._require_worker(worker_id)
