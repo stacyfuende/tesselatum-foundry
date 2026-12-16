@@ -48,6 +48,7 @@ def ledger():
             "0011_worker_authenticated_job_heartbeat.sql",
             "0012_worker_authenticated_job_transition.sql",
             "0013_worker_authenticated_stage_effects.sql",
+            "0014_worker_authenticated_job_read.sql",
         ):
             conn.execute((Path(__file__).resolve().parents[2] / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -98,6 +99,11 @@ def ledger():
             admin.execute(
                 "DELETE FROM foundry_security.runtime_principals WHERE login_role=%s",
                 (login_role,),
+            )
+            admin.execute(
+                psypsql.SQL("REVOKE ALL ON SCHEMA {} FROM {}").format(
+                    psypsql.Identifier(schema), psypsql.Identifier(login_role)
+                )
             )
             admin.execute(
                 psypsql.SQL("REVOKE foundry_runtime FROM {}").format(
