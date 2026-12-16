@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import pytest
+
+from tessellatum_foundry.execution.jobs import JobStateError, WorkerJobRepository
+from tessellatum_foundry.execution.stage_effects import (
+    StageEffectError, WorkerStageEffectLedger,
+)
+
+
+class FakeJobs:
+    def __init__(self):
+        self.calls = []
+
+    def claim(self, **kwargs):
+        self.calls.append(("claim", kwargs))
+        return {"job_id": "job-a"}
+
+    def heartbeat(self, **kwargs):
+        self.calls.append(("heartbeat", kwargs))
+        return {"job_id": kwargs["job_id"]}
+
+    def transition(self, **kwargs):
+        self.calls.append(("transition", kwargs))
+        return {"job_id": kwargs["job_id"]}
+
+    def get_claimed_job(self, **kwargs):
+        self.calls.append(("get_claimed_job", kwargs))
+        return {"job_id": kwargs["job_id"]}
+
+
+class FakeEffects:
+    def __init__(self):
+        self.calls = []
+
+    def begin(self, **kwargs):
+        self.calls.append(("begin", kwargs))
+        return {"effect_id": "effect-a"}
+
+    def heartbeat(self, **kwargs):
+        self.calls.append(("heartbeat", kwargs))
+        return {"effect_id": kwargs["effect_id"]}
+
+    def complete(self, **kwargs):
+        self.calls.append(("complete", kwargs))
+        return {"effect_id": kwargs["effect_id"]}
+
+    def require_reconciliation(self, **kwargs):
+        self.calls.append(("require_reconciliation", kwargs))
+        return {"effect_id": kwargs["effect_id"]}
+
+    def resolve_reconciliation(self, **kwargs):
+        raise AssertionError("Worker capability must not expose reconciliation resolution.")
+
+
+def test_worker_job_repository_exposes_only_worker_operations():
+    jobs = FakeJobs()
+    worker = WorkerJobRepository(jobs, worker_id="worker-a")
+    assert worker.claim(worker_id="worker-a") == {"job_id": "job-a"}
+    assert worker.get_claimed_job(job_id="job-a", worker_id="worker-a") == {"job_id": "job-a"}
+    assert not hasattr(worker, "create")
+    assert not hasattr(worker, "resume_after_gazette_review")
+    assert not hasattr(worker, "recover_expired_leases")
+    with pytest.raises(JobStateError, match="does not match"):
+        worker.claim(worker_id="worker-b")
+
+
+def test_worker_stage_effect_ledger_excludes_analyst_reconciliation():
+    ledger = FakeEffects()
+    worker = WorkerStageEffectLedger(ledger, worker_id="worker-a")
+    assert worker.begin(worker_id="worker-a", job_id="job-a") == {"effect_id": "effect-a"}
+    assert not hasattr(worker, "resolve_reconciliation")
+    with pytest.raises(StageEffectError, match="does not match"):
+        worker.begin(worker_id="worker-b", job_id="job-a")
