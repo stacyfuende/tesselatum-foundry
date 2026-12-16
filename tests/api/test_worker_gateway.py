@@ -113,11 +113,13 @@ def gateway():
     def execute(*, scope, artifacts, payload):
         calls.append((scope, artifacts, payload))
         return {"stage": scope.stage, "accepted": True}
+    ledger = StageEffectLedger()
     server = create_worker_gateway_server(
         resolver=Resolver(), job_repository=JobRepository(),
         artifact_catalog=ArtifactCatalog(), stage_executor=execute,
-        stage_effect_ledger=StageEffectLedger(),
+        stage_effect_ledger=ledger,
     )
+    server.stage_effect_ledger = ledger
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -159,9 +161,12 @@ def test_authorized_worker_stage_receives_job_derived_scope_and_artifact_store(g
     assert (artifacts.tenant_id, artifacts.project_id) == ("tenant-1", "project-1")
     assert scope.idempotency_key == "job-123:route_candidate"
     assert payload["route_id"] == "GN16879-01"
-    effect_scope = server.server_address
-    assert gateway[0] is server
-    assert gateway[0].server_address == effect_scope
+    assert server.stage_effect_ledger.begin_calls == [{
+        "tenant_id": "tenant-1", "project_id": "project-1",
+        "job_id": "job-123", "worker_id": "worker-01",
+        "operation": "gazette.route.reconstruct.gateway",
+        "stage": "route_candidate",
+    }]
 
 
 
