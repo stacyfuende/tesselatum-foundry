@@ -74,7 +74,18 @@ def test_worker_job_repository_exposes_only_worker_operations():
 def test_worker_stage_effect_ledger_excludes_analyst_reconciliation():
     ledger = FakeEffects()
     worker = WorkerStageEffectLedger(ledger, worker_id="worker-a")
-    assert worker.begin(worker_id="worker-a", job_id="job-a") == {"effect_id": "effect-a"}
+    assert worker.begin(
+        worker_id="worker-a", job_id="job-a",
+        operation="gazette.route.reconstruct", stage="source_acquisition",
+    ) == {"effect_id": "effect-a"}
     assert not hasattr(worker, "resolve_reconciliation")
     with pytest.raises(StageEffectError, match="does not match"):
-        worker.begin(worker_id="worker-b", job_id="job-a")
+        worker.begin(
+            worker_id="worker-b", job_id="job-a",
+            operation="gazette.route.reconstruct", stage="source_acquisition",
+        )
+    with pytest.raises(StageEffectError, match="outside this worker capability"):
+        worker.begin(
+            worker_id="worker-a", job_id="job-a",
+            operation="other.operation", stage="source_acquisition",
+        )
