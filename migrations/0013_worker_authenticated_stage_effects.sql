@@ -111,7 +111,7 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
-    IF p_effect_operation IS NULL OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+    IF p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
         RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_effect_id IS NULL OR btrim(p_effect_id) = ''
@@ -151,10 +151,10 @@ BEGIN
         clock_timestamp() + (p_lease_seconds * interval '1 second')
     )
     ON CONFLICT (tenant_id,project_id,operation,stage,idempotency_key) DO NOTHING
-    RETURNING * INTO found;
+    RETURNING * INTO existing_effect;
 
     IF FOUND THEN
-        RETURN NEXT found;
+        RETURN NEXT existing_effect;
         RETURN;
     END IF;
 
@@ -171,33 +171,33 @@ BEGIN
         RAISE EXCEPTION 'Idempotency key conflicts with an inaccessible stage effect'
             USING ERRCODE = '55000';
     END IF;
-    IF found.job_id <> p_job_id OR found.worker_id <> actor_worker
-       OR found.operation <> p_effect_operation THEN
+    IF existing_effect.job_id <> p_job_id OR existing_effect.worker_id <> actor_worker
+       OR existing_effect.operation <> p_effect_operation THEN
         RAISE EXCEPTION 'Idempotency key is bound to a different Job or worker'
             USING ERRCODE = '23505';
     END IF;
-    IF btrim(found.request_checksum) <> p_request_checksum OR found.request <> p_request THEN
+    IF btrim(existing_effect.request_checksum) <> p_request_checksum OR existing_effect.request <> p_request THEN
         RAISE EXCEPTION 'Idempotency key was reused with a different request'
             USING ERRCODE = '23505';
     END IF;
-    IF found.status = 'reconciliation_required' THEN
+    IF existing_effect.status = 'reconciliation_required' THEN
         RAISE EXCEPTION 'Stage effect requires reconciliation before retry'
             USING ERRCODE = '55000';
     END IF;
-    IF found.status = 'in_progress' AND found.lease_expires_at > clock_timestamp() THEN
+    IF existing_effect.status = 'in_progress' AND found.lease_expires_at > clock_timestamp() THEN
         RAISE EXCEPTION 'Stage effect already has a live execution'
             USING ERRCODE = '55000';
     END IF;
-    IF found.status = 'in_progress' THEN
+    IF existing_effect.status = 'in_progress' THEN
         UPDATE foundry_stage_effects
         SET status = 'reconciliation_required', execution_token = NULL,
             lease_expires_at = NULL,
             reconciliation_reason = 'execution_lease_expired',
             updated_at = clock_timestamp()
-        WHERE effect_id = found.effect_id
-        RETURNING * INTO found;
+        WHERE effect_id = existing_effect.effect_id
+        RETURNING * INTO existing_effect;
     END IF;
-    RETURN NEXT found;
+    RETURN NEXT existing_effect;
 END
 $function$
     $ddl$, target_schema, target_schema);
@@ -218,7 +218,7 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
-    IF p_effect_operation IS NULL OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+    IF p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
         RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_lease_seconds IS NULL OR p_lease_seconds < 5 OR p_lease_seconds > 3600 THEN
@@ -269,7 +269,7 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
-    IF p_effect_operation IS NULL OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+    IF p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
         RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_result IS NULL OR jsonb_typeof(p_result) <> 'object' THEN
@@ -322,7 +322,7 @@ BEGIN
     IF foundry_security.current_principal_type() <> 'worker' OR actor_worker IS NULL THEN
         RAISE EXCEPTION 'Authenticated worker principal required' USING ERRCODE = '42501';
     END IF;
-    IF p_effect_operation IS NULL OR p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
+    IF p_effect_operation IS NULL OR p_effect_operation NOT IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway') THEN
         RAISE EXCEPTION 'Unsupported stage-effect operation' USING ERRCODE = '22023';
     END IF;
     IF p_reason IS NULL OR btrim(p_reason) = '' THEN
