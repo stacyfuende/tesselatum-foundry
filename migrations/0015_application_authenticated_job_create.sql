@@ -125,7 +125,7 @@ BEGIN
           AND project_id = foundry_security.current_project_id()
           AND operation = p_operation
           AND idempotency_key = p_idempotency_key
-        FOR UPDATE;
+        ;
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Idempotent Job could not be resolved'
                 USING ERRCODE = '55000';
@@ -140,14 +140,14 @@ BEGIN
 END
 $function$
     $ddl$, target_schema, target_schema);
-    EXECUTE format('GRANT CREATE ON SCHEMA %I TO foundry_application_function_owner', target_schema);
+    EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO foundry_application_function_owner', target_schema);
     EXECUTE format(
         'ALTER FUNCTION %I.foundry_create_application_job(text,text,text,text,text,jsonb) OWNER TO foundry_application_function_owner',
         target_schema
     );
     EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM foundry_application_function_owner', target_schema);
     EXECUTE format(
-        'REVOKE ALL ON FUNCTION %I.foundry_create_application_job(text,text,text,jsonb) FROM PUBLIC',
+        'REVOKE ALL ON FUNCTION %I.foundry_create_application_job(text,text,text,text,text,jsonb) FROM PUBLIC',
         target_schema
     );
     EXECUTE format(
