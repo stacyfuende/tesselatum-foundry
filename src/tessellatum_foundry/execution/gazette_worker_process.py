@@ -199,11 +199,31 @@ class StaticWorkerPrincipalResolver:
 def _assert_database_login(pool, expected_role: str, label: str) -> None:
     """Fail closed unless the live PostgreSQL login is the configured restricted principal."""
     with pool.connection() as conn:
-        row = conn.execute("SELECT session_user::text AS session_user").fetchone()
-    actual_role = row["session_user"] if isinstance(row, Mapping) else row[0]
-    if actual_role != expected_role:
+        row = conn.execute(
+            """
+            SELECT role.rolname::text AS session_user, role.rolcanlogin,
+                   role.rolsuper, role.rolbypassrls, role.rolcreaterole,
+                   role.rolcreatedb, role.rolreplication
+            FROM pg_roles AS role
+            WHERE role.rolname = session_user
+            """
+        ).fetchone()
+    identity = dict(row) if isinstance(row, Mapping) else dict(zip(
+        ("session_user", "rolcanlogin", "rolsuper", "rolbypassrls",
+         "rolcreaterole", "rolcreatedb", "rolreplication"), row
+    ))
+    if identity.get("session_user") != expected_role:
         raise RuntimeError(
             f"Configured {label} database role does not match the authenticated PostgreSQL login."
+        )
+    if (
+        identity.get("rolcanlogin") is not True
+        or any(identity.get(flag) is not False for flag in (
+            "rolsuper", "rolbypassrls", "rolcreaterole", "rolcreatedb", "rolreplication"
+        ))
+    ):
+        raise RuntimeError(
+            f"Configured {label} database login is not a restricted non-privileged role."
         )
 
 
