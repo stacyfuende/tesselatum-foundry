@@ -48,6 +48,7 @@ def restricted_runtime():
             "0011_worker_authenticated_job_heartbeat.sql",
             "0012_worker_authenticated_job_transition.sql",
             "0013_worker_authenticated_stage_effects.sql",
+            "0014_worker_authenticated_job_read.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -312,6 +313,46 @@ def test_worker_claim_is_database_bound_to_the_real_login(restricted_runtime):
             """
         ).fetchone() == (False, False, False, False, False)
         assert login_role
+
+
+
+def test_worker_job_read_is_bound_to_authenticated_login_and_live_lease(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        own = conn.execute(
+            """
+            SELECT job_id, worker_id, operation, status
+            FROM foundry_get_claimed_gazette_job('job:a')
+            """
+        ).fetchone()
+        assert own == (
+            "job:a", "worker-a", "gazette.route.reconstruct", "running"
+        )
+        assert conn.execute(
+            "SELECT * FROM foundry_get_claimed_gazette_job('job:c')"
+        ).fetchall() == []
+        assert conn.execute(
+            "SELECT * FROM foundry_get_claimed_gazette_job('job:other')"
+        ).fetchall() == []
+
+    # Expiry is checked in the database, not trusted from the worker process.
+    with psycopg.connect(_DSN) as admin:
+        admin.execute(
+            "UPDATE foundry_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' "
+            "WHERE job_id='job:a'"
+        )
+    with psycopg.connect(runtime_dsn) as conn:
+        assert conn.execute(
+            "SELECT * FROM foundry_get_claimed_gazette_job('job:a')"
+        ).fetchall() == []
+
+
+def test_worker_job_read_rejects_blank_job_id(restricted_runtime):
+    runtime_dsn, _, _ = restricted_runtime
+    with psycopg.connect(runtime_dsn) as conn:
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            conn.execute("SELECT * FROM foundry_get_claimed_gazette_job('  ')")
+
 
 
 def test_worker_claim_function_rejects_invalid_lease(restricted_runtime):
