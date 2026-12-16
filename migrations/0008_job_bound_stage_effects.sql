@@ -42,6 +42,10 @@ ALTER TABLE foundry_security.runtime_principals
             OR (principal_type = 'worker' AND worker_id IS NOT NULL AND btrim(worker_id) <> '')
         );
 
+CREATE UNIQUE INDEX IF NOT EXISTS runtime_principals_active_worker_id_uniq
+    ON foundry_security.runtime_principals(worker_id)
+    WHERE active AND principal_type = 'worker';
+
 CREATE OR REPLACE FUNCTION foundry_security.current_principal_type()
 RETURNS text
 LANGUAGE sql
