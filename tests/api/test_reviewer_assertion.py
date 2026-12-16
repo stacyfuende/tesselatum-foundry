@@ -42,11 +42,12 @@ def signer():
 
 
 def issue(principal, artifacts, **kwargs):
+    now = kwargs.pop("now", 1_800_000_000)
     return signer().issue(
         principal,
         job_id="job:17",
         **artifacts,
-        now=1_800_000_000,
+        now=now,
         **kwargs,
     )
 
