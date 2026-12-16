@@ -14,7 +14,6 @@ import re
 import signal
 import tempfile
 import threading
-import time
 from urllib.parse import urlsplit
 from dataclasses import dataclass
 from pathlib import Path
