@@ -285,7 +285,7 @@ BEGIN
       AND effect.tenant_id = foundry_security.current_tenant_id()
       AND effect.project_id = foundry_security.current_project_id()
       AND effect.worker_id = actor_worker
-      AND effect.operation = 'gazette.route.reconstruct'
+      AND effect.operation = p_effect_operation
       AND effect.status = 'in_progress'
       AND effect.execution_token = p_execution_token
       AND effect.lease_expires_at > clock_timestamp()
@@ -337,7 +337,7 @@ BEGIN
       AND effect.tenant_id = foundry_security.current_tenant_id()
       AND effect.project_id = foundry_security.current_project_id()
       AND effect.worker_id = actor_worker
-      AND effect.operation = 'gazette.route.reconstruct'
+      AND effect.operation = p_effect_operation
       AND effect.status = 'in_progress'
       AND effect.execution_token = p_execution_token
       AND EXISTS (
@@ -361,14 +361,14 @@ $function$
     EXECUTE format('ALTER FUNCTION %I.foundry_heartbeat_gazette_stage_effect(text,text,text,text,integer) OWNER TO foundry_worker_function_owner', target_schema);
     EXECUTE format('ALTER FUNCTION %I.foundry_complete_gazette_stage_effect(text,text,text,text,jsonb) OWNER TO foundry_worker_function_owner', target_schema);
     EXECUTE format('ALTER FUNCTION %I.foundry_quarantine_gazette_stage_effect(text,text,text,text,text) OWNER TO foundry_worker_function_owner', target_schema);
-    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_begin_gazette_stage_effect(text,text,text,text,text,text,jsonb,integer) FROM PUBLIC', target_schema);
-    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_heartbeat_gazette_stage_effect(text,text,text,integer) FROM PUBLIC', target_schema);
-    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_complete_gazette_stage_effect(text,text,text,jsonb) FROM PUBLIC', target_schema);
-    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_quarantine_gazette_stage_effect(text,text,text,text) FROM PUBLIC', target_schema);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_begin_gazette_stage_effect(text,text,text,text,text,text,jsonb,integer) TO foundry_runtime', target_schema);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_heartbeat_gazette_stage_effect(text,text,text,integer) TO foundry_runtime', target_schema);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_complete_gazette_stage_effect(text,text,text,jsonb) TO foundry_runtime', target_schema);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_quarantine_gazette_stage_effect(text,text,text,text) TO foundry_runtime', target_schema);
+    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_begin_gazette_stage_effect(text,text,text,text,text,text,text,jsonb,integer) FROM PUBLIC', target_schema);
+    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_heartbeat_gazette_stage_effect(text,text,text,text,integer) FROM PUBLIC', target_schema);
+    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_complete_gazette_stage_effect(text,text,text,text,jsonb) FROM PUBLIC', target_schema);
+    EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_quarantine_gazette_stage_effect(text,text,text,text,text) FROM PUBLIC', target_schema);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_begin_gazette_stage_effect(text,text,text,text,text,text,text,jsonb,integer) TO foundry_runtime', target_schema);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_heartbeat_gazette_stage_effect(text,text,text,text,integer) TO foundry_runtime', target_schema);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_complete_gazette_stage_effect(text,text,text,text,jsonb) TO foundry_runtime', target_schema);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_quarantine_gazette_stage_effect(text,text,text,text,text) TO foundry_runtime', target_schema);
     EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM foundry_worker_function_owner', target_schema);
 END
 $migration$;
