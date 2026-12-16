@@ -416,11 +416,15 @@ def test_worker_transition_is_bound_to_live_login_claim_and_writes_event(restric
 
 def test_worker_transition_rejects_other_worker_and_non_gazette_job(restricted_runtime):
     runtime_dsn, _, _ = restricted_runtime
+    # Each expected database exception aborts its transaction. Use a fresh
+    # connection for the second assertion so it tests authorization, not
+    # PostgreSQL's failed-transaction guard.
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             conn.execute(
                 "SELECT * FROM foundry_transition_gazette_job('job:c','failed','job_failed')"
             )
+    with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             conn.execute(
                 "SELECT * FROM foundry_transition_gazette_job('job:other','failed','job_failed')"
