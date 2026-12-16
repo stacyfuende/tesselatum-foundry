@@ -317,7 +317,7 @@ def test_worker_claim_is_database_bound_to_the_real_login(restricted_runtime):
 
 
 def test_worker_job_read_is_bound_to_authenticated_login_and_live_lease(restricted_runtime):
-    runtime_dsn, _, _ = restricted_runtime
+    runtime_dsn, schema, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         own = conn.execute(
             """
