@@ -22,28 +22,9 @@ def restricted_runtime():
 
     with psycopg.connect(_DSN, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-        admin.execute(
-            sql.SQL("CREATE ROLE {} LOGIN PASSWORD %s NOSUPERUSER NOCREATEDB "
-                    "NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS").format(
-                sql.Identifier(login)
-            ),
-            (password,),
-        )
-        admin.execute(
-            sql.SQL("GRANT foundry_runtime TO {} WITH INHERIT TRUE, SET TRUE").format(
-                sql.Identifier(login)
-            )
-        )
-        admin.execute(
-            sql.SQL("GRANT USAGE ON SCHEMA {} TO foundry_runtime").format(
-                sql.Identifier(schema)
-            )
-        )
 
     def owner_connect():
-        return psycopg.connect(
-            _DSN, options=f"-c search_path={schema},public"
-        )
+        return psycopg.connect(_DSN, options=f"-c search_path={schema},public")
 
     root = Path(__file__).resolve().parents[2]
     with owner_connect() as conn:
@@ -76,7 +57,26 @@ def restricted_runtime():
             ('effect-b','tenant-b','project-b','op','stage','b',repeat('b',64),'{}',
              'in_progress','token-b',clock_timestamp()+interval '1 minute')"""
         )
-        conn.execute(
+
+    with psycopg.connect(_DSN, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD %s NOSUPERUSER NOCREATEDB "
+                    "NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS").format(
+                sql.Identifier(login)
+            ),
+            (password,),
+        )
+        admin.execute(
+            sql.SQL("GRANT foundry_runtime TO {} WITH INHERIT TRUE, SET TRUE").format(
+                sql.Identifier(login)
+            )
+        )
+        admin.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA {} TO foundry_runtime").format(
+                sql.Identifier(schema)
+            )
+        )
+        admin.execute(
             """INSERT INTO foundry_security.runtime_principals
             (login_role,tenant_id,project_id) VALUES (%s,'tenant-a','project-a')""",
             (login,),
