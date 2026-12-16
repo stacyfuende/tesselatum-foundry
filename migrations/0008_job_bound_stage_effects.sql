@@ -82,8 +82,10 @@ CREATE POLICY foundry_jobs_runtime_tenant_scope ON foundry_jobs
             foundry_security.current_principal_type() = 'application'
             OR (
                 foundry_security.current_principal_type() = 'worker'
-                AND (worker_id IS NULL
-                     OR worker_id = foundry_security.current_worker_id())
+                AND (
+                    (status = 'queued' AND worker_id IS NULL)
+                    OR worker_id = foundry_security.current_worker_id()
+                )
             )
         )
     );
