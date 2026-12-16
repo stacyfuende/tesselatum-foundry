@@ -55,14 +55,23 @@ def test_settings_keep_application_and_worker_database_urls_distinct():
 
 
 class _IdentityConnection:
-    def __init__(self, role):
+    def __init__(self, role, *, superuser=False):
         self.role = role
+        self.superuser = superuser
 
     def execute(self, _query):
         return self
 
     def fetchone(self):
-        return {"session_user": self.role}
+        return {
+            "session_user": self.role,
+            "rolcanlogin": True,
+            "rolsuper": self.superuser,
+            "rolbypassrls": False,
+            "rolcreaterole": False,
+            "rolcreatedb": False,
+            "rolreplication": False,
+        }
 
 
 class _IdentityPool:
@@ -77,6 +86,13 @@ def test_database_pool_must_authenticate_as_configured_login():
     _assert_database_login(_IdentityPool("foundry_worker"), "foundry_worker", "worker")
     with pytest.raises(RuntimeError, match="does not match"):
         _assert_database_login(_IdentityPool("postgres"), "foundry_worker", "worker")
+
+
+def test_database_pool_rejects_privileged_login_flags():
+    pool = _IdentityPool("foundry_worker")
+    pool.connection = lambda: nullcontext(_IdentityConnection("foundry_worker", superuser=True))
+    with pytest.raises(RuntimeError, match="restricted non-privileged"):
+        _assert_database_login(pool, "foundry_worker", "worker")
 
 
 def test_settings_require_all_trusted_runtime_dependencies():
