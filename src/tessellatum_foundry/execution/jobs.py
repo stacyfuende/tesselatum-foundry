@@ -411,3 +411,43 @@ class PostgresJobRepository:
         if isinstance(result.get("request_checksum"), str):
             result["request_checksum"] = result["request_checksum"].strip()
         return result
+
+
+class WorkerJobRepository:
+    """Narrow worker capability facade; no create, review or maintenance methods."""
+
+    def __init__(self, repository: PostgresJobRepository, *, worker_id: str) -> None:
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("Worker identity is required.")
+        self._repository = repository
+        self._worker_id = worker_id
+
+    def claim(self, *, lease_seconds: int = 60) -> dict[str, Any] | None:
+        return self._repository.claim(
+            worker_id=self._worker_id, lease_seconds=lease_seconds
+        )
+
+    def heartbeat(
+        self, *, tenant_id: str, project_id: str, job_id: str,
+        worker_id: str, lease_seconds: int = 60,
+    ) -> dict[str, Any]:
+        self._require_worker(worker_id)
+        return self._repository.heartbeat(
+            tenant_id=tenant_id, project_id=project_id, job_id=job_id,
+            worker_id=self._worker_id, lease_seconds=lease_seconds,
+        )
+
+    def transition(self, **kwargs: Any) -> dict[str, Any]:
+        self._require_worker(kwargs.get("worker_id"))
+        kwargs["worker_id"] = self._worker_id
+        return self._repository.transition(**kwargs)
+
+    def get_claimed_job(self, *, job_id: str, worker_id: str) -> dict[str, Any]:
+        self._require_worker(worker_id)
+        return self._repository.get_claimed_job(
+            job_id=job_id, worker_id=self._worker_id
+        )
+
+    def _require_worker(self, worker_id: Any) -> None:
+        if worker_id != self._worker_id:
+            raise JobStateError("Worker identity does not match this repository capability.")
