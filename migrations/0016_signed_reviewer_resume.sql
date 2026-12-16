@@ -14,6 +14,18 @@ $$;
 ALTER ROLE foundry_reviewer_function_owner NOLOGIN NOSUPERUSER NOCREATEDB
     NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'foundry_reviewer_runtime') THEN
+        CREATE ROLE foundry_reviewer_runtime NOLOGIN NOSUPERUSER NOCREATEDB
+            NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+    END IF;
+END
+$;
+
+ALTER ROLE foundry_reviewer_runtime NOLOGIN NOSUPERUSER NOCREATEDB
+    NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+
 CREATE TABLE IF NOT EXISTS foundry_security.reviewer_assertion_keys (
     key_id text PRIMARY KEY,
     secret bytea NOT NULL CHECK (octet_length(secret) >= 32),
@@ -279,7 +291,7 @@ $function$
         target_schema
     );
     EXECUTE format(
-        'GRANT EXECUTE ON FUNCTION %I.foundry_resume_gazette_review_job(text) TO foundry_runtime',
+        'GRANT EXECUTE ON FUNCTION %I.foundry_resume_gazette_review_job(text) TO foundry_reviewer_runtime',
         target_schema
     );
 END
