@@ -93,7 +93,7 @@ class PostgresJobRepository:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """SELECT * FROM foundry_jobs
-                WHERE status='queued' AND (%s IS NULL OR operation=%s)
+                WHERE status='queued' AND (%s::text IS NULL OR operation=%s)
                 ORDER BY created_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED""",
                 (operation, operation),
             )
