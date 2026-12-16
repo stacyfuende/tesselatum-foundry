@@ -115,6 +115,22 @@ class PostgresJobRepository:
             )
             return self._row(claimed)
 
+    def claim_authenticated(self, *, lease_seconds: int = 60) -> dict[str, Any] | None:
+        """Claim through the database capability bound to session_user.
+
+        Unlike claim(), this method supplies no worker, tenant, project, or
+        operation identity. PostgreSQL derives all of them from the login map.
+        """
+        if not 5 <= lease_seconds <= 3600:
+            raise ValueError("Lease must be between 5 and 3600 seconds.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM public.foundry_claim_gazette_job(%s)",
+                (lease_seconds,),
+            )
+            row = cur.fetchone()
+            return self._row(row) if row is not None else None
+
     def heartbeat(
         self,
         *,
@@ -439,10 +455,12 @@ class WorkerJobRepository:
 
     def claim(self, *, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
         self._require_worker(worker_id)
-        return self._repository.claim(
-            worker_id=self._worker_id, lease_seconds=lease_seconds,
-            operation=self._operation,
-        )
+        authenticated_claim = getattr(self._repository, "claim_authenticated", None)
+        if authenticated_claim is None:
+            raise JobStateError(
+                "Worker repository does not provide the database-authenticated claim capability."
+            )
+        return authenticated_claim(lease_seconds=lease_seconds)
 
     def heartbeat(
         self, *, tenant_id: str, project_id: str, job_id: str,
