@@ -195,8 +195,7 @@ BEGIN
        OR queue_ref->>'artifact_id' IS NULL
        OR queue_ref->>'version' IS NULL
        OR queue_ref->>'checksum' IS NULL
-       OR queue_ref->>'checksum' !~ '^[0-9a-f]{64}
-        RAISE EXCEPTION 'Reviewer assertion Artifact references are invalid'
+       OR queue_ref->>'checksum' !~ '^[0-9a-f]{64} EXCEPTION 'Reviewer assertion Artifact references are invalid'
             USING ERRCODE = '22023';
     END IF;
 
@@ -296,12 +295,10 @@ $function$
     );
 END
 $migration$;
-
        OR decision_ref->>'artifact_id' IS NULL
        OR decision_ref->>'version' IS NULL
        OR decision_ref->>'checksum' IS NULL
-       OR decision_ref->>'checksum' !~ '^[0-9a-f]{64}
-        RAISE EXCEPTION 'Reviewer assertion Artifact references are invalid'
+       OR decision_ref->>'checksum' !~ '^[0-9a-f]{64} EXCEPTION 'Reviewer assertion Artifact references are invalid'
             USING ERRCODE = '22023';
     END IF;
 
@@ -315,7 +312,8 @@ $migration$;
         RAISE EXCEPTION 'Review Job was not found'
             USING ERRCODE = 'P0002';
     END IF;
-    IF job_row.status <> 'waiting_for_review' THEN
+    IF job_row.operation <> 'gazette.route.reconstruct'
+       OR job_row.status <> 'waiting_for_review' THEN
         RAISE EXCEPTION 'Job is not waiting for review'
             USING ERRCODE = '55000';
     END IF;
@@ -384,7 +382,7 @@ END
 $function$
     $ddl$, target_schema, target_schema);
 
-    EXECUTE format('GRANT CREATE ON SCHEMA %I TO foundry_reviewer_function_owner', target_schema);
+    EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO foundry_reviewer_function_owner', target_schema);
     EXECUTE format(
         'ALTER FUNCTION %I.foundry_resume_gazette_review_job(text) OWNER TO foundry_reviewer_function_owner',
         target_schema
@@ -399,8 +397,7 @@ $function$
         target_schema
     );
 END
-$migration$;
- THEN
+$migration$; THEN
         RAISE EXCEPTION 'Reviewer assertion Artifact references are invalid'
             USING ERRCODE = '22023';
     END IF;
@@ -415,7 +412,8 @@ $migration$;
         RAISE EXCEPTION 'Review Job was not found'
             USING ERRCODE = 'P0002';
     END IF;
-    IF job_row.status <> 'waiting_for_review' THEN
+    IF job_row.operation <> 'gazette.route.reconstruct'
+       OR job_row.status <> 'waiting_for_review' THEN
         RAISE EXCEPTION 'Job is not waiting for review'
             USING ERRCODE = '55000';
     END IF;
@@ -484,7 +482,7 @@ END
 $function$
     $ddl$, target_schema, target_schema);
 
-    EXECUTE format('GRANT CREATE ON SCHEMA %I TO foundry_reviewer_function_owner', target_schema);
+    EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO foundry_reviewer_function_owner', target_schema);
     EXECUTE format(
         'ALTER FUNCTION %I.foundry_resume_gazette_review_job(text) OWNER TO foundry_reviewer_function_owner',
         target_schema
