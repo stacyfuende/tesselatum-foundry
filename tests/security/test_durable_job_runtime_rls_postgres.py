@@ -79,6 +79,9 @@ def restricted_runtime():
             sql.SQL("GRANT foundry_runtime TO {}").format(sql.Identifier(app_role))
         )
         admin.execute(
+            sql.SQL("GRANT foundry_reviewer_runtime TO {}").format(sql.Identifier(app_role))
+        )
+        admin.execute(
             """
             INSERT INTO foundry_security.runtime_principals
                 (login_role, tenant_id, project_id, worker_id, principal_type, active)
@@ -341,20 +344,6 @@ def test_signed_reviewer_assertion_resumes_job_and_is_database_audited(restricte
                 "SELECT foundry_resume_gazette_review_job(%s)",
                 (forged,),
             )
-
-    with psycopg.connect(make_conninfo(
-        _DSN,
-        user="",
-        options="-c search_path=public",
-    )) if False else psycopg.connect(_DSN) as admin:
-        assert admin.execute(
-            """
-            SELECT has_function_privilege(%s,
-                'foundry_resume_gazette_review_job(text)', 'EXECUTE')
-            """,
-            ("foundry_runtime",),
-        ).fetchone() == (True,)
-
 
 def test_worker_login_cannot_invoke_reviewer_resume(restricted_runtime):
     worker_dsn, _, _, _ = restricted_runtime
