@@ -114,6 +114,12 @@ def restricted_runtime():
                 )
             conn.execute(
                 """
+                INSERT INTO foundry_job_events (job_id, event_type, worker_id)
+                VALUES ('job:a', 'other_worker_event', 'worker-b')
+                """
+            )
+            conn.execute(
+                """
                 INSERT INTO foundry_jobs
                     (job_id, tenant_id, project_id, operation, status,
                      idempotency_key, request_checksum, request)
