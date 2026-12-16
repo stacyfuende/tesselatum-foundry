@@ -211,6 +211,7 @@ class StaticWorkerPrincipalResolver:
 def _assert_database_login(
     pool, expected_role: str, label: str, *,
     expected_principal_type: str, expected_worker_id: str | None = None,
+    expected_reviewer_member: bool | None = None,
 ) -> None:
     """Fail closed unless the live PostgreSQL login is the configured restricted principal."""
     with pool.connection() as conn:
@@ -222,6 +223,7 @@ def _assert_database_login(
                    foundry_security.current_principal_type() AS principal_type,
                    foundry_security.current_worker_id() AS worker_id,
                    pg_has_role(session_user, 'foundry_runtime', 'MEMBER') AS runtime_member,
+                   pg_has_role(session_user, 'foundry_reviewer_runtime', 'MEMBER') AS reviewer_member,
                    EXISTS (
                        SELECT 1 FROM pg_roles AS privileged_role
                        WHERE privileged_role.rolname IN
@@ -235,7 +237,7 @@ def _assert_database_login(
     identity = dict(row) if isinstance(row, Mapping) else dict(zip(
         ("session_user", "rolcanlogin", "rolinherit", "rolsuper", "rolbypassrls",
          "rolcreaterole", "rolcreatedb", "rolreplication",
-         "principal_type", "worker_id", "runtime_member", "privileged_membership"), row
+         "principal_type", "worker_id", "runtime_member", "reviewer_member", "privileged_membership"), row
     ))
     if identity.get("session_user") != expected_role:
         raise RuntimeError(
@@ -266,6 +268,13 @@ def _assert_database_login(
     if identity.get("privileged_membership") is not False:
         raise RuntimeError(
             f"Configured {label} database login inherits a privileged database role."
+        )
+    if (
+        expected_reviewer_member is not None
+        and identity.get("reviewer_member") is not expected_reviewer_member
+    ):
+        raise RuntimeError(
+            f"Configured {label} database login has an unexpected reviewer capability membership."
         )
 
 
@@ -312,6 +321,7 @@ def run(*, serve_operator: bool = False) -> None:
         _assert_database_login(
             application_pool, settings.application_database_role, "application",
             expected_principal_type="application",
+            expected_reviewer_member=settings.reviewer_assertion_secret is not None,
         )
         _assert_database_login(
             worker_pool, settings.worker_database_role, "worker",
