@@ -49,7 +49,9 @@ def ledger():
             "0012_worker_authenticated_job_transition.sql",
             "0013_worker_authenticated_stage_effects.sql",
             "0014_worker_authenticated_job_read.sql",
-            "0015_application_authenticated_job_create.sql", "0016_signed_reviewer_resume.sql",\n            "0017_maintenance_expired_lease_quarantine.sql",\n            "0018_signed_analyst_reconciliation.sql",
+            "0015_application_authenticated_job_create.sql", "0016_signed_reviewer_resume.sql",
+            "0017_maintenance_expired_lease_quarantine.sql",
+            "0018_signed_analyst_reconciliation.sql",
         ):
             conn.execute((Path(__file__).resolve().parents[2] / "migrations" / name).read_text(encoding="utf-8"))
 
