@@ -24,6 +24,8 @@ from tessellatum_foundry.api.jobs_http import create_jobs_server
 from tessellatum_foundry.api.operator_gateway import create_operator_gateway_server
 from tessellatum_foundry.api.review_decisions_http import create_review_decisions_server
 from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
+from tessellatum_foundry.api.reconciliation_assertion import ReconciliationAssertionSigner
+from tessellatum_foundry.execution.stage_effect_reconciliation import PostgresStageEffectReconciliationEvidenceVerifier
 from tessellatum_foundry.api.supabase_identity import SupabaseAuthPrincipalResolver
 from tessellatum_foundry.api.worker_gateway import create_worker_gateway_server
 from tessellatum_foundry.api.worker_identity import AuthenticatedWorker
@@ -65,6 +67,8 @@ class WorkerSettings:
     operator_user_id: str | None = None
     reviewer_assertion_secret: bytes | None = None
     reviewer_assertion_key_id: str = "review-v1"
+    reconciliation_assertion_secret: bytes | None = None
+    reconciliation_assertion_key_id: str = "reconciliation-v1"
     tenant_id: str | None = None
     project_id: str | None = None
     public_port: int | None = None
@@ -136,11 +140,19 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_operator: boo
         reviewer_key_id = values.get("FOUNDRY_REVIEW_ASSERTION_KEY_ID", "review-v1").strip()
         if not reviewer_key_id or "." in reviewer_key_id:
             raise ValueError("FOUNDRY_REVIEW_ASSERTION_KEY_ID must be non-empty and contain no periods.")
+        reconciliation_secret_text = values.get("FOUNDRY_RECONCILIATION_ASSERTION_SECRET", "").strip()
+        if reconciliation_secret_text and len(reconciliation_secret_text.encode("utf-8")) < 32:
+            raise ValueError("FOUNDRY_RECONCILIATION_ASSERTION_SECRET must contain at least 32 bytes.")
+        reconciliation_key_id = values.get("FOUNDRY_RECONCILIATION_ASSERTION_KEY_ID", "reconciliation-v1").strip()
+        if not reconciliation_key_id or "." in reconciliation_key_id:
+            raise ValueError("FOUNDRY_RECONCILIATION_ASSERTION_KEY_ID must be non-empty and contain no periods.")
         operator = {
             "publishable_key": required("SUPABASE_PUBLISHABLE_KEY", 16),
             "operator_user_id": required("FOUNDRY_OPERATOR_USER_ID", 36),
             "reviewer_assertion_secret": reviewer_secret_text.encode("utf-8") if reviewer_secret_text else None,
             "reviewer_assertion_key_id": reviewer_key_id,
+            "reconciliation_assertion_secret": reconciliation_secret_text.encode("utf-8") if reconciliation_secret_text else None,
+            "reconciliation_assertion_key_id": reconciliation_key_id,
             "tenant_id": required("FOUNDRY_TENANT_ID", 1),
             "project_id": required("FOUNDRY_PROJECT_ID", 1),
             "public_port": public_port,
@@ -212,6 +224,7 @@ def _assert_database_login(
     pool, expected_role: str, label: str, *,
     expected_principal_type: str, expected_worker_id: str | None = None,
     expected_reviewer_member: bool | None = None,
+    expected_reconciliation_member: bool | None = None,
 ) -> None:
     """Fail closed unless the live PostgreSQL login is the configured restricted principal."""
     with pool.connection() as conn:
@@ -224,10 +237,11 @@ def _assert_database_login(
                    foundry_security.current_worker_id() AS worker_id,
                    pg_has_role(session_user, 'foundry_runtime', 'MEMBER') AS runtime_member,
                    pg_has_role(session_user, 'foundry_reviewer_runtime', 'MEMBER') AS reviewer_member,
+                   pg_has_role(session_user, 'foundry_reconciliation_runtime', 'MEMBER') AS reconciliation_member,
                    EXISTS (
                        SELECT 1 FROM pg_roles AS privileged_role
                        WHERE privileged_role.rolname IN
-                           ('postgres', 'service_role', 'foundry_function_owner', 'foundry_security_owner', 'foundry_worker_function_owner', 'foundry_reviewer_function_owner')
+                           ('postgres', 'service_role', 'foundry_function_owner', 'foundry_security_owner', 'foundry_worker_function_owner', 'foundry_reviewer_function_owner', 'foundry_reconciliation_function_owner')
                          AND pg_has_role(session_user, privileged_role.oid, 'MEMBER')
                    ) AS privileged_membership
             FROM pg_roles AS role
@@ -237,7 +251,7 @@ def _assert_database_login(
     identity = dict(row) if isinstance(row, Mapping) else dict(zip(
         ("session_user", "rolcanlogin", "rolinherit", "rolsuper", "rolbypassrls",
          "rolcreaterole", "rolcreatedb", "rolreplication",
-         "principal_type", "worker_id", "runtime_member", "reviewer_member", "privileged_membership"), row
+         "principal_type", "worker_id", "runtime_member", "reviewer_member", "reconciliation_member", "privileged_membership"), row
     ))
     if identity.get("session_user") != expected_role:
         raise RuntimeError(
@@ -275,6 +289,13 @@ def _assert_database_login(
     ):
         raise RuntimeError(
             f"Configured {label} database login has an unexpected reviewer capability membership."
+        )
+    if (
+        expected_reconciliation_member is not None
+        and identity.get("reconciliation_member") is not expected_reconciliation_member
+    ):
+        raise RuntimeError(
+            f"Configured {label} database login has an unexpected reconciliation capability membership."
         )
 
 
@@ -322,11 +343,13 @@ def run(*, serve_operator: bool = False) -> None:
             application_pool, settings.application_database_role, "application",
             expected_principal_type="application",
             expected_reviewer_member=settings.reviewer_assertion_secret is not None,
+            expected_reconciliation_member=settings.reconciliation_assertion_secret is not None,
         )
         _assert_database_login(
             worker_pool, settings.worker_database_role, "worker",
             expected_principal_type="worker", expected_worker_id=settings.worker_id,
             expected_reviewer_member=False,
+            expected_reconciliation_member=False,
         )
     except Exception:
         worker_pool.close()
@@ -401,6 +424,16 @@ def run(*, serve_operator: bool = False) -> None:
 
         if serve_operator:
             review_verifier = PostgresGazetteReviewArtifactVerifier(application_catalog)
+            reconciliation_signer = (
+                ReconciliationAssertionSigner(
+                    settings.reconciliation_assertion_secret,
+                    key_id=settings.reconciliation_assertion_key_id,
+                )
+                if settings.reconciliation_assertion_secret is not None
+                else None
+            )
+            reconciliation_repository = PostgresStageEffectLedger(application_pool.connection)
+            reconciliation_verifier = PostgresStageEffectReconciliationEvidenceVerifier(application_catalog)
             review_signer = (
                 ReviewerAssertionSigner(
                     settings.reviewer_assertion_secret,
@@ -414,6 +447,9 @@ def run(*, serve_operator: bool = False) -> None:
                 repository=application_jobs,
                 artifact_verifier=review_verifier,
                 reviewer_assertion_signer=review_signer,
+                stage_effect_repository=reconciliation_repository,
+                reconciliation_evidence_verifier=reconciliation_verifier,
+                reconciliation_assertion_signer=reconciliation_signer,
                 host="127.0.0.1",
                 port=settings.jobs_port,
             )
