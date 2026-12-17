@@ -52,3 +52,13 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 footer{border-top:1px solid var(--line);padding:18px clamp(16px,4vw,48px);color:#737b78;font-size:9px;letter-spacing:.12em}
 @media(max-width:850px){.jobs-layout{grid-template-columns:1fr}form{grid-template-columns:1fr 1fr}form button{grid-column:1/-1}.login-panel{align-items:flex-start;flex-direction:column}}
 @media(max-width:480px){.topbar{align-items:flex-start;flex-direction:column}.section-head{align-items:flex-start}.tag{white-space:normal}.jobs-layout{gap:12px}form{grid-template-columns:1fr}.session-bar{align-items:flex-start}}
+
+
+.review-workspace { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line, #d8d5cf); }
+.review-entry { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line, #d8d5cf); border-radius: 8px; }
+.review-entry > strong { display: block; overflow-wrap: anywhere; }
+.review-candidate { margin-top: .75rem; padding: .85rem; background: var(--surface-soft, #f4f2ee); border-radius: 6px; }
+.review-candidate p { overflow-wrap: anywhere; }
+.review-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.review-actions button { min-height: 40px; }
+.review-workspace h3 { margin: .35rem 0 .75rem; }
