@@ -93,7 +93,12 @@ def test_owner_console_is_same_origin_and_exposes_only_public_auth_config(monkey
             assert "Continue with Google" in html
         with urllib.request.urlopen(base + "/operator/operator.js") as response:
             assert response.status == 200
-            assert "signInWithOAuth" in response.read().decode("utf-8")
+            script = response.read().decode("utf-8")
+            assert "signInWithOAuth" in script
+            assert "/v1/reviews/decisions" in script
+            assert "approve_anchor" in script
+            assert "/review" in script
+            assert "previous_decision_artifact" in script
         with urllib.request.urlopen(base + "/operator-config") as response:
             config = json.loads(response.read())
         assert config == {
