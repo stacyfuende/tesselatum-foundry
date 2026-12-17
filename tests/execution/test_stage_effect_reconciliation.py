@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from tessellatum_foundry.execution.stage_effects import PostgresStageEffectLedger
 from tessellatum_foundry.execution.stage_effect_reconciliation import (
     PostgresStageEffectReconciliationEvidenceVerifier,
 )
@@ -128,3 +129,17 @@ def test_evidence_verifier_rehashes_the_bytes_returned_by_storage():
             _evidence(content), tenant_id="tenant-a", project_id="project-a",
             effect_id="effect:abc",
         )
+
+
+def test_stage_effect_record_adapter_preserves_json_timestamp_strings():
+    record = PostgresStageEffectLedger._row({
+        "effect_id": "effect:abc",
+        "created_at": "2026-12-17T10:00:00+00:00",
+        "updated_at": "2026-12-17T10:01:00+00:00",
+        "resolved_at": None,
+        "request": {},
+        "result": {},
+        "reconciliation_evidence": {},
+    })
+    assert record["created_at"] == "2026-12-17T10:00:00+00:00"
+    assert record["updated_at"] == "2026-12-17T10:01:00+00:00"
