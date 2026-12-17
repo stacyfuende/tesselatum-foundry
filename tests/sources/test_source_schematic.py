@@ -114,10 +114,11 @@ def test_source_schematic_persists_artifacts_and_typed_evidence_lineage(tmp_path
     assert source["payload"]["licence"] == "not_declared"
     assert acquisition["source_ref"] == result["source"]
     assert len(acquisition["payload"]["artifact_refs"]) == 2
-    assert observation["payload"]["locator"] == "line:3;characters:"
-        + str(bundle()["extracted_text"].index("-1.2345"))
-        + "-"
-        + str(bundle()["extracted_text"].index("\n", bundle()["extracted_text"].index("-1.2345")))
+    coordinate_start = bundle()["extracted_text"].index("-1.2345")
+    coordinate_end = bundle()["extracted_text"].index("\\n", coordinate_start)
+    assert observation["payload"]["locator"] == (
+        f"line:3;characters:{coordinate_start}-{coordinate_end}"
+    )
     assert observation["payload"]["spatial_interpretation"]["crs"] == "unknown"
     assert claim["payload"]["proposition"] == (
         "Source text describes Kikuyu Town routes_to Eastleigh Section 3."
