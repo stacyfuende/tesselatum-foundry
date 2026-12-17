@@ -38,6 +38,9 @@ def test_parser_preserves_source_and_separates_directions():
     assert result["directions"][0]["instructions"][1]["instruction_type"] == "landmark"
     assert result["directions"][0]["instructions"][-1]["source_text"] == "19th St."
     assert result["directions"][1]["direction"] == "return"
+    # "St. Peters" is the Saint Peters landmark, not a street reference.
+    assert result["directions"][1]["instructions"][1]["instruction_type"] == "landmark"
+    assert result["directions"][1]["instructions"][1]["normalized_text"] == "saint peters"
 
 
 def test_exact_name_resolver_returns_stable_candidates_and_keeps_ambiguity():

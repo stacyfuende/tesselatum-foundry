@@ -26,6 +26,10 @@ _JUNCTIONS = {"junction", "roundabout", "round about", "interchange"}
 
 
 def _normalise(value: str) -> str:
+    # "St." is ambiguous: at the beginning of a place name it commonly means
+    # "Saint", while at the end of a road name it means "Street". Resolve the
+    # leading form before token-level road-abbreviation expansion.
+    value = re.sub(r"^\s*st\.?\s+", "saint ", value, flags=re.IGNORECASE)
     value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
     value = value.casefold().replace("&", " and ")
     value = re.sub(r"[^a-z0-9]+", " ", value)
