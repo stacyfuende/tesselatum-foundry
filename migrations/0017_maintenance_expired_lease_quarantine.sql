@@ -90,7 +90,6 @@ CREATE POLICY foundry_stage_effects_maintenance_function_update ON foundry_stage
         AND foundry_security.current_principal_type() = 'maintenance'
         AND operation IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
         AND status = 'in_progress'
-        AND lease_expires_at <= clock_timestamp()
     )
     WITH CHECK (
         tenant_id = foundry_security.current_tenant_id()
@@ -173,8 +172,7 @@ BEGIN
           AND effect.tenant_id = candidate.tenant_id
           AND effect.project_id = candidate.project_id
           AND effect.operation IN ('gazette.route.reconstruct','gazette.route.reconstruct.gateway')
-          AND effect.status = 'in_progress'
-          AND effect.lease_expires_at <= clock_timestamp();
+          AND effect.status = 'in_progress';
         GET DIAGNOSTICS affected_effects = ROW_COUNT;
         effect_count := effect_count + affected_effects;
 
