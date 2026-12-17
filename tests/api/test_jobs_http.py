@@ -252,7 +252,7 @@ def test_job_and_event_reads_are_project_scoped(api):
         api,
         "POST",
         "/v1/jobs",
-        payload={"operation": "gazette.route.reconstruct", "request": {}},
+        payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request()},
     )
     assert created == 201
     job_id = result["job"]["job_id"]
