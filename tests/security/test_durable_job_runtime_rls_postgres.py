@@ -386,7 +386,9 @@ def test_signed_reviewer_assertion_resumes_job_and_is_database_audited(restricte
                 (assertion,),
             )
 
-    forged = assertion[:-1] + ("A" if assertion[-1] != "A" else "B")
+    header, payload, signature = assertion.split(".", 2)
+    forged_signature = ("A" if signature[0] != "A" else "B") + signature[1:]
+    forged = ".".join((header, payload, forged_signature))
     with psycopg.connect(app_dsn) as conn:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(

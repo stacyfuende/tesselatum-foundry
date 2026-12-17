@@ -24,9 +24,19 @@ redirects.
 - Every jobs and artifact request carries the current Supabase user access
   token. The API verifies it with Supabase Auth and then applies its server-side
   owner allowlist and fixed tenant/project scope.
-- Job submission is a deliberate user action and displays a confirmation
-  warning that initial stages may contact OpenStreetMap Overpass. Routing and
-  reconstruction remain subject to the workflow's human-review gates.
+- Job submission collects the Gazette publication citation, internal
+  Foundry route key, origin/destination labels, separate outbound/return text,
+  and a 2–50 feature ordered WGS84 Point FeatureCollection with stable IDs.
+  Browser and API preflight validation reject incomplete source text and malformed
+  stop geometry before creating a durable Job. The API preflight is local and
+  does not acquire providers, write Artifacts, or create Runs.
+- The documented Notice 16879 / Route 1 transcription can be loaded as a
+  starting example. It is explicitly marked for visual verification; loading
+  it does not submit a Job and does not invent stop coordinates.
+- The current stage order may call OpenRouteService and OpenStreetMap Overpass
+  before the road-review pause. The submission confirmation warns that these
+  requests may consume provider quota. Human review gates downstream
+  reconstruction; they do not prevent the initial candidate-routing call.
 - The console does not auto-submit jobs or silently approve routes.
 - Job refresh is manual. Job details and event history are rendered as text,
   not trusted HTML. Artifact content is downloaded as JSON.

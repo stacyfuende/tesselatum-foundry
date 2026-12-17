@@ -359,15 +359,119 @@ $("sign-out").addEventListener("click", async () => {
 $("refresh-jobs").addEventListener("click", async () => {
   try { await refreshJobs(); } catch (error) { show($("global-error"), error.message); }
 });
+function parseStopsGeoJSON(raw) {
+  let document;
+  try { document = JSON.parse(raw); }
+  catch { throw new Error("Stops GeoJSON is not valid JSON."); }
+  if (!document || document.type !== "FeatureCollection" || !Array.isArray(document.features)) {
+    throw new Error("Stops input must be a GeoJSON FeatureCollection.");
+  }
+  if (document.features.length < 2 || document.features.length > 50) {
+    throw new Error("Provide between 2 and 50 ordered stop or terminal points.");
+  }
+  const ids = new Set();
+  for (let index = 0; index < document.features.length; index += 1) {
+    const feature = document.features[index];
+    const coordinates = feature?.geometry?.coordinates;
+    if (feature?.type !== "Feature" || typeof feature.id !== "string" || !feature.id.trim()) {
+      throw new Error("Stop " + (index + 1) + " needs a stable string feature id.");
+    }
+    if (ids.has(feature.id)) throw new Error("Stop feature IDs must be unique.");
+    ids.add(feature.id);
+    if (feature.geometry?.type !== "Point" || !Array.isArray(coordinates) || coordinates.length !== 2 ||
+        !coordinates.every((value) => typeof value === "number" && Number.isFinite(value)) ||
+        coordinates[0] < -180 || coordinates[0] > 180 ||
+        coordinates[1] < -90 || coordinates[1] > 90) {
+      throw new Error("Stop " + (index + 1) + " must be a WGS84 Point with [longitude, latitude] numeric coordinates.");
+    }
+    if (feature.properties !== undefined &&
+        (!feature.properties || typeof feature.properties !== "object" || Array.isArray(feature.properties))) {
+      throw new Error("Stop " + (index + 1) + " properties must be an object when supplied.");
+    }
+  }
+  return document;
+}
+
+$("stops-file").addEventListener("change", async () => {
+  const file = $("stops-file").files?.[0];
+  if (!file) return;
+  if (file.size > 200 * 1024) {
+    show($("submit-error"), "GeoJSON file is too large. The operator gateway accepts requests up to 256 KiB.");
+    $("stops-file").value = "";
+    return;
+  }
+  try {
+    $("stops-geojson").value = await file.text();
+    clear($("submit-error"));
+  } catch {
+    show($("submit-error"), "Could not read the selected GeoJSON file.");
+  }
+});
+
+$("load-pilot").addEventListener("click", () => {
+  $("route-id").value = "NAIROBI-BUS-PILOT-001";
+  $("direction").value = "outbound";
+  $("gazette-publication").value = "Kenya Gazette Vol. CXXVI—No. 226";
+  $("gazette-notice").value = "16879";
+  $("gazette-date").value = "2024-12-20";
+  $("gazette-route-number").value = "1";
+  $("gazette-page").value = "6279";
+  $("route-origin").value = "Kikuyu Town";
+  $("route-destination").value = "Eastleigh Section 3";
+  $("outbound-text").value = "Kikuyu Road–Waithaka, Naivasha Road–Kawangware, Ngong Road, Race Course, St. Peters, Junction Mall, Adams Arcade, Prestige Mall, KMTC, Community, Serena, Clavers Church, Uyoma Street, Kenyatta Avenue, GPO, ICEA, Ambassadeur, Ronald Ngala Street, Kariokor, Tusker, Kencom.";
+  $("return-text").value = "Race Course, St. Peters, Clavers Church, Uyoma Street, Tusker, Kencom, General Waruingi Street, 1st Avenue, 19th Street.";
+  $("stops-geojson").value = "";
+  $("pilot-note").textContent = "Gazette Notice 16879, Route 1 transcription loaded. The source text is a working transcription marked for visual analyst verification. Stop/terminal coordinates are deliberately not invented; supply a source-backed GeoJSON FeatureCollection before creating a job.";
+  clear($("submit-error"));
+  clear($("submit-success"));
+});
+
 $("job-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   clear($("submit-error"));
   clear($("submit-success"));
   const routeId = $("route-id").value.trim();
   const direction = $("direction").value;
-  if (!routeId) return show($("submit-error"), "Enter the Gazette route identifier.");
+  const publication = $("gazette-publication").value.trim();
+  const noticeNumber = $("gazette-notice").value.trim();
+  const publicationDate = $("gazette-date").value;
+  const page = $("gazette-page").value.trim();
+  const gazetteRouteNumber = $("gazette-route-number").value.trim();
+  const origin = $("route-origin").value.trim();
+  const destination = $("route-destination").value.trim();
+  const outboundText = $("outbound-text").value.trim();
+  const returnText = $("return-text").value.trim();
+  if (!routeId || !publication || !noticeNumber || !publicationDate || !origin || !destination || !outboundText) {
+    return show($("submit-error"), "Complete the internal route key, Gazette citation, origin, destination and outbound wording.");
+  }
+  if (direction === "return" && !returnText) {
+    return show($("submit-error"), "Return processing requires the separately published return wording. Do not infer it by reversing outbound.");
+  }
+  let stops;
+  try { stops = parseStopsGeoJSON($("stops-geojson").value.trim()); }
+  catch (error) { return show($("submit-error"), error.message); }
+
+  const request = {
+    route_id: routeId,
+    direction,
+    source: {
+      publication,
+      notice_number: noticeNumber,
+      publication_date: publicationDate,
+      ...(gazetteRouteNumber ? { route_number: gazetteRouteNumber } : {}),
+      ...(page ? { page } : {}),
+    },
+    route: { route_id: routeId, origin, destination },
+    outbound_text: outboundText,
+    ...(returnText ? { return_text: returnText } : {}),
+    stops,
+  };
+  const body = JSON.stringify({ operation: "gazette.route.reconstruct", request });
+  if (new TextEncoder().encode(body).length > 240 * 1024) {
+    return show($("submit-error"), "The complete job input is too large for the operator gateway. Reduce the GeoJSON or split the input.");
+  }
   const confirmed = window.confirm(
-    "Create a staging job for " + routeId + " (" + direction + ")? Early stages may contact the OpenStreetMap Overpass service. Reconstruction and routing remain behind human review."
+    "Create a staging job for " + routeId + " (" + direction + ")? The current workflow may call OpenRouteService and OpenStreetMap Overpass before the road-review pause. These calls may consume provider quota. Continue only if the Gazette transcription and stop coordinates are source-backed and ready for review."
   );
   if (!confirmed) return;
   const button = $("submit-job");
@@ -376,10 +480,7 @@ $("job-form").addEventListener("submit", async (event) => {
     const result = await api("/v1/jobs", {
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({
-        operation: "gazette.route.reconstruct",
-        request: { route_id: routeId, direction },
-      }),
+      body,
     });
     const job = result.job || {};
     show($("submit-success"), (result.created ? "Created " : "Already exists: ") + safeText(job.job_id) + ". Select it below to follow execution.");

@@ -62,3 +62,16 @@ footer{border-top:1px solid var(--line);padding:18px clamp(16px,4vw,48px);color:
 .review-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 .review-actions button { min-height: 40px; }
 .review-workspace h3 { margin: .35rem 0 .75rem; }
+
+
+.job-form{display:grid;grid-template-columns:1fr;align-items:stretch;gap:16px;margin-top:18px}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.field{display:grid;gap:7px;min-width:0}
+.field small{color:var(--muted);font-size:11px;line-height:1.5}
+.field input,.field select,.field textarea{width:100%;min-width:0;min-height:42px;background:var(--field);border:1px solid #485052;color:#f0efeb;padding:10px 12px;font:inherit;font-size:13px;border-radius:0}
+.field textarea{resize:vertical;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.field textarea:focus,.field input:focus,.field select:focus{outline:2px solid var(--accent);outline-offset:2px}
+.pilot-loader{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.pilot-loader .muted{flex:1;min-width:240px;margin:0}
+.job-form>.primary{justify-self:start}
+@media(max-width:650px){.form-grid{grid-template-columns:1fr}.pilot-loader{display:grid}.pilot-loader .muted{min-width:0}}

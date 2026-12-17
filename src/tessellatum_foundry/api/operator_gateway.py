@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _MAX_REQUEST_BYTES = 256 * 1024
@@ -33,7 +33,12 @@ def _upstream_for(method: str, path: str) -> str | None:
     """Return one fixed internal upstream for an exact method/path family."""
     parsed = urlsplit(path)
     pathname = parsed.path
-    parts = pathname.split("/")
+    # Browser clients encode reserved characters such as the colon in
+    # durable Job IDs. Decode each segment once before applying the allowlist,
+    # while rejecting encoded path separators so an ID cannot escape its slot.
+    parts = [unquote(part) for part in pathname.split("/")]
+    if any("/" in part or "\\" in part for part in parts):
+        return None
     if method == "GET":
         if pathname == "/v1/jobs":
             return "jobs"

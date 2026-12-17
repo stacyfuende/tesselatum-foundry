@@ -41,16 +41,69 @@
           <div><p class="eyebrow">01 / New execution</p><h2>Submit a Gazette route.</h2></div>
           <span class="tag">Human-reviewed</span>
         </div>
-        <p class="muted">Submitting creates a durable job. Early stages may acquire current OpenStreetMap road evidence. Routing-provider work is gated behind analyst review. No route is automatically approved.</p>
-        <form id="job-form">
-          <label for="route-id">Gazette route identifier</label>
-          <input id="route-id" name="route_id" maxlength="120" autocomplete="off" placeholder="e.g. GN16879-01" required>
-          <label for="direction">Direction</label>
-          <select id="direction" name="direction">
-            <option value="outbound">Outbound</option>
-            <option value="return">Return</option>
-          </select>
-          <button id="submit-job" class="primary" type="submit">Create reconstruction job ↗</button>
+        <p class="muted">A reconstruction job needs the Gazette citation and original route wording, plus an ordered GeoJSON set of source-backed WGS84 stop or terminal points. The current staging workflow may call OpenStreetMap Overpass and OpenRouteService before the road-review pause. Those provider calls may consume quota. Reconstruction remains behind human review; no route is automatically approved.</p>
+        <div class="pilot-loader">
+          <button id="load-pilot" class="quiet" type="button">Load documented Gazette Notice 16879 · Route 1 example</button>
+          <p id="pilot-note" class="muted" role="status">The repository transcription is a working example and still requires visual verification against the Gazette page. Loading it does not create a job.</p>
+        </div>
+        <form id="job-form" class="job-form">
+          <div class="form-grid">
+            <div class="field">
+              <label for="route-id">Foundry route key (internal)</label>
+              <input id="route-id" name="route_id" maxlength="120" autocomplete="off" placeholder="e.g. NAIROBI-BUS-PILOT-001" required>
+              <small>Internal identifier only; it is not an official Gazette number.</small>
+            </div>
+            <div class="field">
+              <label for="direction">Direction to process</label>
+              <select id="direction" name="direction">
+                <option value="outbound">Outbound</option>
+                <option value="return">Return</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="gazette-publication">Gazette publication</label>
+              <input id="gazette-publication" autocomplete="off" placeholder="Kenya Gazette Vol. CXXVI—No. 226" required>
+            </div>
+            <div class="field">
+              <label for="gazette-notice">Notice number</label>
+              <input id="gazette-notice" autocomplete="off" placeholder="16879" required>
+            </div>
+            <div class="field">
+              <label for="gazette-date">Publication date</label>
+              <input id="gazette-date" type="date" required>
+            </div>
+            <div class="field">
+              <label for="gazette-route-number">Printed Gazette route number / serial (optional)</label>
+              <input id="gazette-route-number" autocomplete="off" placeholder="1">
+            </div>
+            <div class="field">
+              <label for="gazette-page">Page reference (optional)</label>
+              <input id="gazette-page" autocomplete="off" placeholder="6279">
+            </div>
+            <div class="field">
+              <label for="route-origin">Origin as published</label>
+              <input id="route-origin" autocomplete="off" placeholder="Origin / terminal name" required>
+            </div>
+            <div class="field">
+              <label for="route-destination">Destination as published</label>
+              <input id="route-destination" autocomplete="off" placeholder="Destination / terminal name" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="outbound-text">Outbound route wording (verbatim transcription)</label>
+            <textarea id="outbound-text" rows="4" maxlength="20000" placeholder="Paste the Gazette's outbound route description exactly as transcribed." required></textarea>
+          </div>
+          <div class="field">
+            <label for="return-text">Return route wording (optional unless processing Return)</label>
+            <textarea id="return-text" rows="3" maxlength="20000" placeholder="Paste the separate return-journey wording. Do not infer it by reversing outbound."></textarea>
+          </div>
+          <div class="field">
+            <label for="stops-file">Ordered stop / terminal points — GeoJSON</label>
+            <input id="stops-file" type="file" accept=".json,.geojson,application/json,application/geo+json">
+            <textarea id="stops-geojson" rows="7" spellcheck="false" placeholder="Paste a GeoJSON FeatureCollection with 2–50 ordered Point features. Each feature needs a stable string id and WGS84 [longitude, latitude] coordinates."></textarea>
+            <small>Required by the current route-candidate stage. Use real, source-backed coordinates; do not use placeholder or guessed points. These points bound the place search and define the initial candidate corridor.</small>
+          </div>
+          <button id="submit-job" class="primary" type="submit">Validate inputs and create reconstruction job ↗</button>
         </form>
         <p id="submit-error" class="error" role="alert" hidden></p>
         <p id="submit-success" class="success" role="status" hidden></p>
