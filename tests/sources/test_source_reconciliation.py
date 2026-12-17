@@ -163,3 +163,62 @@ def test_reconciliation_rejects_approved_model(tmp_path: Path):
 
     with pytest.raises(SourceReconciliationError, match="unapproved draft"):
         persist_source_reconciliation(foundry, _request(first, second, model), created_by="actor-one")
+
+
+def test_reconciliation_http_endpoint_persists_actor_scoped_artifact(tmp_path: Path):
+    import json
+    import threading
+    import urllib.request
+
+    from tessellatum_foundry.api.network_route import create_server
+
+    actor = "route-tool-test-user"
+    foundry = LocalFoundry(tmp_path / "seed")
+    first = _source(foundry, "first.txt", actor)
+    second = _source(foundry, "second.txt", actor)
+    request_body = _request(first, second)
+
+    # Reuse the same data directory so the API can verify the previously stored sources.
+    data_dir = tmp_path / "api-data"
+    seeded = LocalFoundry(data_dir)
+    first = _source(seeded, "first.txt", actor)
+    second = _source(seeded, "second.txt", actor)
+    request_body = _request(first, second)
+    payload = {
+        "actor_id": actor,
+        "sources": request_body["sources"],
+        "reconciliation": request_body["reconciliation"],
+    }
+    token = "source-reconciliation-api-test-token-over-32-chars"
+    server = create_server(
+        data_dir=data_dir,
+        api_token=token,
+        provider_api_key="unused-in-test",
+        host="127.0.0.1",
+        port=0,
+        network_route_worker=object(),
+        vector_buffer_worker=object(),
+        vector_reproject_worker=object(),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.server_address[1]}/v1/sources/reconciliations",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            result = json.loads(response.read())
+            assert response.status == 201
+        assert result["status"] == "stored_for_review"
+        assert result["created"] is True
+        assert result["counts"]["sources"] == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
