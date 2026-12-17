@@ -37,10 +37,12 @@ BEGIN
 END
 $function$
     $ddl$, target_schema, target_schema);
+    EXECUTE format('GRANT CREATE ON SCHEMA %I TO foundry_worker_function_owner', target_schema);
     EXECUTE format(
         'ALTER FUNCTION %I.foundry_get_claimed_gazette_job(text) OWNER TO foundry_worker_function_owner',
         target_schema
     );
+    EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM foundry_worker_function_owner', target_schema);
     EXECUTE format(
         'REVOKE ALL ON FUNCTION %I.foundry_get_claimed_gazette_job(text) FROM PUBLIC',
         target_schema
