@@ -331,7 +331,7 @@ def test_signed_reviewer_assertion_resumes_job_and_is_database_audited(restricte
 
     # A second use cannot bind another decision to the same paused review gate.
     with psycopg.connect(app_dsn) as conn:
-        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+        with pytest.raises(psycopg.errors.NoDataFound):
             conn.execute(
                 "SELECT foundry_resume_gazette_review_job(%s)",
                 (assertion,),
