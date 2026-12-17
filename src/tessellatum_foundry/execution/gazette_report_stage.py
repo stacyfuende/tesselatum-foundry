@@ -80,15 +80,33 @@ def create_gazette_report_handler():
             or validation.get("candidate_artifact") != candidate_ref
         ):
             raise GazetteReportStageError("Final report inputs belong to a different Gazette route or direction.")
+        candidate_status = reconstruction.get("status")
+        validation_passed = validation.get("passed") is True
+        partial_candidate = candidate_status == "partial_candidate_needs_review"
+        incomplete_validation = (
+            not validation_passed
+            or validation.get("status") == "failed_or_incomplete"
+        )
+        if partial_candidate:
+            workflow_status = "completed_with_incomplete_candidate"
+            candidate_completeness = "partial"
+        elif incomplete_validation:
+            workflow_status = "completed_with_failed_or_incomplete_validation"
+            candidate_completeness = "not_confirmed"
+        else:
+            workflow_status = "completed_with_review_requirements"
+            candidate_completeness = "candidate_produced"
+
         summary = {
             "report_type": "gazette_route_workflow_summary",
             "report_version": "1.0.0",
             "route_id": request["route_id"],
             "direction": request["direction"],
-            "workflow_status": "completed_with_review_requirements",
-            "candidate_status": reconstruction.get("status"),
+            "workflow_status": workflow_status,
+            "candidate_status": candidate_status,
+            "candidate_completeness": candidate_completeness,
             "validation_status": validation.get("status"),
-            "validation_passed": bool(validation.get("passed")),
+            "validation_passed": validation_passed,
             "review_readiness": reconstruction.get("review_readiness"),
             "place_review_readiness": reconstruction.get("place_review_readiness"),
             "source_lineage": reconstruction.get("network_source_lineage"),
@@ -98,6 +116,7 @@ def create_gazette_report_handler():
             "route_approval_status": "not_approved",
             "limitations": [
                 "Workflow completion means the requested candidate and validation evidence were produced; it is not route approval.",
+                "A partial candidate is explicitly reported as incomplete; successful fragments must not be treated as a complete route.",
                 "A failed or incomplete validation remains visible and requires analyst review.",
                 "OSM tags and geometry do not prove legal bus access or operational status.",
                 "Gazette completeness, missing instructions, restriction coverage and operational suitability remain human review responsibilities.",
