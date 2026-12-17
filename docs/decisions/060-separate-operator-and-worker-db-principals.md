@@ -1,6 +1,6 @@
 # Decision 060: Separate operator application and worker database principals
 
-- Status: accepted; worker, application Job creation/read, signed reviewer, expired-lease quarantine, and analyst reconciliation capabilities implemented in code; full CI verification pending
+- Status: accepted; worker, application Job creation/read, signed reviewer, expired-lease quarantine, and analyst reconciliation capabilities implemented in code and full CI verified; staging login/key provisioning and controlled deployment verification remain pending
 - Date: 2026-12-16
 - Scope: Gazette operator service database connectivity
 
