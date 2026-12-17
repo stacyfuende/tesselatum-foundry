@@ -57,6 +57,7 @@ def test_gateway_rejects_invalid_concurrency_and_port():
 
 def test_owner_console_is_same_origin_and_exposes_only_public_auth_config(monkeypatch):
     import json
+    import socket
     import threading
     import urllib.request
     from pathlib import Path
@@ -68,6 +69,9 @@ def test_owner_console_is_same_origin_and_exposes_only_public_auth_config(monkey
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "must-never-be-exposed")
     monkeypatch.setenv("FOUNDRY_OPERATOR_USER_ID", "owner-id-must-never-be-exposed")
 
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
     server = create_operator_gateway_server(
         upstreams={
             "jobs": ("127.0.0.1", 8766),
@@ -75,7 +79,7 @@ def test_owner_console_is_same_origin_and_exposes_only_public_auth_config(monkey
             "reviews": ("127.0.0.1", 8768),
         },
         host="127.0.0.1",
-        port=0,
+        port=port,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
