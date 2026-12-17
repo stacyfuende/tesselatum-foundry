@@ -57,6 +57,7 @@ def persist_source_reconciliation(
 
     normalized_refs: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
+    source_schematics: dict[tuple[str, str], dict[str, Any]] = {}
     for reference in sources:
         if (
             not isinstance(reference, dict)
@@ -94,20 +95,107 @@ def persist_source_reconciliation(
         ):
             raise SourceReconciliationError("A referenced Artifact is not a supported draft source schematic.")
         normalized_refs.append({"artifact_id": key[0], "version": key[1]})
+        source_schematics[key] = stored
 
     model_sources = model.get("sources")
     if not isinstance(model_sources, list):
         raise SourceReconciliationError("reconciliation.sources must identify its contributing source Artifacts.")
-    model_source_refs = set()
+    model_source_refs: set[tuple[str, str]] = set()
+    source_key_by_id: dict[str, tuple[str, str]] = {}
     for item in model_sources:
-        if (not isinstance(item, dict) or not {"artifact_id", "version"} <= set(item)
+        if (not isinstance(item, dict) or not {"artifact_id", "version", "source_id"} <= set(item)
                 or set(item) - {"artifact_id", "version", "source_id", "file_name", "media_type"}
                 or not all(isinstance(item[key], str) and item[key].strip()
-                           for key in ("artifact_id", "version"))):
-            raise SourceReconciliationError("Each reconciliation source must contain artifact_id and version only.")
-        model_source_refs.add((item["artifact_id"], item["version"]))
+                           for key in ("artifact_id", "version", "source_id"))):
+            raise SourceReconciliationError(
+                "Each reconciliation source must identify its source_id, artifact_id and version."
+            )
+        key = (item["artifact_id"], item["version"])
+        if item["source_id"] in source_key_by_id or key in model_source_refs:
+            raise SourceReconciliationError("Reconciliation source IDs and Artifact references must be unique.")
+        model_source_refs.add(key)
+        source_key_by_id[item["source_id"]] = key
+        stored_source = source_schematics.get(key)
+        if stored_source is None:
+            raise SourceReconciliationError("A reconciliation source is not part of the verified source set.")
+        source_metadata = stored_source.get("source", {})
+        if item.get("file_name") not in (None, source_metadata.get("file_name")):
+            raise SourceReconciliationError("Reconciliation source file_name does not match its source schematic.")
+        if item.get("media_type") not in (None, source_metadata.get("media_type")):
+            raise SourceReconciliationError("Reconciliation source media_type does not match its source schematic.")
     if model_source_refs != seen or len(model_sources) != len(normalized_refs):
         raise SourceReconciliationError("Reconciliation source references must exactly match the verified source set.")
+
+    observation_ids_by_source = {
+        source_id: {item["observation_id"] for item in source_schematics[key].get("observations", [])}
+        for source_id, key in source_key_by_id.items()
+    }
+    relationship_ids_by_source = {
+        source_id: {item["relationship_id"] for item in source_schematics[key].get("relationships", [])}
+        for source_id, key in source_key_by_id.items()
+    }
+    model_observations = model.get("observations")
+    if not isinstance(model_observations, list) or len(model_observations) > 10000:
+        raise SourceReconciliationError("observations must be an array of at most 10,000 source-linked observations.")
+    for observation in model_observations:
+        if not isinstance(observation, dict):
+            raise SourceReconciliationError("Every reconciled observation must be an object.")
+        source_id = observation.get("source_id")
+        observation_id = observation.get("observation_id")
+        if source_id not in observation_ids_by_source or observation_id not in observation_ids_by_source[source_id]:
+            raise SourceReconciliationError("A reconciled observation does not resolve to an observation in its source Artifact.")
+
+    entities = model["entities"]
+    entity_by_id: dict[str, dict[str, Any]] = {}
+    for entity in entities:
+        if not isinstance(entity, dict) or not isinstance(entity.get("entity_id"), str):
+            raise SourceReconciliationError("Every reconciled entity must have an entity_id.")
+        entity_id = entity["entity_id"]
+        if entity_id in entity_by_id:
+            raise SourceReconciliationError("Reconciled entity IDs must be unique.")
+        source_ids = entity.get("source_ids")
+        observation_refs = entity.get("observation_refs")
+        if (not isinstance(source_ids, list) or not source_ids
+                or any(source_id not in source_key_by_id for source_id in source_ids)
+                or len(set(source_ids)) != len(source_ids)
+                or not isinstance(observation_refs, list)):
+            raise SourceReconciliationError("Reconciled entities must identify their contributing sources and observations.")
+        for reference in observation_refs:
+            if (not isinstance(reference, dict)
+                    or reference.get("source_id") not in source_ids
+                    or reference.get("observation_id") not in observation_ids_by_source.get(reference.get("source_id"), set())):
+                raise SourceReconciliationError("An entity observation reference does not resolve to its source Artifact.")
+        entity_by_id[entity_id] = entity
+
+    model_relationships = model["relationships"]
+    relationship_by_id: dict[str, dict[str, Any]] = {}
+    for relationship in model_relationships:
+        if not isinstance(relationship, dict):
+            raise SourceReconciliationError("Every reconciled relationship must be an object.")
+        relationship_id = relationship.get("relationship_id")
+        source_id = relationship.get("source_id")
+        if (not isinstance(relationship_id, str) or not relationship_id
+                or relationship_id in relationship_by_id
+                or source_id not in relationship_ids_by_source
+                or relationship.get("source_relationship_id") not in relationship_ids_by_source[source_id]
+                or relationship.get("source_entity_id") not in entity_by_id
+                or relationship.get("target_entity_id") not in entity_by_id):
+            raise SourceReconciliationError("A reconciled relationship does not resolve to its source relationship and candidate entities.")
+        relationship_by_id[relationship_id] = relationship
+
+    for conflict in model["conflicts"]:
+        if not isinstance(conflict, dict) or not isinstance(conflict.get("claims"), list):
+            raise SourceReconciliationError("Every unresolved conflict must retain its source relationship claims.")
+        for claim in conflict["claims"]:
+            relationship = relationship_by_id.get(claim.get("relationship_id")) if isinstance(claim, dict) else None
+            if relationship is None or claim.get("source_id") != relationship.get("source_id"):
+                raise SourceReconciliationError("A conflict claim does not resolve to its source relationship.")
+    for corroboration in model["corroborations"]:
+        if (not isinstance(corroboration, dict)
+                or corroboration.get("entity_id") not in entity_by_id
+                or not isinstance(corroboration.get("source_ids"), list)
+                or not set(corroboration["source_ids"]) <= set(entity_by_id[corroboration["entity_id"]].get("source_ids", []))):
+            raise SourceReconciliationError("A corroboration must resolve to its candidate entity and contributing sources.")
 
     model_bytes = _canonical_json(model)
     if len(model_bytes) > MAX_MODEL_BYTES:
