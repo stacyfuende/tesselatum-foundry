@@ -143,6 +143,151 @@ function renderEvents(events) {
   }
   return section;
 }
+
+function reviewStorageKey(jobId, queueRef) {
+  return "foundry-review:" + jobId + ":" + queueRef.artifact_id + ":" + queueRef.version;
+}
+async function fetchArtifactJson(reference) {
+  const response = await fetch("/v1/artifacts/" + encodeURIComponent(reference.artifact_id) + "/" + encodeURIComponent(reference.version) + "/content", {
+    headers: { Authorization: "Bearer " + session.access_token },
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Could not read review queue artifact (" + response.status + ").");
+  return response.json();
+}
+function reviewReadiness(queue, reviewType) {
+  if (reviewType === "road") {
+    const unresolved = (queue.instructions || []).filter((item) => item.status !== "selected");
+    return { ready: unresolved.length === 0, unresolved: unresolved.map((item) => item.instruction_id) };
+  }
+  const entries = queue.entries || [];
+  const unresolved = entries.filter((entry) => {
+    const selected = entry.candidates?.find((candidate) => candidate.source_id === entry.selected_source_id);
+    return entry.status !== "selected" || !selected || selected.anchor_approved !== true;
+  });
+  return { ready: entries.length > 0 && unresolved.length === 0, unresolved: unresolved.map((item) => item.entry_id) };
+}
+function reviewElement(tag, textValue, className) {
+  const element = document.createElement(tag);
+  if (textValue !== undefined) element.textContent = textValue;
+  if (className) element.className = className;
+  return element;
+}
+async function renderReviewWorkspace(job) {
+  const root = $("review-workspace");
+  root.replaceChildren();
+  root.hidden = true;
+  const checkpoint = job.checkpoint || {};
+  const waitingStage = checkpoint.waiting_at_stage;
+  const reviewType = waitingStage === "road_review" ? "road" : waitingStage === "place_review" ? "place" : null;
+  const queueRef = reviewType === "road" ? checkpoint.road_review_queue : reviewType === "place" ? checkpoint.place_review_queue : null;
+  if (!reviewType || !queueRef || !queueRef.artifact_id || !queueRef.version || !queueRef.checksum) return;
+  root.hidden = false;
+  root.append(reviewElement("p", "04 / Human review", "eyebrow"));
+  root.append(reviewElement("h3", reviewType === "road" ? "Road identity review" : "Place identity and anchor review"));
+  root.append(reviewElement("p", "Decisions are immutable, attributable artifacts. Selecting a candidate does not approve the route.", "muted"));
+  const storageKey = reviewStorageKey(job.job_id, queueRef);
+  let latestDecision = null;
+  try { latestDecision = JSON.parse(sessionStorage.getItem(storageKey) || "null"); } catch {}
+  let queue;
+  try {
+    queue = await fetchArtifactJson(latestDecision || queueRef);
+  } catch (error) {
+    root.append(reviewElement("p", error.message, "error"));
+    return;
+  }
+  const list = reviewType === "road" ? queue.instructions || [] : queue.entries || [];
+  for (const entry of list) {
+    const item = reviewElement("article", undefined, "review-entry");
+    const id = reviewType === "road" ? entry.instruction_id : entry.entry_id;
+    const label = reviewType === "road" ? entry.source_text : entry.gazette_text;
+    item.append(reviewElement("strong", id + " · " + (label || "Unlabelled instruction")));
+    item.append(reviewElement("p", "Status: " + safeText(entry.status) + (entry.selected_source_id ? " · Selected: " + entry.selected_source_id : ""), "muted"));
+    const candidates = entry.candidates || [];
+    if (!candidates.length) item.append(reviewElement("p", "No source candidates. This entry remains unresolved; do not infer a feature.", "error"));
+    for (const candidate of candidates) {
+      const card = reviewElement("div", undefined, "review-candidate");
+      card.append(reviewElement("strong", candidate.name || candidate.source_id));
+      if (candidate.coordinates) card.append(reviewElement("p", "Coordinates (WGS84): " + candidate.coordinates.join(", "), "muted"));
+      if (candidate.matched_aliases?.length) card.append(reviewElement("p", "Matched aliases: " + JSON.stringify(candidate.matched_aliases), "muted"));
+      if (candidate.source_record) card.append(reviewElement("p", "Source: " + JSON.stringify(candidate.source_record), "muted"));
+      if (candidate.review) card.append(reviewElement("p", "Latest decision: " + candidate.review.decision + " · " + candidate.review.rationale, "muted"));
+      const actions = reviewElement("div", undefined, "review-actions");
+      const decisions = reviewType === "road"
+        ? [{value:"select",label:"Select road"},{value:"reject",label:"Reject candidate"},{value:"needs_more_evidence",label:"Needs evidence"}]
+        : [{value:"select",label:"Select place identity"},{value:"approve_anchor",label:"Approve geometry anchor"},{value:"reject",label:"Reject candidate"},{value:"needs_more_evidence",label:"Needs evidence"}];
+      for (const option of decisions) {
+        const button = reviewElement("button", option.label, "quiet");
+        button.type = "button";
+        button.addEventListener("click", async () => {
+          const rationale = window.prompt("Record the evidence-based rationale for this decision:");
+          if (!rationale || !rationale.trim()) return;
+          const payload = {
+            queue_artifact: queueRef,
+            decision_artifact_id: "review-" + crypto.randomUUID(),
+            decision_artifact_version: "1.0.0",
+            review_type: reviewType,
+            entry_id: id,
+            source_id: candidate.source_id,
+            decision: option.value,
+            rationale: rationale.trim(),
+          };
+          if (latestDecision) payload.previous_decision_artifact = latestDecision;
+          if (reviewType === "place" && option.value === "approve_anchor") {
+            const distance = window.prompt("Maximum anchor snap distance in metres (1–1000):", "50");
+            if (distance === null) return;
+            const parsed = Number(distance);
+            if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1000) {
+              show($("global-error"), "Snap distance must be greater than 0 and no more than 1000 metres.");
+              return;
+            }
+            payload.max_snap_distance_m = parsed;
+          }
+          button.disabled = true;
+          try {
+            const result = await api("/v1/reviews/decisions", { method:"POST", body:JSON.stringify(payload) });
+            latestDecision = result.decision_artifact;
+            sessionStorage.setItem(storageKey, JSON.stringify(latestDecision));
+            await renderReviewWorkspace(job);
+          } catch (error) {
+            show($("global-error"), error.message);
+          } finally {
+            button.disabled = false;
+          }
+        });
+        actions.append(button);
+      }
+      card.append(actions);
+      item.append(card);
+    }
+    root.append(item);
+  }
+  const readiness = reviewReadiness(queue, reviewType);
+  root.append(reviewElement("p", readiness.ready ? "All entries meet this review gate's recorded requirements." : "Still unresolved: " + readiness.unresolved.join(", "), readiness.ready ? "success" : "muted"));
+  if (latestDecision && readiness.ready) {
+    const resume = reviewElement("button", "Submit review and resume job ↗", "primary");
+    resume.type = "button";
+    resume.addEventListener("click", async () => {
+      if (!window.confirm("Resume this job using the original queue snapshot and the latest immutable decision artifact? Route approval remains separate.")) return;
+      resume.disabled = true;
+      try {
+        await api("/v1/jobs/" + encodeURIComponent(job.job_id) + "/review", {
+          method:"POST",
+          body:JSON.stringify({ queue_artifact:queueRef, decision_artifact:latestDecision }),
+        });
+        sessionStorage.removeItem(storageKey);
+        show($("global-error"), "Review evidence accepted. Job resumption requested.");
+        await loadJob(job.job_id);
+      } catch (error) {
+        show($("global-error"), error.message);
+      } finally {
+        resume.disabled = false;
+      }
+    });
+    root.append(resume);
+  }
+}
+
 async function loadJob(jobId) {
   selectedJobId = jobId;
   clear($("global-error"));
@@ -163,6 +308,7 @@ async function loadJob(jobId) {
     const summary = document.createElement("pre");
     summary.textContent = pretty(job);
     detail.append(summary, renderEvents(eventResult.events || []));
+    await renderReviewWorkspace(job);
     const refs = collectArtifactRefs([job, eventResult.events || []]);
     const artifactList = $("artifact-list");
     artifactList.replaceChildren();
