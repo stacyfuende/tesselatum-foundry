@@ -27,8 +27,9 @@ redirects.
 - Job submission collects the Gazette publication citation, internal
   Foundry route key, origin/destination labels, separate outbound/return text,
   and a 2–50 feature ordered WGS84 Point FeatureCollection with stable IDs.
-  Client-side validation rejects incomplete source text and malformed stop
-  geometry before creating a durable Job.
+  Browser and API preflight validation reject incomplete source text and malformed
+  stop geometry before creating a durable Job. The API preflight is local and
+  does not acquire providers, write Artifacts, or create Runs.
 - The documented Notice 16879 / Route 1 transcription can be loaded as a
   starting example. It is explicitly marked for visual verification; loading
   it does not submit a Job and does not invent stop coordinates.
