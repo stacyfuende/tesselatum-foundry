@@ -566,6 +566,21 @@ def test_unresolved_gazette_place_instruction_survives_reconstruction_and_final_
         request=request, checkpoint=checkpoint,
     )
     checkpoint.update(reconstructed["checkpoint_updates"])
+    candidate_ref = checkpoint["candidate_artifact"]
+    candidate_record = foundry.get_artifact(candidate_ref["artifact_id"], candidate_ref["version"])
+    candidate_document = json.loads(foundry.read_artifact(candidate_record))
+    ledger = candidate_document["metadata"]["gazette_source_instruction_ledger"]
+    assert [item["source_text"] for item in ledger] == [
+        instruction["source_text"]
+        for instruction in queue["route_specification"]["direction"]["instructions"]
+    ]
+    assert ledger[2]["instruction_id"] == "outbound-0002"
+    assert ledger[2]["status"] == "unresolved"
+    assert ledger[2]["resolution"]["source_text"] == "Waithaka"
+    assert candidate_document["metadata"]["unresolved_source_instruction_ids"] == [
+        "outbound-0002",
+    ]
+    assert candidate_document["metadata"]["route_approval_status"] == "not_approved"
     reconstruction_ref = checkpoint["reconstruction_report_artifact"]
     reconstruction_record = foundry.get_artifact(
         reconstruction_ref["artifact_id"], reconstruction_ref["version"],
