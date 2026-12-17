@@ -23,8 +23,10 @@ def restricted_runtime():
     schema = "runtime_rls_" + uuid.uuid4().hex[:12]
     login_role = "f_rt_" + uuid.uuid4().hex[:12]
     app_role = "f_app_" + uuid.uuid4().hex[:12]
+    maintenance_role = "f_maint_" + uuid.uuid4().hex[:12]
     password = uuid.uuid4().hex + uuid.uuid4().hex
     app_password = uuid.uuid4().hex + uuid.uuid4().hex
+    maintenance_password = uuid.uuid4().hex + uuid.uuid4().hex
     root = Path(__file__).resolve().parents[2]
 
     with psycopg.connect(_DSN, autocommit=True) as admin:
@@ -39,6 +41,12 @@ def restricted_runtime():
             sql.SQL("CREATE ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB "
                     "NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}").format(
                 sql.Identifier(app_role), sql.Literal(app_password)
+            )
+        )
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB "
+                    "NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}").format(
+                sql.Identifier(maintenance_role), sql.Literal(maintenance_password)
             )
         )
 
@@ -63,6 +71,7 @@ def restricted_runtime():
             "0014_worker_authenticated_job_read.sql",
             "0015_application_authenticated_job_create.sql",
             "0016_signed_reviewer_resume.sql",
+            "0017_maintenance_expired_lease_quarantine.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -82,6 +91,9 @@ def restricted_runtime():
             sql.SQL("GRANT foundry_reviewer_runtime TO {}").format(sql.Identifier(app_role))
         )
         admin.execute(
+            sql.SQL("GRANT foundry_maintenance_runtime TO {}").format(sql.Identifier(maintenance_role))
+        )
+        admin.execute(
             """
             INSERT INTO foundry_security.runtime_principals
                 (login_role, tenant_id, project_id, worker_id, principal_type, active)
@@ -96,6 +108,14 @@ def restricted_runtime():
             VALUES (%s, 'tenant-a', 'project-a', NULL, 'application', true)
             """,
             (app_role,),
+        )
+        admin.execute(
+            """
+            INSERT INTO foundry_security.runtime_principals
+                (login_role, tenant_id, project_id, worker_id, principal_type, active)
+            VALUES (%s, 'tenant-a', 'project-a', NULL, 'maintenance', true)
+            """,
+            (maintenance_role,),
         )
         admin.execute(
             """
@@ -116,6 +136,12 @@ def restricted_runtime():
         _DSN,
         user=app_role,
         password=app_password,
+        options=f"-c search_path={schema},public",
+    )
+    maintenance_dsn = make_conninfo(
+        _DSN,
+        user=maintenance_role,
+        password=maintenance_password,
         options=f"-c search_path={schema},public",
     )
 
@@ -216,7 +242,7 @@ def restricted_runtime():
                 VALUES ('job:queued', 'job_queued'), ('job:review', 'job_waiting_for_review')
                 """
             )
-        yield runtime_dsn, schema, login_role, app_dsn
+        yield runtime_dsn, schema, login_role, app_dsn, maintenance_dsn
     finally:
         with psycopg.connect(_DSN, autocommit=True) as admin:
             admin.execute(
@@ -228,16 +254,26 @@ def restricted_runtime():
                 (app_role,),
             )
             admin.execute(
+                "DELETE FROM foundry_security.runtime_principals WHERE login_role = %s",
+                (maintenance_role,),
+            )
+            admin.execute(
                 sql.SQL("REVOKE foundry_runtime FROM {}").format(sql.Identifier(login_role))
             )
             admin.execute(
                 sql.SQL("REVOKE foundry_runtime FROM {}").format(sql.Identifier(app_role))
             )
             admin.execute(
+                sql.SQL("REVOKE foundry_maintenance_runtime FROM {}").format(sql.Identifier(maintenance_role))
+            )
+            admin.execute(
                 sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(login_role))
             )
             admin.execute(
                 sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(app_role))
+            )
+            admin.execute(
+                sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(maintenance_role))
             )
             admin.execute(
                 sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
