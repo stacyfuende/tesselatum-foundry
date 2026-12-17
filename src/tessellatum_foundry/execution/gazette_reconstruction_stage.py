@@ -451,7 +451,9 @@ def create_gazette_reconstruction_handler():
         report_document["report_version"] = "1.0.0"
         report_document["route_approval_status"] = "not_approved"
         for direction_result in report_document.get("directions", []):
-            direction_result.pop("geometry", None)
+            # Keep the explicit null for blocked directions in the report;
+            # successful geometry remains in the dedicated candidate Artifact.
+            direction_result["geometry"] = None
         report_record = _store(
             foundry, scope,
             artifact_id=f"gazette-job-{scope.job_id}-{direction_name}-reconstruction-report",
