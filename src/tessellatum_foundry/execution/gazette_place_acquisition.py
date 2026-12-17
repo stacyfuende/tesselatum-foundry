@@ -176,6 +176,10 @@ def create_gazette_place_acquisition_handler(
         ):
             raise ValueError("Parsed route checkpoint does not match its immutable Artifact.")
         names = _place_names(parsed)
+        route = parsed.get("route", {})
+        terminal_names = [route.get("origin"), route.get("destination")]
+        if any(not isinstance(name, str) or not name.strip() for name in terminal_names):
+            raise ValueError("Both named route terminals are required for source-first place discovery.")
         source = request.get("source", {})
         publication = source.get("publication", "") if isinstance(source, dict) else ""
         country_code = (
@@ -191,7 +195,10 @@ def create_gazette_place_acquisition_handler(
         }
         if geocoder_sleep is not None:
             geocoder_options["sleep"] = geocoder_sleep
-        discovery = discover_named_places(names, **geocoder_options)
+        # Geocode only the two terminals. Intermediate place names are searched
+        # together in one route-bounded Overpass request below; this avoids
+        # turning Gazette parsing into bulk geocoding.
+        discovery = discover_named_places(terminal_names, **geocoder_options)
         geocoded_features = discovery.feature_collection["features"]
         primary_by_name = {}
         for feature in geocoded_features:
@@ -225,8 +232,6 @@ def create_gazette_place_acquisition_handler(
                 raise ValueError("Route stop Artifact must declare WGS84 Point geometry.")
             stops = json.loads(foundry.read_artifact(stops_record).decode("utf-8"))
         else:
-            route = parsed.get("route", {})
-            terminal_names = [route.get("origin"), route.get("destination")]
             missing_terminals = [
                 name for name in terminal_names
                 if not isinstance(name, str)
@@ -239,7 +244,7 @@ def create_gazette_place_acquisition_handler(
                     + ". Refine the source text or add a geographic context; coordinates are not required."
                 )
             stop_features = []
-            for index, name in enumerate(names):
+            for index, name in enumerate(terminal_names):
                 feature = primary_by_name.get(" ".join(name.casefold().split()))
                 if feature is None:
                     continue
