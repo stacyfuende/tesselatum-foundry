@@ -34,3 +34,16 @@ redirects.
 ## Staging URL
 
 `https://tessellatum-gazette-reconstruct-smoke.onrender.com/operator/`
+
+
+## Human review workflow
+
+When a job is paused at `road_review` or `place_review`, the detail panel loads the exact queue Artifact referenced by the durable Job checkpoint.
+
+- Road review records `select`, `reject`, or `needs_more_evidence` for an exact candidate in an instruction.
+- Place review records identity selection separately from `approve_anchor`. Anchor approval requires a prior identity selection and records an explicit maximum snap distance (1–1000 metres).
+- Each decision creates a new immutable Artifact. The browser retains only the latest decision Artifact reference in the current tab's session storage so sequential decisions can build on the prior immutable version.
+- The resume action submits the original paused queue reference and latest decision Artifact to the authenticated job review endpoint. The server checks owner scope, checksum, role, queue lineage, reviewer assertion and job state.
+- Road review can resume only after all road instructions are selected. Place review can resume only after every listed place entry has an identity selected and its anchor explicitly approved. Neither action approves the route.
+
+No automatic decisions are made. Each decision requires a rationale, and resumption requires a separate confirmation.
