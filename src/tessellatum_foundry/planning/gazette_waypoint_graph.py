@@ -33,7 +33,7 @@ def reconstruct_waypoint_segments(parsed_route: dict[str, Any], network: dict[st
         }
         for item in snap_result["waypoints"]
     }
-    adjacency, _, feature_count, edge_count, nodes, diagnostics = _make_graph(network, anchor_map)
+    adjacency, _, feature_count, edge_count, nodes, diagnostics, _network_feature_ids = _make_graph(network, anchor_map)
     ordered = sorted(snap_result["waypoints"], key=lambda item: item["instruction_sequence"])
     segments, features = [], []
     for start, end in zip(ordered, ordered[1:]):
@@ -180,7 +180,7 @@ def reconstruct_instruction_waypoint_segments(
         }
         for item in snap_result["waypoints"]
     }
-    adjacency, by_feature, feature_count, edge_count, nodes, diagnostics = _make_graph(network, anchor_map)
+    adjacency, by_feature, feature_count, edge_count, nodes, diagnostics, _network_feature_ids = _make_graph(network, anchor_map)
     snapped = sorted(snap_result["waypoints"], key=lambda item: item["instruction_sequence"])
     segments, features = [], []
     for start, end in zip(snapped, snapped[1:]):
