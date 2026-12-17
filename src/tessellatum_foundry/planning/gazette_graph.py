@@ -923,8 +923,17 @@ def reconstruct_gazette_route(
                     "distance_m": result.get("distance_m"),
                 },
             })
+    successful_direction_count = sum(
+        result.get("geometry") is not None for result in results
+    )
+    if successful_direction_count == 0:
+        route_status = "no_complete_candidate"
+    elif successful_direction_count < len(results):
+        route_status = "partial_candidate_needs_review"
+    else:
+        route_status = "candidate_needs_review"
     return {
-        "status": "candidate_needs_review" if features else "no_complete_candidate",
+        "status": route_status,
         "route_id": parsed_route["route"].get("route_id"),
         "route": parsed_route["route"],
         "source": parsed_route.get("source", {}),
