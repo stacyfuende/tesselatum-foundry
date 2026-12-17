@@ -27,6 +27,7 @@ def bundle():
     start_a = text.index("Kikuyu Town")
     start_b = text.index("Eastleigh Section 3")
     start_c = text.index("-1.2345, 36.8219")
+    relation_start = text.index("from Kikuyu Town")
     line_2_end = text.index("\n", start_a)
     line_3_end = text.index("\n", start_c)
     schematic = {
@@ -75,7 +76,7 @@ def bundle():
         "relationships": [
             {"relationship_id": "rel-1", "predicate": "routes_to",
              "source_entity_id": "entity-1", "target_entity_id": "entity-2",
-             "evidence": {"line_start": 2, "line_end": 2, "char_start": start_a,
+             "evidence": {"line_start": 2, "line_end": 2, "char_start": relation_start,
                           "char_end": line_2_end}, "status": "candidate"},
         ],
         "spatial_references": [
@@ -115,7 +116,8 @@ def test_source_schematic_persists_artifacts_and_typed_evidence_lineage(tmp_path
 
     assert result["status"] == "stored_for_review"
     assert result["counts"] == {
-        "observations": 3, "entities": 2, "relationships": 1, "conflicts": 0
+        "observations": 4, "source_observations": 3, "relationship_assertions": 1,
+        "entities": 2, "relationships": 1, "conflicts": 0
     }
     assert source["payload"]["licence"] == "not_declared"
     assert acquisition["source_ref"] == result["source"]
@@ -129,7 +131,9 @@ def test_source_schematic_persists_artifacts_and_typed_evidence_lineage(tmp_path
     assert claim["payload"]["proposition"] == (
         "Source text describes Kikuyu Town routes_to Eastleigh Section 3."
     )
-    assert claim["payload"]["supporting_observation_refs"] == result["evidence"]["observations"][:2]
+    assert claim["payload"]["supporting_observation_refs"] == [
+        *result["evidence"]["observations"][:2], result["evidence"]["observations"][3]
+    ]
     assert foundry.read_artifact(text_artifact).decode("utf-8") == bundle()["extracted_text"]
     assert json.loads(foundry.read_artifact(schematic_artifact))["schema_version"] == "0.1.0"
 
@@ -242,5 +246,5 @@ def test_source_schematic_validates_browser_utf16_offsets_with_supplementary_uni
         observation["evidence"]["char_end"] += 3
 
     result = persist_source_schematic(LocalFoundry(tmp_path / "foundry"), request)
-    assert result["counts"]["observations"] == 3
+    assert result["counts"]["observations"] == 4
     assert result["status"] == "stored_for_review"
