@@ -103,6 +103,7 @@ def test_owner_console_is_same_origin_and_exposes_only_public_auth_config(monkey
             assert "/review" in script
             assert "previous_decision_artifact" in script
             assert "gazette-publication" in html
+            assert "gazette-route-number" in html
             assert "outbound-text" in html
             assert "stops-geojson" in html
             assert "parseStopsGeoJSON" in script
