@@ -16,10 +16,6 @@ BEGIN
     END IF;
 END
 $$;
-ALTER ROLE foundry_reconciliation_function_owner NOLOGIN NOSUPERUSER NOCREATEDB
-    NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
-ALTER ROLE foundry_reconciliation_runtime NOLOGIN NOSUPERUSER NOCREATEDB
-    NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 
 CREATE TABLE IF NOT EXISTS foundry_security.reconciliation_assertion_keys (
     key_id text PRIMARY KEY,
@@ -188,3 +184,19 @@ $function$
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO foundry_reconciliation_runtime', target_schema);
 END
 $migration$;
+
+
+-- Managed Supabase does not permit ALTER ROLE here. CREATE ROLE sets these
+-- attributes; reject any pre-existing role that does not already meet them.
+DO $role_check$
+DECLARE role_state record;
+BEGIN
+    FOR role_state IN SELECT * FROM pg_roles WHERE rolname IN ('foundry_reconciliation_function_owner','foundry_reconciliation_runtime') LOOP
+        IF role_state.rolcanlogin OR role_state.rolsuper OR role_state.rolcreatedb
+           OR role_state.rolcreaterole OR role_state.rolinherit
+           OR role_state.rolreplication OR role_state.rolbypassrls THEN
+            RAISE EXCEPTION '% must remain a restricted NOLOGIN role', role_state.rolname;
+        END IF;
+    END LOOP;
+END
+$role_check$;
