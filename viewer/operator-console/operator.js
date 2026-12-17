@@ -100,14 +100,21 @@ function collectArtifactRefs(value, found = new Map(), seen = new Set()) {
 async function loadArtifact(reference, button) {
   button.disabled = true;
   try {
-    const response = await api("/v1/artifacts/" + encodeURIComponent(reference.artifact_id) + "/" + encodeURIComponent(reference.version) + "/content");
+    const response = await fetch("/v1/artifacts/" + encodeURIComponent(reference.artifact_id) + "/" + encodeURIComponent(reference.version) + "/content", {
+      headers: { Authorization: "Bearer " + session.access_token },
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(apiError(payload, "Artifact download failed (" + response.status + ")."));
+    }
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = reference.artifact_id.replace(/[^A-Za-z0-9._-]/g, "_") + "-" + reference.version + ".json";
     anchor.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
     show($("global-error"), error.message);
   } finally {
@@ -129,12 +136,9 @@ function renderEvents(events) {
     const time = document.createElement("time");
     time.textContent = safeText(event.created_at || event.occurred_at);
     item.append(title, time);
-    const detail = event.detail || event.payload || event.data;
-    if (detail && typeof detail === "object") {
-      const pre = document.createElement("pre");
-      pre.textContent = pretty(detail);
-      item.append(pre);
-    }
+    const pre = document.createElement("pre");
+    pre.textContent = pretty(event);
+    item.append(pre);
     section.append(item);
   }
   return section;
