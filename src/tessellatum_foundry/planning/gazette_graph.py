@@ -149,6 +149,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
 
     if not source_lines:
         raise GazetteGraphError("Network contains no LineString or MultiLineString features.")
+    network_feature_ids = {feature_id for feature_id, *_ in source_lines}
     lon0 = sum(c[0] for c in all_coords) / len(all_coords)
     lat0 = sum(c[1] for c in all_coords) / len(all_coords)
     if max(c[0] for c in all_coords) - min(c[0] for c in all_coords) > 5 or max(c[1] for c in all_coords) - min(c[1] for c in all_coords) > 5:
@@ -520,6 +521,8 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                     "matched_roads_restricted_for_bus_access"
                     if restricted_candidates
                     else "matched_roads_have_no_traversable_edges"
+                    if any(feature_id in network_feature_ids for feature_id in feature_ids)
+                    else "disconnected_road_sequence"
                 ),
                 "geometry": None,
                 "gaps": [{"after_instruction_sequence": road_instructions[layer_index - 1].get("sequence") if layer_index else None,
