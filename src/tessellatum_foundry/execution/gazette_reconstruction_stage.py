@@ -342,6 +342,47 @@ def create_gazette_reconstruction_handler():
             "road_candidate_only_non_road_instructions_unresolved"
             if unresolved_non_road else "all_instruction_types_resolved_before_network_validation"
         )
+
+        # Keep the source's complete instruction ledger beside the geometry so
+        # downstream review tools do not have to reconstruct missing context
+        # from a report. This is descriptive provenance, never route geometry.
+        unresolved_ids = set(unresolved_non_road)
+        non_road_records = {
+            item.get("instruction_id"): item
+            for item in road_queue.get("non_road_instructions", [])
+            if isinstance(item, dict) and isinstance(item.get("instruction_id"), str)
+        }
+        instruction_ledger = []
+        for sequence, instruction in enumerate(direction.get("instructions", [])):
+            instruction_id = f"{direction_name}-{sequence:04d}"
+            is_unresolved = instruction_id in unresolved_ids
+            source_text = instruction.get("source_text")
+            instruction_ledger.append({
+                "instruction_id": instruction_id,
+                "sequence": sequence,
+                "instruction_type": instruction.get("instruction_type"),
+                "source_text": source_text,
+                "normalized_text": instruction.get("normalized_text"),
+                "status": "unresolved" if is_unresolved else (
+                    "road_feature_selected" if instruction.get("instruction_type") == "road"
+                    else "place_anchor_approved"
+                ),
+                "resolution": (
+                    non_road_records.get(instruction_id)
+                    if is_unresolved else None
+                ),
+            })
+        candidate_document = result.get("candidate_geometry")
+        if not isinstance(candidate_document, dict) or candidate_document.get("type") != "FeatureCollection":
+            raise GazetteReconstructionStageError("Reconstruction did not produce a GeoJSON FeatureCollection.")
+        candidate_document["metadata"] = {
+            **(candidate_document.get("metadata") or {}),
+            "gazette_source_instruction_ledger": instruction_ledger,
+            "unresolved_source_instruction_ids": sorted(unresolved_ids),
+            "completeness_status": result["completeness_status"],
+            "route_approval_status": "not_approved",
+            "note": "Instruction ledger is source provenance; unresolved instructions are not represented as inferred geometry.",
+        }
         result["review_requirements"] = list(result.get("review_requirements", [])) + [
             "Analyst-selected road features constrain this candidate; they do not prove legal bus access or Gazette conformity.",
             "Unresolved landmarks, junctions or termini are retained as explicit completeness gaps.",
