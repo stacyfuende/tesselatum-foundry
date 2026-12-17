@@ -102,7 +102,7 @@ def _model(first, second, second_predicate: str = "connects_to"):
     def relationship_evidence(sentence):
         source_text = "ROUTE NOTES\n" + sentence + "\n"
         relationship_start = source_text.index("Kikuyu Town")
-        relationship_end = source_text.index("\\n", relationship_start)
+        relationship_end = source_text.index("\n", relationship_start)
         return {
             "line_start": 2, "line_end": 2,
             "char_start": relationship_start, "char_end": relationship_end,
