@@ -32,7 +32,7 @@ The intended configuration names are:
 - `FOUNDRY_DATABASE_URL`: application/control-plane connection only.
 - `FOUNDRY_WORKER_DATABASE_URL`: worker connection only.
 - `foundry_reviewer_runtime` is a separate `NOLOGIN` capability role; membership is limited to the authenticated application DB login when the signed-reviewer feature is configured. The signing secret and matching database key are not created by migrations.
-- `foundry_maintenance_runtime` is a separate `NOLOGIN` capability role; its dedicated login mapping and role membership must be provisioned independently. The maintenance function never requeues or replays work; it quarantines expired in-progress effects and fails the expired Job for human follow-up.
+- `foundry_maintenance_runtime` is a separate `NOLOGIN` capability role; its dedicated login mapping and role membership must be provisioned independently. The maintenance function never requeues or replays work; it quarantines every in-progress effect attached to an expired parent Job (even if the effect's own lease has not elapsed) and fails the Job for human follow-up.
 - Analyst reconciliation remains disabled pending its own implementation and tests.
 
 Both database credentials are server-side secrets. Neither is exposed to browsers, public logs, health responses, or API payloads. Runtime logins remain non-owner, non-superuser, non-BYPASSRLS roles.
