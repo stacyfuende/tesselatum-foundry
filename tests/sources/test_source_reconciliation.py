@@ -99,14 +99,23 @@ def _model(first, second, second_predicate: str = "connects_to"):
             ],
         },
     ]
+    source_text = "ROUTE NOTES\\nKikuyu Town connects to Eastleigh Section 3.\\n"
+    relationship_start = source_text.index("Kikuyu Town connects")
+    relationship_end = source_text.index("\\n", relationship_start)
+    evidence = {
+        "line_start": 2, "line_end": 2,
+        "char_start": relationship_start, "char_end": relationship_end,
+    }
     relationships = [
         {
             "relationship_id": "reconciled-rel-1", "predicate": "connects_to",
+            "evidence": evidence,
             "source_entity_id": "reconciled-entity-1", "target_entity_id": "reconciled-entity-2",
             "source_id": "source-1", "source_relationship_id": "rel-1",
         },
         {
             "relationship_id": "reconciled-rel-2", "predicate": second_predicate,
+            "evidence": evidence,
             "source_entity_id": "reconciled-entity-1", "target_entity_id": "reconciled-entity-2",
             "source_id": "source-2", "source_relationship_id": "rel-1",
         },
