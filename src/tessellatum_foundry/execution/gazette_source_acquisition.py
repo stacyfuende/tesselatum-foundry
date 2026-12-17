@@ -201,10 +201,24 @@ def create_gazette_source_acquisition_handler(
             for feature in named_extract.feature_collection.get("features", []):
                 osm_id = feature.get("properties", {}).get("osm_id")
                 if osm_id in by_osm_id:
-                    by_osm_id[osm_id]["properties"]["gazette_name_candidate"] = True
+                    existing_properties = by_osm_id[osm_id]["properties"]
+                    incoming_properties = feature.get("properties", {})
+                    if incoming_properties.get("gazette_name_candidate") is True:
+                        existing_properties["gazette_name_candidate"] = True
+                        existing_properties["gazette_name_candidate_status"] = "unreviewed"
+                    if incoming_properties.get("restriction_member_support") is True:
+                        existing_properties["restriction_member_support"] = True
                 else:
                     extract.feature_collection["features"].append(feature)
                     by_osm_id[osm_id] = feature
+            existing_relation_ids = {
+                relation.get("id") for relation in extract.restriction_relations
+                if isinstance(relation, dict)
+            }
+            extract.restriction_relations.extend(
+                relation for relation in named_extract.restriction_relations
+                if isinstance(relation, dict) and relation.get("id") not in existing_relation_ids
+            )
         rights = {
             "license_id": "ODbL-1.0",
             "attribution": acquisition["attribution"],
@@ -224,7 +238,8 @@ def create_gazette_source_acquisition_handler(
             "query_sha256": acquisition["query_sha256"],
             "requested_osm_way_ids": acquisition["requested_osm_way_ids"],
             "gazette_named_road_names": road_names,
-            "gazette_named_road_candidate_count": len(named_extract.feature_collection["features"]) if named_extract else 0,
+            "gazette_named_road_candidate_count": len(named_extract.acquisition["candidate_osm_way_ids"]) if named_extract else 0,
+            "gazette_named_road_restriction_relation_count": named_extract.acquisition["restriction_relation_count"] if named_extract else 0,
         }
         raw_bundle = _canonical_json({
             "provider_route_way_acquisition": json.loads(extract.raw_response.decode("utf-8")),
@@ -329,7 +344,8 @@ def create_gazette_source_acquisition_handler(
                     "missing_way_ids": acquisition["missing_osm_way_ids"],
                     "restriction_relation_count": acquisition["restriction_relation_count"],
                     "gazette_named_road_names": road_names,
-                    "gazette_named_road_candidate_count": len(named_extract.feature_collection["features"]) if named_extract else 0,
+                    "gazette_named_road_candidate_count": len(named_extract.acquisition["candidate_osm_way_ids"]) if named_extract else 0,
+                    "gazette_named_road_restriction_relation_count": named_extract.acquisition["restriction_relation_count"] if named_extract else 0,
                     "gazette_named_road_acquisition_id": named_extract.acquisition["acquisition_id"] if named_extract else None,
                     "status": "acquired_not_network_approved",
                 },
