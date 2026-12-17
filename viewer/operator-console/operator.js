@@ -2,7 +2,11 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const $ = (id) => document.getElementById(id);
 const configResponse = await fetch("/operator-config", { cache: "no-store" });
-if (!configResponse.ok) throw new Error("Operator sign-in configuration is unavailable.");
+if (!configResponse.ok) {
+  show($("login-error"), "Owner sign-in is not configured on this staging service yet.");
+  $("sign-in").disabled = true;
+  throw new Error("Operator sign-in configuration is unavailable.");
+}
 const config = await configResponse.json();
 const supabase = createClient(config.supabase_url, config.publishable_key, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" },
