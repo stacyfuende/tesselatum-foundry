@@ -14,10 +14,15 @@ $$;
 GRANT USAGE, CREATE ON SCHEMA foundry_security TO foundry_security_owner;
 GRANT SELECT ON foundry_security.runtime_principals TO foundry_security_owner;
 
+-- Supabase's migration connection is postgres but is not a superuser. Grant
+-- it temporary SET ROLE membership solely for the ownership transfer.
+GRANT foundry_security_owner TO postgres;
+
 ALTER FUNCTION foundry_security.current_tenant_id() OWNER TO foundry_security_owner;
 ALTER FUNCTION foundry_security.current_project_id() OWNER TO foundry_security_owner;
 ALTER FUNCTION foundry_security.current_principal_type() OWNER TO foundry_security_owner;
 ALTER FUNCTION foundry_security.current_worker_id() OWNER TO foundry_security_owner;
+REVOKE foundry_security_owner FROM postgres;
 
 REVOKE ALL ON FUNCTION foundry_security.current_tenant_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION foundry_security.current_project_id() FROM PUBLIC;
