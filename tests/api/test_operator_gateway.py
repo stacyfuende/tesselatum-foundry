@@ -9,7 +9,10 @@ from tessellatum_foundry.api.operator_gateway import (
 def test_operator_gateway_routes_only_supported_method_path_pairs():
     assert _upstream_for("GET", "/v1/jobs") == "jobs"
     assert _upstream_for("GET", "/v1/jobs/job-123") == "jobs"
+    assert _upstream_for("GET", "/v1/jobs/job%3A123") == "jobs"
     assert _upstream_for("GET", "/v1/jobs/job-123/events") == "jobs"
+    assert _upstream_for("GET", "/v1/jobs/job%2Fother") is None
+    assert _upstream_for("GET", "/v1/jobs/job%5Cother") is None
     assert _upstream_for("GET", "/v1/jobs/../events") is None
     assert _upstream_for("GET", "/v1/jobs/./events") is None
     assert _upstream_for("POST", "/v1/jobs/../review") is None
