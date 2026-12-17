@@ -291,7 +291,8 @@ def create_jobs_server(
                         b"Connection: close\r\n"
                         b"Retry-After: 2\r\n"
                         b"Content-Length: 0\r\n\r\n"
-                    )                except OSError:
+                    )
+                except OSError:
                     pass
                 self.shutdown_request(request)
                 return
