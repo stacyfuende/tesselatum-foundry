@@ -1041,6 +1041,7 @@ def test_analyst_reconciliation_requires_signed_evidence_and_is_single_use(restr
         assert resolved["status"] == "succeeded"
         assert resolved["resolved_by"] == "https://identity.example.test|analyst-17"
         assert resolved["reconciliation_evidence"]["artifact_id"] == "artifact:proof"
+        app.commit()
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             app.execute(
                 "SELECT foundry_resolve_stage_effect_reconciliation(%s)", (assertion,)
