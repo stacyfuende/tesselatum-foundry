@@ -245,6 +245,9 @@ def test_source_schematic_validates_browser_utf16_offsets_with_supplementary_uni
     for observation in request["schematic"]["observations"]:
         observation["evidence"]["char_start"] += 3
         observation["evidence"]["char_end"] += 3
+    for relationship in request["schematic"]["relationships"]:
+        relationship["evidence"]["char_start"] += 3
+        relationship["evidence"]["char_end"] += 3
 
     result = persist_source_schematic(LocalFoundry(tmp_path / "foundry"), request)
     assert result["counts"]["observations"] == 4
