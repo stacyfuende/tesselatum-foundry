@@ -146,14 +146,19 @@ def _validate_observations(source_text: str, schematic: dict[str, Any]) -> None:
             raise SourceSchematicError(f"Entity {entity_id} must reference existing observations.")
         entity_ids.add(entity_id)
 
+    relationship_ids: set[str] = set()
     for relationship in relationships:
         if (
             not isinstance(relationship, dict)
             or relationship.get("source_entity_id") not in entity_ids
             or relationship.get("target_entity_id") not in entity_ids
             or not isinstance(relationship.get("predicate"), str)
+            or not isinstance(relationship.get("relationship_id"), str)
+            or not relationship.get("relationship_id")
+            or relationship.get("relationship_id") in relationship_ids
         ):
-            raise SourceSchematicError("Every relationship must connect two existing entities.")
+            raise SourceSchematicError("Every relationship must have a unique ID and connect two existing entities.")
+        relationship_ids.add(relationship["relationship_id"])
         evidence = relationship.get("evidence")
         if not isinstance(evidence, dict):
             raise SourceSchematicError("Every relationship requires a source evidence locator.")
