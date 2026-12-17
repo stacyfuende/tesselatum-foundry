@@ -12,7 +12,7 @@ import math
 import urllib.parse
 import urllib.request
 import time
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -22,6 +22,8 @@ DEFAULT_USER_AGENT = "TessellatumFoundry/0.1 (https://github.com/Tessellatum-Inc
 MAX_PLACE_NAMES = 30
 MAX_CANDIDATES_PER_NAME = 8
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+_CACHE_TTL_SECONDS = 24 * 60 * 60
+_PROCESS_CACHE: dict[str, tuple[float, bytes]] = {}
 
 
 class NominatimAcquisitionError(RuntimeError):
@@ -149,6 +151,7 @@ def discover_named_places(
     retrieved_at: datetime | None = None,
     min_request_interval: float = 1.1,
     sleep: Callable[[float], None] = time.sleep,
+    cache: MutableMapping[str, tuple[float, bytes]] | None = None,
 ) -> PlaceDiscovery:
     """Look up a small set of named places and preserve all ranked candidates.
 
@@ -169,17 +172,29 @@ def discover_named_places(
     if isinstance(min_request_interval, bool) or not isinstance(min_request_interval, (int, float)) or min_request_interval < 1.0:
         raise ValueError("Nominatim requests must be spaced at least one second apart.")
     requester = transport or _http_transport
+    response_cache = cache if cache is not None else _PROCESS_CACHE
     raw_responses: list[dict[str, Any]] = []
     features: list[dict[str, Any]] = []
     unresolved: list[str] = []
-    for index, name in enumerate(clean_names):
-        if index:
-            sleep(float(min_request_interval))
+    last_request_at: float | None = None
+    for name in clean_names:
         url = build_search_url(name, country_codes=country_codes, endpoint=endpoint)
-        try:
-            raw = requester(url, float(timeout), user_agent)
-        except Exception as error:
-            raise NominatimAcquisitionError("Nominatim place lookup failed.") from error
+        cached = response_cache.get(url)
+        now = time.monotonic()
+        if cached and now - cached[0] <= _CACHE_TTL_SECONDS:
+            raw = cached[1]
+        else:
+            if last_request_at is not None:
+                wait = float(min_request_interval) - (now - last_request_at)
+                if wait > 0:
+                    sleep(wait)
+            try:
+                raw = requester(url, float(timeout), user_agent)
+            except Exception as error:
+                raise NominatimAcquisitionError("Nominatim place lookup failed.") from error
+            last_request_at = time.monotonic()
+            if isinstance(raw, bytes) and len(raw) <= MAX_RESPONSE_BYTES:
+                response_cache[url] = (last_request_at, raw)
         if not isinstance(raw, bytes) or len(raw) > MAX_RESPONSE_BYTES:
             raise NominatimAcquisitionError("Nominatim response is missing or exceeds the size limit.")
         try:
