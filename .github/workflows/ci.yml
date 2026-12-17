@@ -50,6 +50,8 @@ jobs:
           python -m venv --system-site-packages /tmp/foundry-wheel-env
           /tmp/foundry-wheel-env/bin/pip install --no-deps .
           (cd /tmp && /tmp/foundry-wheel-env/bin/python "$GITHUB_WORKSPACE/scripts/check_installed_data.py")
+      - name: Check owner console JavaScript module syntax
+        run: node --input-type=module --check < viewer/operator-console/operator.js
       - name: Lint
         run: ruff check .
       - name: Validate schemas and fixtures
