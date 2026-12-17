@@ -12,7 +12,7 @@ from tessellatum_foundry.sources.source_reconciliation import (
 from tessellatum_foundry.sources.source_schematic import persist_source_schematic
 
 
-def _bundle(file_name: str):
+def _bundle(file_name: str, predicate: str = "connects_to"):
     text = "ROUTE NOTES\nKikuyu Town connects to Eastleigh Section 3.\n"
     line_start = text.index("Kikuyu Town")
     line_end = text.index("\n", line_start)
@@ -55,7 +55,7 @@ def _bundle(file_name: str):
                  "observation_ids": ["obs-2"]},
             ],
             "relationships": [{
-                "relationship_id": "rel-1", "predicate": "connects_to",
+                "relationship_id": "rel-1", "predicate": predicate,
                 "source_entity_id": "entity-1", "target_entity_id": "entity-2",
                 "evidence": {"line_start": 2, "line_end": 2,
                              "char_start": relationship_start, "char_end": line_end},
@@ -71,11 +71,11 @@ def _ref(result):
     return {"artifact_id": artifact["artifact_id"], "version": artifact["version"]}
 
 
-def _source(foundry, file_name: str, actor: str):
-    return persist_source_schematic(foundry, _bundle(file_name), created_by=actor)
+def _source(foundry, file_name: str, actor: str, predicate: str = "connects_to"):
+    return persist_source_schematic(foundry, _bundle(file_name, predicate), created_by=actor)
 
 
-def _model(first, second):
+def _model(first, second, second_predicate: str = "connects_to"):
     first_ref, second_ref = _ref(first), _ref(second)
     sources = [
         {**first_ref, "source_id": "source-1", "file_name": "first.txt", "media_type": "text/plain"},
@@ -106,7 +106,7 @@ def _model(first, second):
             "source_id": "source-1", "source_relationship_id": "rel-1",
         },
         {
-            "relationship_id": "reconciled-rel-2", "predicate": "connects_to",
+            "relationship_id": "reconciled-rel-2", "predicate": second_predicate,
             "source_entity_id": "reconciled-entity-1", "target_entity_id": "reconciled-entity-2",
             "source_id": "source-2", "source_relationship_id": "rel-1",
         },
@@ -269,9 +269,8 @@ def test_reconciliation_preserves_conflicting_source_relationships(tmp_path: Pat
 
     foundry = LocalFoundry(tmp_path / "foundry")
     first = _source(foundry, "first.txt", "actor-one")
-    second = _source(foundry, "second.txt", "actor-one")
-    model = _model(first, second)
-    model["relationships"][1]["predicate"] = "adjacent_to"
+    second = _source(foundry, "second.txt", "actor-one", "adjacent_to")
+    model = _model(first, second, "adjacent_to")
     model["conflicts"] = [{
         "conflict_id": "conflict-1",
         "conflict_type": "inconsistent_relationship_claims",
