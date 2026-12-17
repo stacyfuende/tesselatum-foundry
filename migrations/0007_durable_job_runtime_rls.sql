@@ -9,8 +9,6 @@ BEGIN
     END IF;
 END
 $$;
-ALTER ROLE foundry_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
-    NOINHERIT NOREPLICATION NOBYPASSRLS;
 
 CREATE SCHEMA IF NOT EXISTS foundry_security;
 REVOKE ALL ON SCHEMA foundry_security FROM PUBLIC;
@@ -91,3 +89,19 @@ CREATE POLICY foundry_stage_effects_runtime_tenant_scope ON foundry_stage_effect
 -- Read-only grants are intentional at this stage. Mutations remain denied until
 -- worker-authenticated, narrowly scoped database operations are installed.
 GRANT SELECT ON foundry_jobs, foundry_job_events, foundry_stage_effects TO foundry_runtime;
+
+
+-- Managed Supabase does not permit ALTER ROLE here. CREATE ROLE sets these
+-- attributes; reject any pre-existing role that does not already meet them.
+DO $role_check$
+DECLARE role_state record;
+BEGIN
+    FOR role_state IN SELECT * FROM pg_roles WHERE rolname IN ('foundry_runtime') LOOP
+        IF role_state.rolcanlogin OR role_state.rolsuper OR role_state.rolcreatedb
+           OR role_state.rolcreaterole OR role_state.rolinherit
+           OR role_state.rolreplication OR role_state.rolbypassrls THEN
+            RAISE EXCEPTION '% must remain a restricted NOLOGIN role', role_state.rolname;
+        END IF;
+    END LOOP;
+END
+$role_check$;
