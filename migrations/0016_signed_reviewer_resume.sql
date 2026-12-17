@@ -244,7 +244,7 @@ BEGIN
             decision_field, decision_ref,
             'next_stage', next_stage,
             'review_resume', jsonb_build_object(
-                'reviewer_subject', claims->>'iss' || '|' || claims->>'sub',
+                'reviewer_subject', (claims->>'iss') || '|' || (claims->>'sub'),
                 'reviewed_queue_artifact', queue_ref
             )
         );
