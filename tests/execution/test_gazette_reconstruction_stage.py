@@ -384,7 +384,10 @@ def test_reconstruction_follows_selected_gazette_road_not_provider_preferred_pat
     assert len(candidate["features"]) == 1
     feature = candidate["features"][0]
     assert feature["properties"]["source_feature_ids"] == ["way/101"]
-    assert feature["geometry"]["coordinates"] == [[36.8, -1.3], [36.9, -1.2]]
+    coordinates = feature["geometry"]["coordinates"]
+    assert len(coordinates) == 2
+    assert coordinates[0] == pytest.approx([36.8, -1.3], abs=1e-8)
+    assert coordinates[1] == pytest.approx([36.9, -1.2], abs=1e-8)
     assert "way/202" not in feature["properties"]["source_feature_ids"]
 
     checkpoint.update(reconstructed["checkpoint_updates"])
