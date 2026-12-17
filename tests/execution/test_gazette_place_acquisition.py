@@ -451,7 +451,7 @@ def test_gazette_text_to_place_review_keeps_discovery_provisional_and_ordered():
             "origin": "Kikuyu Town",
             "destination": "Eastleigh Section 3",
         },
-        "outbound_text": "Waiyaki Way, Waithaka Junction",
+        "outbound_text": "Waiyaki Way, Waithaka",
     }
     parsed = parse_gazette_route(
         source=request["source"],
@@ -460,7 +460,7 @@ def test_gazette_text_to_place_review_keeps_discovery_provisional_and_ordered():
     )
     assert parsed["directions"][0]["source_text"] == request["outbound_text"]
     assert [item["source_text"] for item in parsed["directions"][0]["instructions"]] == [
-        "Waiyaki Way", "Waithaka Junction",
+        "Waiyaki Way", "Waithaka",
     ]
 
     core = create_gazette_core_stage_handlers()
@@ -504,7 +504,7 @@ def test_gazette_text_to_place_review_keeps_discovery_provisional_and_ordered():
     stops_record = foundry.get_artifact(stops_ref["artifact_id"], stops_ref["version"])
     stops = json.loads(foundry.read_artifact(stops_record))
     assert [item["properties"]["name"] for item in stops["features"]] == [
-        "Kikuyu Town", "Waithaka Junction", "Eastleigh Section 3",
+        "Kikuyu Town", "Waithaka", "Eastleigh Section 3",
     ]
     assert [item["properties"]["sequence"] for item in stops["features"]] == [0, 1, 2]
     assert all(item["properties"]["candidate_status"] == "provisional_unreviewed"
