@@ -13,9 +13,9 @@ from tessellatum_foundry.sources.source_schematic import persist_source_schemati
 
 
 def _bundle(file_name: str):
-    text = "ROUTE NOTES\\nKikuyu Town connects to Eastleigh Section 3.\\n"
+    text = "ROUTE NOTES\nKikuyu Town connects to Eastleigh Section 3.\n"
     line_start = text.index("Kikuyu Town")
-    line_end = text.index("\\n", line_start)
+    line_end = text.index("\n", line_start)
     first_start = text.index("Kikuyu Town")
     second_start = text.index("Eastleigh Section 3")
     relationship_start = text.index("Kikuyu Town connects")
