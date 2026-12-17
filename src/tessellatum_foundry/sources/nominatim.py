@@ -172,7 +172,7 @@ def discover_named_places(
     if isinstance(min_request_interval, bool) or not isinstance(min_request_interval, (int, float)) or min_request_interval < 1.0:
         raise ValueError("Nominatim requests must be spaced at least one second apart.")
     requester = transport or _http_transport
-    response_cache = cache if cache is not None else _PROCESS_CACHE
+    response_cache = cache if cache is not None else (_PROCESS_CACHE if transport is None else {})
     raw_responses: list[dict[str, Any]] = []
     features: list[dict[str, Any]] = []
     unresolved: list[str] = []
