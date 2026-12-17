@@ -173,11 +173,11 @@ def _validate_observations(source_text: str, schematic: dict[str, Any]) -> None:
         ):
             raise SourceSchematicError("A relationship has an invalid source evidence locator.")
         start_index, end_index = offset_map[start], offset_map[end]
-        line_end = source_text.find("\\n", start_index)
+        line_end = source_text.find("\n", start_index)
         if line_end < 0:
             line_end = len(source_text)
         if (
-            source_text.count("\\n", 0, start_index) + 1 != line
+            source_text.count("\n", 0, start_index) + 1 != line
             or end_index != line_end
             or "from" not in source_text[start_index:end_index].lower()
         ):
