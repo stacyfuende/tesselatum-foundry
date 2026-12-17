@@ -179,7 +179,6 @@ def _validate_observations(source_text: str, schematic: dict[str, Any]) -> None:
         if (
             source_text.count("\n", 0, start_index) + 1 != line
             or end_index != line_end
-            or "from" not in source_text[start_index:end_index].lower()
         ):
             raise SourceSchematicError("A relationship locator does not match its cited source line.")
 
