@@ -61,6 +61,10 @@ from tessellatum_foundry.sources.source_schematic import (
     SourceSchematicError,
     persist_source_schematic,
 )
+from tessellatum_foundry.sources.source_reconciliation import (
+    SourceReconciliationError,
+    persist_source_reconciliation,
+)
 from tessellatum_foundry.planning.gazette_validation import (
     GazetteValidationError,
     build_place_anchor_graph_input,
@@ -664,6 +668,7 @@ def create_server(
                         "osm_acquisition": {"method": "POST", "path": "/v1/sources/openstreetmap/acquisitions", "authentication": "Bearer token required", "max_bbox_area_degrees": 0.25, "max_bbox_span_degrees": 0.5},
                         "osm_route_ways": {"method": "POST", "path": "/v1/sources/openstreetmap/route-ways", "authentication": "Bearer token required", "max_way_ids": 500},
                         "source_schematic_ingest": {"method": "POST", "path": "/v1/sources/schematics", "authentication": "Bearer token required", "max_bytes": _MAX_BODY_BYTES, "description": "Store extracted source text, draft spatial schematic and source-linked evidence records."},
+                        "source_reconciliation_ingest": {"method": "POST", "path": "/v1/sources/reconciliations", "authentication": "Bearer token required", "max_bytes": _MAX_BODY_BYTES, "description": "Store an immutable cross-source candidate reconciliation linked to actor-owned source schematic Artifacts."},
                     },
                     "note": "This is an API service, not a browser application. POST endpoints require JSON and service credentials.",
                 })
@@ -724,6 +729,7 @@ def create_server(
                 "/v1/sources/openstreetmap/acquisitions",
                 "/v1/sources/openstreetmap/route-ways",
                 "/v1/sources/schematics",
+                "/v1/sources/reconciliations",
             }:
                 self._json(404, {"error": {"code": "not_found", "message": "Endpoint not found."}})
                 return
@@ -937,6 +943,32 @@ def create_server(
                     self._json(422, {"error": {"code": "source_schematic_rejected", "message": str(error)}})
                 except (ValueError, TypeError, KeyError) as error:
                     self._json(422, {"error": {"code": "source_schematic_rejected", "message": str(error)}})
+                return
+            if endpoint == "/v1/sources/reconciliations":
+                try:
+                    if not isinstance(request, dict) or set(request) != {
+                        "actor_id", "sources", "reconciliation"
+                    }:
+                        raise SourceReconciliationError(
+                            "Request must include the authenticated actor_id, sources and reconciliation."
+                        )
+                    actor_id = request.get("actor_id")
+                    if (
+                        not isinstance(actor_id, str) or not actor_id.strip()
+                        or len(actor_id) > 255
+                        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,255}", actor_id)
+                    ):
+                        raise SourceReconciliationError("actor_id must be a valid authenticated identity.")
+                    result = persist_source_reconciliation(
+                        foundry,
+                        {"sources": request["sources"], "reconciliation": request["reconciliation"]},
+                        created_by=actor_id,
+                    )
+                    self._json(201 if result["created"] else 200, result)
+                except SourceReconciliationError as error:
+                    self._json(422, {"error": {"code": "source_reconciliation_rejected", "message": str(error)}})
+                except (ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "source_reconciliation_rejected", "message": str(error)}})
                 return
             if endpoint == "/v1/network/gazette/places/reviews/create":
                 if not isinstance(request, dict) or set(request) != {"parsed_route", "gazetteer_artifact"}:
