@@ -58,6 +58,11 @@ def _upstream_for(method: str, path: str) -> str | None:
             and _SAFE_ID.fullmatch(parts[3]) and parts[4] == "review"
         ):
             return "jobs"
+        if (
+            len(parts) == 5 and parts[1:3] == ["v1", "stage-effects"]
+            and _SAFE_ID.fullmatch(parts[3]) and parts[4] == "reconciliation"
+        ):
+            return "jobs"
         if pathname == "/v1/reviews/decisions":
             return "reviews"
     return None
