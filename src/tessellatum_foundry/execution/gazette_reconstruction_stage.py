@@ -352,25 +352,54 @@ def create_gazette_reconstruction_handler():
             for item in road_queue.get("non_road_instructions", [])
             if isinstance(item, dict) and isinstance(item.get("instruction_id"), str)
         }
+        place_entries_by_id = {
+            item.get("entry_id"): item
+            for item in entries
+            if isinstance(item, dict) and isinstance(item.get("entry_id"), str)
+        }
         instruction_ledger = []
         for sequence, instruction in enumerate(direction.get("instructions", [])):
             instruction_id = f"{direction_name}-{sequence:04d}"
+            instruction_type = instruction.get("instruction_type")
             is_unresolved = instruction_id in unresolved_ids
             source_text = instruction.get("source_text")
+            resolution = non_road_records.get(instruction_id) if is_unresolved else None
+            if not is_unresolved and instruction_type == "road":
+                selected_feature_id = selected_by_id.get(instruction_id)
+                if selected_feature_id:
+                    resolution = {
+                        "source_feature_id": selected_feature_id,
+                        "source": "openstreetmap",
+                        "selection_status": "analyst_selected",
+                    }
+            elif not is_unresolved:
+                place_entry = place_entries_by_id.get(instruction_id)
+                selected_source_id = place_entry.get("selected_source_id") if place_entry else None
+                selected_candidates = [
+                    candidate for candidate in (place_entry or {}).get("candidates", [])
+                    if candidate.get("source_id") == selected_source_id
+                    and candidate.get("anchor_approved") is True
+                ]
+                if selected_source_id and len(selected_candidates) == 1:
+                    candidate = selected_candidates[0]
+                    resolution = {
+                        "source_id": selected_source_id,
+                        "label": candidate.get("label"),
+                        "coordinates": candidate.get("coordinates"),
+                        "source": candidate.get("source"),
+                        "selection_status": "analyst_approved_anchor",
+                    }
             instruction_ledger.append({
                 "instruction_id": instruction_id,
                 "sequence": sequence,
-                "instruction_type": instruction.get("instruction_type"),
+                "instruction_type": instruction_type,
                 "source_text": source_text,
                 "normalized_text": instruction.get("normalized_text"),
                 "status": "unresolved" if is_unresolved else (
-                    "road_feature_selected" if instruction.get("instruction_type") == "road"
+                    "road_feature_selected" if instruction_type == "road"
                     else "place_anchor_approved"
                 ),
-                "resolution": (
-                    non_road_records.get(instruction_id)
-                    if is_unresolved else None
-                ),
+                "resolution": resolution,
             })
         candidate_document = result.get("candidate_geometry")
         if not isinstance(candidate_document, dict) or candidate_document.get("type") != "FeatureCollection":
