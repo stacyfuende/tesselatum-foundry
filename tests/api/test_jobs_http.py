@@ -20,7 +20,7 @@ class Resolver:
                 audience="foundry-api",
                 tenant_id="tenant-a",
                 project_id="project-a",
-                actions=frozenset({"jobs:create", "jobs:read", "gazette.review.submit"}),
+                actions=frozenset({"jobs:create", "jobs:read", "gazette.review.submit", "gazette.reconciliation.resolve"}),
             ),
             "other-project": AuthenticatedPrincipal(
                 issuer="https://identity.example.test/",
@@ -309,3 +309,61 @@ def test_review_resume_checks_authorization_before_verifier_configuration(api):
     )
     assert status == 403
     assert result["error"]["code"] == "forbidden"
+
+
+
+def test_stage_effect_reconciliation_fails_closed_without_evidence_verifier(api):
+    status, result = request(
+        api,
+        "POST",
+        "/v1/stage-effects/effect:test/reconciliation",
+        payload={"evidence": {
+            "method": "provider_receipt",
+            "reference": "provider-123",
+            "artifact_id": "artifact:proof",
+            "version": "1.0.0",
+            "checksum": "a" * 64,
+        }},
+    )
+    assert status == 503
+    assert result["error"]["code"] == "reconciliation_verifier_unavailable"
+
+
+def test_stage_effect_reconciliation_fails_closed_without_assertion_signer():
+    class Verifier:
+        def verify_and_extract(self, *args, **kwargs):
+            raise AssertionError("Evidence verification must not run without a signer.")
+
+    resolver = Resolver()
+    repository = MemoryJobs()
+    server = create_jobs_server(
+        principal_resolver=resolver,
+        repository=repository,
+        stage_effect_repository=object(),
+        reconciliation_evidence_verifier=Verifier(),
+        reconciliation_assertion_signer=None,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    api = (f"http://127.0.0.1:{server.server_address[1]}", repository)
+    try:
+        status, result = request(
+            api,
+            "POST",
+            "/v1/stage-effects/effect:test/reconciliation",
+            payload={"evidence": {
+                "method": "provider_receipt",
+                "reference": "provider-123",
+                "artifact_id": "artifact:proof",
+                "version": "1.0.0",
+                "checksum": "a" * 64,
+            }},
+        )
+        assert status == 503
+        assert result["error"]["code"] == "reconciliation_signer_unavailable"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
