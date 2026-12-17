@@ -44,6 +44,9 @@ def create_jobs_server(
     max_concurrency: int = 8,
     artifact_verifier: GazetteReviewArtifactVerifier | None = None,
     reviewer_assertion_signer: ReviewerAssertionSigner | None = None,
+    stage_effect_repository: Any | None = None,
+    reconciliation_evidence_verifier: StageEffectReconciliationEvidenceVerifier | None = None,
+    reconciliation_assertion_signer: ReconciliationAssertionSigner | None = None,
 ) -> ThreadingHTTPServer:
     """Create an independently mountable Jobs API with injected trust and storage."""
     if principal_resolver is None or repository is None:
