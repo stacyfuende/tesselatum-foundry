@@ -11,6 +11,7 @@ import json
 import math
 import urllib.parse
 import urllib.request
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -144,6 +145,8 @@ def discover_named_places(
     user_agent: str = DEFAULT_USER_AGENT,
     transport: Transport | None = None,
     retrieved_at: datetime | None = None,
+    min_request_interval: float = 1.1,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> PlaceDiscovery:
     """Look up a small set of named places and preserve all ranked candidates.
 
@@ -161,11 +164,15 @@ def discover_named_places(
     if retrieved_at is not None and retrieved_at.tzinfo is None:
         raise ValueError("retrieved_at must be timezone-aware.")
 
+    if isinstance(min_request_interval, bool) or not isinstance(min_request_interval, (int, float)) or min_request_interval < 1.0:
+        raise ValueError("Nominatim requests must be spaced at least one second apart.")
     requester = transport or _http_transport
     raw_responses: list[dict[str, Any]] = []
     features: list[dict[str, Any]] = []
     unresolved: list[str] = []
-    for name in clean_names:
+    for index, name in enumerate(clean_names):
+        if index:
+            sleep(float(min_request_interval))
         url = build_search_url(name, country_codes=country_codes)
         try:
             raw = requester(url, float(timeout), user_agent)
