@@ -66,6 +66,7 @@ def _bundle(file_name: str, predicate: str = "connects_to"):
         },
     }
 
+
 def _ref(result):
     artifact = result["artifacts"]["schematic"]
     return {"artifact_id": artifact["artifact_id"], "version": artifact["version"]}
@@ -99,6 +100,7 @@ def _model(first, second, second_predicate: str = "connects_to"):
             ],
         },
     ]
+
     def relationship_evidence(sentence):
         source_text = "ROUTE NOTES\n" + sentence + "\n"
         relationship_start = source_text.index("Kikuyu Town")
@@ -148,6 +150,7 @@ def _model(first, second, second_predicate: str = "connects_to"):
         ],
     }
 
+
 def _request(first, second, model=None):
     return {
         "sources": [_ref(first), _ref(second)],
@@ -191,7 +194,9 @@ def test_reconciliation_requires_exact_source_set_and_versions(tmp_path: Path):
     first = _source(foundry, "first.txt", "actor-one")
     second = _source(foundry, "second.txt", "actor-one")
     model = _model(first, second)
-    model["sources"] = [_ref(first)]
+    # Keep a structurally valid source entry, but deliberately omit the second
+    # verified Artifact so this test reaches the exact-source-set check.
+    model["sources"] = [{**_ref(first), "source_id": "source-1"}]
 
     with pytest.raises(SourceReconciliationError, match="exactly match"):
         persist_source_reconciliation(foundry, _request(first, second, model), created_by="actor-one")
@@ -216,12 +221,6 @@ def test_reconciliation_http_endpoint_persists_actor_scoped_artifact(tmp_path: P
     from tessellatum_foundry.api.network_route import create_server
 
     actor = "route-tool-test-user"
-    foundry = LocalFoundry(tmp_path / "seed")
-    first = _source(foundry, "first.txt", actor)
-    second = _source(foundry, "second.txt", actor)
-    request_body = _request(first, second)
-
-    # Reuse the same data directory so the API can verify the previously stored sources.
     data_dir = tmp_path / "api-data"
     seeded = LocalFoundry(data_dir)
     first = _source(seeded, "first.txt", actor)
