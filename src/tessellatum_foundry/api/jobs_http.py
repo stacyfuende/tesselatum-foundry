@@ -287,16 +287,11 @@ def create_jobs_server(
             if not self._slots.acquire(blocking=False):
                 try:
                     request.sendall(
-                        b"HTTP/1.1 503 Service Unavailable\r
-"
-                        b"Connection: close\r
-Retry-After: 2\r
-"
-                        b"Content-Length: 0\r
-\r
-"
-                    )
-                except OSError:
+                        b"HTTP/1.1 503 Service Unavailable\r\n"
+                        b"Connection: close\r\n"
+                        b"Retry-After: 2\r\n"
+                        b"Content-Length: 0\r\n\r\n"
+                    )                except OSError:
                     pass
                 self.shutdown_request(request)
                 return
