@@ -28,9 +28,13 @@ ALTER TABLE foundry_security.runtime_principals
     );
 
 GRANT USAGE ON SCHEMA foundry_security TO foundry_maintenance_function_owner;
+GRANT foundry_security_owner TO postgres;
+SET ROLE foundry_security_owner;
 GRANT EXECUTE ON FUNCTION foundry_security.current_tenant_id() TO foundry_maintenance_function_owner;
 GRANT EXECUTE ON FUNCTION foundry_security.current_project_id() TO foundry_maintenance_function_owner;
 GRANT EXECUTE ON FUNCTION foundry_security.current_principal_type() TO foundry_maintenance_function_owner;
+RESET ROLE;
+REVOKE foundry_security_owner FROM postgres;
 GRANT SELECT, UPDATE ON foundry_jobs TO foundry_maintenance_function_owner;
 GRANT SELECT, UPDATE ON foundry_stage_effects TO foundry_maintenance_function_owner;
 GRANT INSERT ON foundry_job_events TO foundry_maintenance_function_owner;
