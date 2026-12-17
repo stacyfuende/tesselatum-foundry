@@ -155,7 +155,7 @@ def test_reconciliation_is_immutable_and_retry_idempotent(tmp_path: Path):
     assert retried["created"] is False
     assert retried["artifact"] == created["artifact"]
     assert created["counts"] == {
-        "sources": 2, "entities": 1, "relationships": 0,
+        "sources": 2, "entities": 2, "relationships": 2,
         "corroborations": 1, "conflicts": 0,
     }
     artifact = foundry.get_artifact(created["artifact"]["artifact_id"], created["artifact"]["version"])
@@ -251,3 +251,42 @@ def test_reconciliation_http_endpoint_persists_actor_scoped_artifact(tmp_path: P
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_reconciliation_rejects_fabricated_observation_reference(tmp_path: Path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    first = _source(foundry, "first.txt", "actor-one")
+    second = _source(foundry, "second.txt", "actor-one")
+    model = _model(first, second)
+    model["entities"][0]["observation_refs"][0]["observation_id"] = "invented-observation"
+
+    with pytest.raises(SourceReconciliationError, match="observation reference"):
+        persist_source_reconciliation(foundry, _request(first, second, model), created_by="actor-one")
+
+
+def test_reconciliation_preserves_conflicting_source_relationships(tmp_path: Path):
+    import json
+
+    foundry = LocalFoundry(tmp_path / "foundry")
+    first = _source(foundry, "first.txt", "actor-one")
+    second = _source(foundry, "second.txt", "actor-one")
+    model = _model(first, second)
+    model["relationships"][1]["predicate"] = "adjacent_to"
+    model["conflicts"] = [{
+        "conflict_id": "conflict-1",
+        "conflict_type": "inconsistent_relationship_claims",
+        "claims": [
+            {"source_id": "source-1", "relationship_id": "reconciled-rel-1", "predicate": "connects_to"},
+            {"source_id": "source-2", "relationship_id": "reconciled-rel-2", "predicate": "adjacent_to"},
+        ],
+        "status": "unresolved",
+    }]
+    result = persist_source_reconciliation(
+        foundry, _request(first, second, model), created_by="actor-one"
+    )
+    artifact = foundry.get_artifact(result["artifact"]["artifact_id"], result["artifact"]["version"])
+    stored = json.loads(foundry.read_artifact(artifact))
+    assert stored["conflicts"][0]["status"] == "unresolved"
+    assert {claim["predicate"] for claim in stored["conflicts"][0]["claims"]} == {
+        "connects_to", "adjacent_to"
+    }
