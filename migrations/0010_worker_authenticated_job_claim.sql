@@ -10,8 +10,6 @@ BEGIN
 END
 $$;
 
-ALTER ROLE foundry_worker_function_owner NOLOGIN NOSUPERUSER NOCREATEDB
-    NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 
 GRANT USAGE ON SCHEMA foundry_security TO foundry_worker_function_owner;
 GRANT EXECUTE ON FUNCTION foundry_security.current_tenant_id() TO foundry_worker_function_owner;
@@ -140,3 +138,19 @@ $function$
     EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_claim_gazette_job(integer) TO foundry_runtime', target_schema);
 END
 $migration$;
+
+
+-- Managed Supabase does not permit ALTER ROLE here. CREATE ROLE sets these
+-- attributes; reject any pre-existing role that does not already meet them.
+DO $role_check$
+DECLARE role_state record;
+BEGIN
+    FOR role_state IN SELECT * FROM pg_roles WHERE rolname IN ('foundry_worker_function_owner') LOOP
+        IF role_state.rolcanlogin OR role_state.rolsuper OR role_state.rolcreatedb
+           OR role_state.rolcreaterole OR role_state.rolinherit
+           OR role_state.rolreplication OR role_state.rolbypassrls THEN
+            RAISE EXCEPTION '% must remain a restricted NOLOGIN role', role_state.rolname;
+        END IF;
+    END LOOP;
+END
+$role_check$;
