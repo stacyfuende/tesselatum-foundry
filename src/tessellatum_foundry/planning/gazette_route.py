@@ -335,7 +335,8 @@ def resolve_place_references(
             matches = candidates_for(instruction.get("source_text", ""))
             status = ("unique_candidate_needs_review" if len(matches) == 1
                       else "ambiguous" if len(matches) > 1 else "unresolved")
-            instruction["place_matches"] = matches
+            instruction["place_candidate_matches"] = matches
+            instruction["place_matches"] = matches if len(matches) == 1 else []
             instruction["place_resolution_status"] = status
             counts[{"unique_candidate_needs_review": "unique_candidates",
                     "ambiguous": "ambiguous", "unresolved": "unresolved"}[status]] += 1
