@@ -53,6 +53,11 @@ def _fixture(foundry):
                 "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.9, -1.2]]},
                 "properties": {"osm_id": 101, "osm_type": "way", "name": "Waiyaki Way",
                                "highway": "primary", "oneway": "yes", "route_way_requested": True},
+            }, {
+                "type": "Feature", "id": "way/202",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.85, -1.25], [36.9, -1.2]]},
+                "properties": {"osm_id": 202, "osm_type": "way", "name": "Routing-provider preferred alternative",
+                               "highway": "primary", "oneway": "yes", "route_way_requested": True},
             }],
         },
         role="derived_road_network",
@@ -191,6 +196,35 @@ def test_reconstruction_uses_only_reviewed_source_artifacts_and_keeps_route_unap
     report = json.loads(foundry.read_artifact(report_record))
     assert report["route_approval_status"] == "not_approved"
     assert report["candidate_geometry_artifact"] == candidate_ref
+
+
+def test_reconstruction_follows_selected_gazette_road_not_provider_preferred_path(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _fixture(foundry)
+    scope = SimpleNamespace(job_id="job-selected-road", worker_id="worker-a")
+    request = {"route_id": "GN16879-01", "direction": "outbound"}
+
+    reconstructed = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+    candidate_ref = reconstructed["checkpoint_updates"]["candidate_artifact"]
+    candidate_record = foundry.get_artifact(candidate_ref["artifact_id"], candidate_ref["version"])
+    candidate = json.loads(foundry.read_artifact(candidate_record))
+
+    assert len(candidate["features"]) == 1
+    feature = candidate["features"][0]
+    assert feature["properties"]["source_feature_ids"] == ["way/101"]
+    assert feature["geometry"]["coordinates"] == [[36.8, -1.3], [36.9, -1.2]]
+    assert "way/202" not in feature["properties"]["source_feature_ids"]
+
+    checkpoint.update(reconstructed["checkpoint_updates"])
+    validated = create_gazette_validation_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+    assert validated["checkpoint_updates"]["validation_passed"] is True
+    assert validated["checkpoint_updates"]["route_approval_status"] == "not_approved"
 
 
 def test_reconstruction_rejects_decision_not_linked_to_current_queue(tmp_path):
