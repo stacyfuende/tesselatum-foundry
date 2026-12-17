@@ -515,3 +515,85 @@ def test_report_stage_finishes_with_validation_success_visible_and_route_unappro
     assert final_report["workflow_status"] == "completed_with_review_requirements"
     assert final_report["candidate_completeness"] == "candidate_produced"
     assert final_report["route_approval_status"] == "not_approved"
+
+
+def test_unresolved_gazette_place_instruction_survives_reconstruction_and_final_report(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _multi_instruction_fixture(foundry)
+    scope = SimpleNamespace(job_id="job-unresolved-place", worker_id="worker-a")
+    request = {"route_id": "GN16879-01", "direction": "outbound"}
+
+    # Add a Gazette landmark instruction with no approved place identity.
+    original_record = foundry.get_artifact(
+        checkpoint["road_review_queue"]["artifact_id"],
+        checkpoint["road_review_queue"]["version"],
+    )
+    queue = json.loads(foundry.read_artifact(original_record))
+    queue["route_specification"]["direction"]["instructions"].append({
+        "instruction_type": "landmark", "source_text": "Waithaka",
+        "normalized_text": "waithaka", "sequence": 2,
+    })
+    queue["non_road_instructions"] = [{
+        "instruction_id": "outbound-0002", "sequence": 2,
+        "source_text": "Waithaka", "instruction_type": "landmark",
+        "status": "unresolved",
+        "note": "Requires landmark, junction or terminal resolution; not consumed as a road edge.",
+    }]
+    original = _store(
+        foundry, "unresolved-place-road-queue", queue,
+        role="gazette_route_review_queue",
+        metadata={
+            "route_id": request["route_id"], "direction": request["direction"],
+            "source_roads_artifact": checkpoint["osm_artifacts"]["roads"],
+            "source_restrictions_artifact": checkpoint["osm_artifacts"]["restrictions"],
+        },
+    )
+    decision = _store(
+        foundry, "unresolved-place-road-decision", queue,
+        role="gazette_route_review_queue",
+        metadata={
+            "route_id": request["route_id"], "direction": request["direction"],
+            "source_roads_artifact": checkpoint["osm_artifacts"]["roads"],
+            "source_restrictions_artifact": checkpoint["osm_artifacts"]["restrictions"],
+            "parent_queue_artifact": _ref(original), "review_revision": 1,
+        },
+    )
+    checkpoint["road_review_queue"] = _ref(original)
+    checkpoint["road_review_decision"] = _ref(decision)
+
+    reconstructed = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+    checkpoint.update(reconstructed["checkpoint_updates"])
+    reconstruction_ref = checkpoint["reconstruction_report_artifact"]
+    reconstruction_record = foundry.get_artifact(
+        reconstruction_ref["artifact_id"], reconstruction_ref["version"],
+    )
+    reconstruction_report = json.loads(foundry.read_artifact(reconstruction_record))
+    assert reconstruction_report["completeness_status"] == (
+        "road_candidate_only_non_road_instructions_unresolved"
+    )
+    assert reconstruction_report["review_readiness"]["unresolved_non_road_instruction_ids"] == [
+        "outbound-0002",
+    ]
+
+    validation = create_gazette_validation_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+    checkpoint.update(validation["checkpoint_updates"])
+    assert checkpoint["validation_passed"] is True
+
+    final = create_gazette_report_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+    final_ref = final["checkpoint_updates"]["workflow_report_artifact"]
+    final_record = foundry.get_artifact(final_ref["artifact_id"], final_ref["version"])
+    final_report = json.loads(foundry.read_artifact(final_record))
+    assert final_report["validation_passed"] is True
+    assert final_report["workflow_status"] == "completed_with_incomplete_candidate"
+    assert final_report["candidate_completeness"] == "partial"
+    assert final_report["unresolved_source_instruction_ids"] == ["outbound-0002"]
+    assert final_report["route_approval_status"] == "not_approved"
