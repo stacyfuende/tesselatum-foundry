@@ -9,10 +9,20 @@ from __future__ import annotations
 import json
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from tessellatum_foundry.execution.gazette_route_operation import GazetteStageResult
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # The worker credential must never be forwarded to a redirect host.
+        return None
+
+
+def _open_no_redirect(request: Request, timeout: float):
+    return build_opener(_NoRedirectHandler()).open(request, timeout=timeout)
 
 
 class GazetteRouteServiceError(RuntimeError):
@@ -22,9 +32,23 @@ class GazetteRouteServiceError(RuntimeError):
 class FoundryRouteApiClient:
     """Small stdlib HTTP client; credentials stay in the worker process."""
 
-    def __init__(self, base_url: str, token: str, *, timeout: float = 45.0) -> None:
-        if not isinstance(base_url, str) or not base_url.startswith("https://"):
-            raise ValueError("Foundry route API base_url must use HTTPS.")
+    def __init__(
+        self, base_url: str, token: str, *, timeout: float = 45.0,
+        allow_loopback_http: bool = False,
+    ) -> None:
+        parsed = urlsplit(base_url) if isinstance(base_url, str) else None
+        secure_https = parsed is not None and parsed.scheme == "https" and bool(parsed.hostname)
+        loopback_http = (
+            allow_loopback_http
+            and parsed is not None
+            and parsed.scheme == "http"
+            and parsed.hostname in {"127.0.0.1", "::1", "localhost"}
+        )
+        if (
+            parsed is None or not (secure_https or loopback_http)
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+        ):
+            raise ValueError("Foundry API URL must use HTTPS; HTTP is permitted only for explicit loopback use.")
         if not isinstance(token, str) or len(token) < 32:
             raise ValueError("Foundry route API token must contain at least 32 characters.")
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 1 <= timeout <= 180:
@@ -56,7 +80,7 @@ class FoundryRouteApiClient:
             },
         )
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with _open_no_redirect(request, timeout=self.timeout) as response:
                 document = json.loads(response.read(8 * 1024 * 1024 + 1).decode("utf-8"))
         except HTTPError as error:
             # Never propagate response headers or credentials into Job events.

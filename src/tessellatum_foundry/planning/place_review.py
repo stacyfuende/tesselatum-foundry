@@ -55,6 +55,8 @@ def build_place_review_queue(
                     "source": match.get("source"),
                     "source_version": match.get("source_version"),
                     "licence": match.get("licence"),
+                    "source_uri": match.get("source_uri"),
+                    "attribution": match.get("attribution"),
                 },
                 "gazetteer_artifact": {
                     "artifact_id": gazetteer_artifact["artifact_id"],

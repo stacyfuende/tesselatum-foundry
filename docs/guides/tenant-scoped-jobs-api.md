@@ -41,6 +41,7 @@ server.serve_forever()
 - `POST /v1/jobs`: JSON body with exactly `operation` and `request`;
   requires `Authorization: Bearer …`, `Idempotency-Key`, and action
   `jobs:create`. Returns 201 for a new Job or 200 for an idempotent replay.
+- `GET /v1/jobs?limit=50`: lists at most 100 newest Jobs in the authenticated tenant/project; requires action `jobs:read`. The optional `limit` must be a single integer from 1 to 100.
 - `GET /v1/jobs/{job_id}`: requires action `jobs:read`.
 - `GET /v1/jobs/{job_id}/events`: requires action `jobs:read`.
 

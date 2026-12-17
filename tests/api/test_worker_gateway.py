@@ -12,6 +12,59 @@ from tessellatum_foundry.api.worker_gateway import (
     create_worker_gateway_server,
 )
 from tessellatum_foundry.api.worker_identity import AuthenticatedWorker
+from tessellatum_foundry.execution.stage_effects import (
+    StageEffectConflict,
+    StageEffectInProgress,
+    StageEffectReconciliationRequired,
+)
+
+
+
+class StageEffectLedger:
+    def __init__(self):
+        self.effects = {}
+        self.begin_calls = []
+        self.complete_calls = []
+
+    def begin(self, *, tenant_id, project_id, job_id, worker_id, operation, stage,
+              idempotency_key, request, lease_seconds):
+        self.begin_calls.append({
+            "tenant_id": tenant_id, "project_id": project_id, "job_id": job_id,
+            "worker_id": worker_id, "operation": operation, "stage": stage,
+        })
+        key = (tenant_id, project_id, operation, stage, idempotency_key)
+        existing = self.effects.get(key)
+        if existing:
+            if existing["request"] != request:
+                raise StageEffectConflict("payload conflict")
+            if existing["status"] == "succeeded":
+                return {"replayed": True, "result": existing["result"]}
+            if existing["status"] == "reconciliation_required":
+                raise StageEffectReconciliationRequired("reconcile")
+            raise StageEffectInProgress("in progress")
+        effect = {"request": request, "status": "in_progress",
+                  "effect_id": "effect-1", "execution_token": "token-1"}
+        self.effects[key] = effect
+        return {"replayed": False, "effect_id": effect["effect_id"],
+                "execution_token": effect["execution_token"]}
+
+    def complete(self, *, effect_id, execution_token, job_id, worker_id, operation, result):
+        self.complete_calls.append({
+            "job_id": job_id, "worker_id": worker_id, "operation": operation,
+        })
+        for effect in self.effects.values():
+            if effect["effect_id"] == effect_id and effect["execution_token"] == execution_token:
+                effect["status"] = "succeeded"
+                effect["result"] = result
+                return effect
+        raise RuntimeError("effect not owned")
+
+    def require_reconciliation(self, *, effect_id, execution_token, job_id, worker_id, operation, reason):
+        for effect in self.effects.values():
+            if effect["effect_id"] == effect_id and effect["execution_token"] == execution_token:
+                effect["status"] = "reconciliation_required"
+                return effect
+        raise RuntimeError("effect not owned")
 
 
 class Resolver:
@@ -64,10 +117,13 @@ def gateway():
     def execute(*, scope, artifacts, payload):
         calls.append((scope, artifacts, payload))
         return {"stage": scope.stage, "accepted": True}
+    ledger = StageEffectLedger()
     server = create_worker_gateway_server(
         resolver=Resolver(), job_repository=JobRepository(),
         artifact_catalog=ArtifactCatalog(), stage_executor=execute,
+        stage_effect_ledger=ledger,
     )
+    server.stage_effect_ledger = ledger
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -109,6 +165,36 @@ def test_authorized_worker_stage_receives_job_derived_scope_and_artifact_store(g
     assert (artifacts.tenant_id, artifacts.project_id) == ("tenant-1", "project-1")
     assert scope.idempotency_key == "job-123:route_candidate"
     assert payload["route_id"] == "GN16879-01"
+    assert server.stage_effect_ledger.begin_calls == [{
+        "tenant_id": "tenant-1", "project_id": "project-1",
+        "job_id": "job-123", "worker_id": "worker-01",
+        "operation": "gazette.route.reconstruct.gateway",
+        "stage": "route_candidate",
+    }]
+    assert server.stage_effect_ledger.complete_calls == [{
+        "job_id": "job-123", "worker_id": "worker-01",
+        "operation": "gazette.route.reconstruct.gateway",
+    }]
+
+
+
+def test_repeated_gateway_request_replays_cached_result_without_reexecuting(gateway):
+    server, calls = gateway
+    status, first = request(server)
+    replay_status, replay = request(server)
+    assert status == replay_status == 200
+    assert replay == first
+    assert len(calls) == 1
+
+
+def test_gateway_idempotency_key_rejects_changed_payload(gateway):
+    server, calls = gateway
+    status, _ = request(server, payload={"route_id": "GN16879-01"})
+    assert status == 200
+    conflict_status, body = request(server, payload={"route_id": "GN16879-02"})
+    assert conflict_status == 409
+    assert body["error"]["code"] == "stage_idempotency_conflict"
+    assert len(calls) == 1
 
 
 def test_invalid_worker_credential_is_rejected_before_executor(gateway):
@@ -160,4 +246,5 @@ def test_gateway_rejects_missing_trusted_dependencies():
         create_worker_gateway_server(
             resolver=Resolver(), job_repository=JobRepository(),
             artifact_catalog=ArtifactCatalog(), stage_executor=None,
+            stage_effect_ledger=StageEffectLedger(),
         )

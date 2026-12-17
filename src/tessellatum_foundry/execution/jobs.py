@@ -80,13 +80,55 @@ class PostgresJobRepository:
                     )
             return self._row(row), created
 
-    def claim(self, *, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
-        if not worker_id or not 5 <= lease_seconds <= 3600:
-            raise ValueError("Worker ID and lease between 5 and 3600 seconds are required.")
+    def create_authenticated(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        operation: str,
+        idempotency_key: str,
+        request: dict[str, Any],
+    ) -> tuple[dict[str, Any], bool]:
+        """Create a Job only when supplied scope matches session_user identity."""
+        if not isinstance(operation, str) or not operation.strip():
+            raise ValueError("Job operation is required.")
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 255:
+            raise ValueError("A 1–255 character idempotency key is required.")
+        if not isinstance(request, dict):
+            raise ValueError("Job request must be an object.")
+        payload = _canonical_json(request)
+        checksum = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                """SELECT * FROM foundry_jobs WHERE status='queued'
-                ORDER BY created_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED"""
+                "SELECT foundry_create_application_job(%s,%s,%s,%s,%s,%s::jsonb) AS result",
+                (tenant_id, project_id, operation, idempotency_key, checksum, payload),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise JobStateError("Authenticated Job creation returned no result.")
+            result = row["result"]
+            if isinstance(result, str):
+                result = json.loads(result)
+            if not isinstance(result, dict) or not isinstance(result.get("job"), dict):
+                raise JobStateError("Authenticated Job creation returned an invalid result.")
+            return result["job"], bool(result.get("created"))
+
+    def claim(
+        self, *, worker_id: str, lease_seconds: int = 60,
+        operation: str | None = None,
+    ) -> dict[str, Any] | None:
+        if not worker_id or not 5 <= lease_seconds <= 3600:
+            raise ValueError("Worker ID and lease between 5 and 3600 seconds are required.")
+        if operation is not None and (
+            not isinstance(operation, str) or not operation.strip()
+        ):
+            raise ValueError("A non-empty Job operation is required when operation-scoped claiming is used.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """SELECT * FROM foundry_jobs
+                WHERE status='queued' AND (%s::text IS NULL OR operation=%s)
+                ORDER BY created_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED""",
+                (operation, operation),
             )
             row = cur.fetchone()
             if row is None:
@@ -105,6 +147,82 @@ class PostgresJobRepository:
                 (row["job_id"], worker_id, lease_seconds),
             )
             return self._row(claimed)
+
+    def claim_authenticated(self, *, lease_seconds: int = 60) -> dict[str, Any] | None:
+        """Claim through the database capability bound to session_user.
+
+        Unlike claim(), this method supplies no worker, tenant, project, or
+        operation identity. PostgreSQL derives all of them from the login map.
+        """
+        if not 5 <= lease_seconds <= 3600:
+            raise ValueError("Lease must be between 5 and 3600 seconds.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM foundry_claim_gazette_job(%s)",
+                (lease_seconds,),
+            )
+            row = cur.fetchone()
+            return self._row(row) if row is not None else None
+
+    def heartbeat_authenticated(
+        self, *, job_id: str, lease_seconds: int = 60
+    ) -> dict[str, Any]:
+        """Extend a lease through PostgreSQL's session_user-bound worker capability."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("Job ID is required.")
+        if not 5 <= lease_seconds <= 3600:
+            raise ValueError("Lease must be between 5 and 3600 seconds.")
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM foundry_heartbeat_gazette_job(%s, %s)",
+                (job_id, lease_seconds),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise JobStateError("Authenticated heartbeat returned no Job.")
+            return self._row(row)
+
+    def transition_authenticated(
+        self, *, job_id: str, new_status: str, event_type: str,
+        stage: str | None = None, checkpoint: dict[str, Any] | None = None,
+        run_ids: list[str] | None = None,
+        artifact_refs: list[dict[str, Any]] | None = None,
+        error: dict[str, Any] | None = None,
+        detail: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Advance a live claim using identity derived by PostgreSQL."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("Job ID is required.")
+        if new_status not in {"running", "queued", "waiting_for_review", "succeeded", "failed", "cancelled"}:
+            raise ValueError("Unsupported worker Job status.")
+        if not isinstance(event_type, str) or not event_type.strip():
+            raise ValueError("A Job event type is required.")
+        for value, label in ((checkpoint, "checkpoint"), (detail, "detail"), (error, "error")):
+            if value is not None and not isinstance(value, dict):
+                raise ValueError(f"{label} must be a JSON object.")
+        if run_ids is not None and not isinstance(run_ids, list):
+            raise ValueError("run_ids must be a list.")
+        if artifact_refs is not None and not isinstance(artifact_refs, list):
+            raise ValueError("artifact_refs must be a list.")
+        values = (
+            job_id, new_status, event_type, stage,
+            _canonical_json(checkpoint) if checkpoint is not None else None,
+            _canonical_json(run_ids) if run_ids is not None else None,
+            _canonical_json(artifact_refs) if artifact_refs is not None else None,
+            _canonical_json(error) if error is not None else None,
+            _canonical_json(detail or {}),
+        )
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """SELECT * FROM foundry_transition_gazette_job(
+                    %s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb
+                )""",
+                values,
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise JobStateError("Authenticated transition returned no Job.")
+            return self._row(row)
 
     def heartbeat(
         self,
@@ -201,95 +319,32 @@ class PostgresJobRepository:
             )
             return self._row(updated)
 
-    def resume_after_gazette_review(
-        self,
-        *,
-        tenant_id: str,
-        project_id: str,
-        job_id: str,
-        queue_artifact: dict[str, str],
-        decision_artifact: dict[str, str],
-        reviewer_subject: str,
-    ) -> dict[str, Any]:
-        """Atomically bind a trusted analyst decision to the paused queue and requeue."""
-        required = ("artifact_id", "version", "checksum")
-        for label, reference in (
-            ("queue_artifact", queue_artifact),
-            ("decision_artifact", decision_artifact),
-        ):
-            if not isinstance(reference, dict) or any(
-                not isinstance(reference.get(key), str) or not reference[key].strip()
-                for key in required
-            ):
-                raise ValueError(f"{label} requires artifact_id, version and checksum.")
-        if not isinstance(reviewer_subject, str) or not reviewer_subject.strip():
-            raise ValueError("A trusted reviewer subject is required.")
-
+    def resume_after_gazette_review(self, *, assertion: str) -> dict[str, Any]:
+        """Resume only through the database-verified signed reviewer capability."""
+        if not isinstance(assertion, str) or not assertion or len(assertion) > 16384:
+            raise ValueError("A bounded signed reviewer assertion is required.")
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                """SELECT * FROM foundry_jobs WHERE job_id=%s AND tenant_id=%s
-                AND project_id=%s FOR UPDATE""",
-                (job_id, tenant_id, project_id),
+                "SELECT foundry_resume_gazette_review_job(%s) AS result",
+                (assertion,),
             )
-            current = cur.fetchone()
-            if current is None:
-                raise FileNotFoundError(f"Job {job_id} was not found.")
-            if current["status"] != "waiting_for_review":
-                raise JobStateError("Only a Job waiting for review can be resumed.")
-            checkpoint = current["checkpoint"] or {}
-            waiting_stage = checkpoint.get("waiting_at_stage")
-            stage_fields = {
-                "road_review": ("road_review_queue", "road_review_decision", "place_review"),
-                "place_review": ("place_review_queue", "place_review_decision", "reconstruction"),
-            }
-            if waiting_stage not in stage_fields:
-                raise JobStateError("Job is not paused at a supported Gazette review gate.")
-            queue_field, decision_field, next_stage = stage_fields[waiting_stage]
-            expected_queue = checkpoint.get(queue_field)
-            if not isinstance(expected_queue, dict) or any(
-                expected_queue.get(key) != queue_artifact[key] for key in required
-            ):
-                raise JobStateError("Review decision does not reference the exact paused queue snapshot.")
-            if checkpoint.get(decision_field) is not None:
-                raise JobStateError("A decision Artifact is already bound to this review gate.")
+            row = cur.fetchone()
+            if row is None or not isinstance(row.get("result"), dict):
+                raise JobStateError("Authenticated review resume returned no Job.")
+            return self._row(row["result"])
 
-            updated_checkpoint = {
-                **checkpoint,
-                decision_field: dict(decision_artifact),
-                "next_stage": next_stage,
-                "review_resume": {
-                    "reviewer_subject": reviewer_subject,
-                    "reviewed_queue_artifact": dict(queue_artifact),
-                },
-            }
-            artifacts = list(current["artifact_refs"] or [])
-            decision_ref = dict(decision_artifact)
-            if decision_ref not in artifacts:
-                artifacts.append(decision_ref)
+    def list_recent(self, *, tenant_id: str, project_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        """List the newest Jobs visible to one trusted tenant/project scope."""
+        if not all(isinstance(value, str) and value.strip() for value in (tenant_id, project_id)):
+            raise ValueError("Tenant and project scope are required.")
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+            raise ValueError("Job list limit must be between 1 and 100.")
+        with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                """UPDATE foundry_jobs SET status='queued',checkpoint=%s::jsonb,
-                artifact_refs=%s::jsonb,worker_id=NULL,lease_expires_at=NULL,
-                heartbeat_at=NULL,finished_at=NULL,updated_at=now()
-                WHERE job_id=%s RETURNING *""",
-                (_canonical_json(updated_checkpoint), _canonical_json(artifacts), job_id),
+                "SELECT * FROM foundry_jobs WHERE tenant_id=%s AND project_id=%s ORDER BY updated_at DESC, job_id DESC LIMIT %s",
+                (tenant_id, project_id, limit),
             )
-            updated = cur.fetchone()
-            cur.execute(
-                """INSERT INTO foundry_job_events(job_id,event_type,stage,detail)
-                VALUES (%s,'job_review_resumed',%s,%s::jsonb)""",
-                (
-                    job_id,
-                    waiting_stage,
-                    _canonical_json({
-                        "reviewer_subject": reviewer_subject,
-                        "queue_artifact": dict(queue_artifact),
-                        "decision_artifact": decision_ref,
-                        "next_stage": next_stage,
-                    }),
-                ),
-            )
-            return self._row(updated)
-
+            return [self._row(row) for row in cur.fetchall()]
     def get(self, *, tenant_id: str, project_id: str, job_id: str) -> dict[str, Any]:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
@@ -315,11 +370,11 @@ class PostgresJobRepository:
         ):
             raise ValueError("Job ID and worker ID are required.")
         with self._connect() as conn, conn.cursor() as cur:
+            # The database function derives worker, tenant and project from
+            # session_user. The supplied worker_id is never an authority claim.
             cur.execute(
-                """SELECT * FROM foundry_jobs
-                WHERE job_id=%s AND worker_id=%s AND status='running'
-                AND lease_expires_at>clock_timestamp()""",
-                (job_id, worker_id),
+                "SELECT * FROM foundry_get_claimed_gazette_job(%s)",
+                (job_id,),
             )
             row = cur.fetchone()
             if row is None:
@@ -399,3 +454,71 @@ class PostgresJobRepository:
         if isinstance(result.get("request_checksum"), str):
             result["request_checksum"] = result["request_checksum"].strip()
         return result
+
+
+class WorkerJobRepository:
+    """Narrow worker capability facade; no create, review or maintenance methods."""
+
+    def __init__(
+        self, repository: PostgresJobRepository, *, worker_id: str,
+        operation: str = "gazette.route.reconstruct",
+    ) -> None:
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("Worker identity is required.")
+        if not isinstance(operation, str) or not operation.strip():
+            raise ValueError("Worker operation is required.")
+        self._repository = repository
+        self._worker_id = worker_id
+        self._operation = operation
+
+    def claim(self, *, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
+        self._require_worker(worker_id)
+        authenticated_claim = getattr(self._repository, "claim_authenticated", None)
+        if authenticated_claim is None:
+            raise JobStateError(
+                "Worker repository does not provide the database-authenticated claim capability."
+            )
+        return authenticated_claim(lease_seconds=lease_seconds)
+
+    def heartbeat(
+        self, *, tenant_id: str, project_id: str, job_id: str,
+        worker_id: str, lease_seconds: int = 60,
+    ) -> dict[str, Any]:
+        self._require_worker(worker_id)
+        authenticated_heartbeat = getattr(self._repository, "heartbeat_authenticated", None)
+        if authenticated_heartbeat is None:
+            raise JobStateError(
+                "Worker repository does not provide the database-authenticated heartbeat capability."
+            )
+        return authenticated_heartbeat(job_id=job_id, lease_seconds=lease_seconds)
+
+    def transition(self, **kwargs: Any) -> dict[str, Any]:
+        self._require_worker(kwargs.get("worker_id"))
+        if kwargs.get("expected_status") != "running":
+            raise JobStateError("Worker transitions are permitted only from an active running claim.")
+        authenticated_transition = getattr(self._repository, "transition_authenticated", None)
+        if authenticated_transition is None:
+            raise JobStateError(
+                "Worker repository does not provide the database-authenticated transition capability."
+            )
+        return authenticated_transition(
+            job_id=kwargs["job_id"],
+            new_status=kwargs["new_status"],
+            event_type=kwargs["event_type"],
+            stage=kwargs.get("stage"),
+            checkpoint=kwargs.get("checkpoint"),
+            run_ids=kwargs.get("run_ids"),
+            artifact_refs=kwargs.get("artifact_refs"),
+            error=kwargs.get("error"),
+            detail=kwargs.get("detail"),
+        )
+
+    def get_claimed_job(self, *, job_id: str, worker_id: str) -> dict[str, Any]:
+        self._require_worker(worker_id)
+        return self._repository.get_claimed_job(
+            job_id=job_id, worker_id=self._worker_id
+        )
+
+    def _require_worker(self, worker_id: Any) -> None:
+        if worker_id != self._worker_id:
+            raise JobStateError("Worker identity does not match this repository capability.")

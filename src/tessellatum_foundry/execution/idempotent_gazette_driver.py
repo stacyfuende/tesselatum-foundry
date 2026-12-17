@@ -13,7 +13,7 @@ from tessellatum_foundry.execution.gazette_route_operation import (
     GazetteRouteStageDriver,
     GazetteStageResult,
 )
-from tessellatum_foundry.execution.stage_effects import PostgresStageEffectLedger
+from tessellatum_foundry.execution.stage_effects import WorkerStageEffectLedger
 
 
 def _encode(result: GazetteStageResult) -> dict[str, Any]:
@@ -43,19 +43,28 @@ def _decode(value: dict[str, Any]) -> GazetteStageResult:
 class _LeasedContext:
     """Renew both the Job lease and the stage-effect lease together."""
 
-    def __init__(self, context: Any, ledger: PostgresStageEffectLedger,
+    def __init__(self, context: Any, ledger: WorkerStageEffectLedger,
                  effect_id: str, execution_token: str, lease_seconds: int) -> None:
         self._context = context
         self._ledger = ledger
         self._effect_id = effect_id
         self._execution_token = execution_token
         self._lease_seconds = lease_seconds
+        self._job_id = context.job["job_id"]
+        self._worker_id = context.worker_id
+
+    @property
+    def job(self) -> dict[str, Any]:
+        """Forward the trusted Job snapshot to gateway-aware stage drivers."""
+        return self._context.job
 
     def heartbeat(self) -> dict[str, Any]:
         job = self._context.heartbeat()
         self._ledger.heartbeat(
             effect_id=self._effect_id,
             execution_token=self._execution_token,
+            job_id=self._job_id,
+            worker_id=self._worker_id,
             lease_seconds=self._lease_seconds,
         )
         return job
@@ -72,7 +81,7 @@ class IdempotentGazetteRouteStageDriver:
     def __init__(
         self,
         driver: GazetteRouteStageDriver,
-        ledger: PostgresStageEffectLedger,
+        ledger: WorkerStageEffectLedger,
         *,
         lease_seconds: int = 300,
     ) -> None:
@@ -94,13 +103,16 @@ class IdempotentGazetteRouteStageDriver:
         tenant_id, project_id, job_id = (
             job.get("tenant_id"), job.get("project_id"), job.get("job_id")
         )
+        worker_id = getattr(context, "worker_id", None)
         if not all(isinstance(item, str) and item.strip()
-                   for item in (tenant_id, project_id, job_id)):
+                   for item in (tenant_id, project_id, job_id, worker_id)):
             raise ValueError("Trusted tenant, project and Job identifiers are required.")
 
         intent = self.ledger.begin(
             tenant_id=tenant_id,
             project_id=project_id,
+            job_id=job_id,
+            worker_id=worker_id,
             operation="gazette.route.reconstruct",
             stage=stage,
             idempotency_key=f"{job_id}:{stage}",
@@ -129,6 +141,8 @@ class IdempotentGazetteRouteStageDriver:
             self.ledger.complete(
                 effect_id=effect_id,
                 execution_token=execution_token,
+                job_id=job_id,
+                worker_id=worker_id,
                 result=_encode(result),
             )
             return result
@@ -138,6 +152,8 @@ class IdempotentGazetteRouteStageDriver:
             self.ledger.require_reconciliation(
                 effect_id=effect_id,
                 execution_token=execution_token,
+                job_id=job_id,
+                worker_id=worker_id,
                 reason="gazette_stage_http_outcome_uncertain",
             )
             raise
