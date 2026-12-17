@@ -111,7 +111,7 @@ def create_operator_gateway_server(
             self.wfile.write(payload)
 
         def _static(self, filename: str, content_type: str) -> None:
-            root = Path(__file__).resolve().parents[3] / "viewer" / "operator-console"
+            root = Path(os.environ.get("FOUNDRY_OPERATOR_UI_ROOT", str(Path.cwd() / "viewer" / "operator-console"))).resolve()
             try:
                 payload = (root / filename).read_bytes()
             except OSError:
