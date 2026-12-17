@@ -512,4 +512,6 @@ def test_report_stage_finishes_with_validation_success_visible_and_route_unappro
     final_report = json.loads(foundry.read_artifact(final_record))
     assert final_report["validation_passed"] is True
     assert final_report["validation_status"] == "passed_structural_source_checks"
+    assert final_report["workflow_status"] == "completed_with_review_requirements"
+    assert final_report["candidate_completeness"] == "candidate_produced"
     assert final_report["route_approval_status"] == "not_approved"
