@@ -81,3 +81,10 @@ Provider route acquisition is limited to 500 exact way IDs. Gazette road-name
 acquisition is limited to 30 names per route section. Overpass calls use HTTPS,
 a validated terminal-derived extent, bounded response size and request timeout.
 Tests use injected transports and do not contact public Overpass.
+
+Gazette road-name matching also expands common road suffix abbreviations
+(e.g. `St.` to `Street`, `Rd` to `Road`, and `Ave` to `Avenue`) while
+retaining exact normalized-name matching. The named-road query also retrieves
+turn-restriction relations referencing those ways and their member ways.
+Restriction-support ways are archived as evidence but are not offered as
+Gazette route candidates unless they independently match a Gazette road name.
