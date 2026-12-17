@@ -27,6 +27,9 @@ CREATE POLICY foundry_jobs_worker_function_update ON foundry_jobs
         AND lease_expires_at > clock_timestamp()
     );
 
+-- Temporary membership lets the managed postgres migration session transfer ownership.
+GRANT foundry_worker_function_owner TO postgres;
+
 DO $migration$
 DECLARE
     target_schema name := current_schema();
@@ -88,3 +91,7 @@ $function$
     EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_heartbeat_gazette_job(text, integer) TO foundry_runtime', target_schema);
 END
 $migration$;
+
+-- Remove temporary migration membership after all function ACL changes.
+REVOKE foundry_worker_function_owner FROM postgres;
+
