@@ -77,25 +77,55 @@ def _source(foundry, file_name: str, actor: str):
 
 def _model(first, second):
     first_ref, second_ref = _ref(first), _ref(second)
+    sources = [
+        {**first_ref, "source_id": "source-1", "file_name": "first.txt", "media_type": "text/plain"},
+        {**second_ref, "source_id": "source-2", "file_name": "second.txt", "media_type": "text/plain"},
+    ]
+    entities = [
+        {
+            "entity_id": "reconciled-entity-1", "entity_type": "place", "label": "Kikuyu Town",
+            "source_ids": ["source-1", "source-2"], "source_labels": ["Kikuyu Town"],
+            "observation_refs": [
+                {"source_id": "source-1", "observation_id": "obs-1"},
+                {"source_id": "source-2", "observation_id": "obs-1"},
+            ],
+        },
+        {
+            "entity_id": "reconciled-entity-2", "entity_type": "place", "label": "Eastleigh Section 3",
+            "source_ids": ["source-1", "source-2"], "source_labels": ["Eastleigh Section 3"],
+            "observation_refs": [
+                {"source_id": "source-1", "observation_id": "obs-2"},
+                {"source_id": "source-2", "observation_id": "obs-2"},
+            ],
+        },
+    ]
+    relationships = [
+        {
+            "relationship_id": "reconciled-rel-1", "predicate": "connects_to",
+            "source_entity_id": "reconciled-entity-1", "target_entity_id": "reconciled-entity-2",
+            "source_id": "source-1", "source_relationship_id": "rel-1",
+        },
+        {
+            "relationship_id": "reconciled-rel-2", "predicate": "connects_to",
+            "source_entity_id": "reconciled-entity-1", "target_entity_id": "reconciled-entity-2",
+            "source_id": "source-2", "source_relationship_id": "rel-1",
+        },
+    ]
     return {
         "schema": "tessellatum.spatial-source-reconciliation",
         "schema_version": "0.1.0",
         "interpretation_status": "draft_candidates_only",
-        "sources": [first_ref, second_ref],
-        "entities": [{
-            "candidate_id": "candidate-place-1",
-            "entity_type": "place",
-            "label": "Kikuyu Town",
-            "source_observations": [
-                {"source_artifact_id": first_ref["artifact_id"], "observation_id": "obs-1"},
-                {"source_artifact_id": second_ref["artifact_id"], "observation_id": "obs-1"},
-            ],
-            "match_status": "candidate_exact_normalised_label",
-        }],
-        "relationships": [],
+        "sources": sources,
+        "entities": entities,
+        "observations": [
+            {"observation_id": observation_id, "source_id": source_id}
+            for source_id in ("source-1", "source-2")
+            for observation_id in ("obs-1", "obs-2")
+        ],
+        "relationships": relationships,
         "corroborations": [{
-            "candidate_id": "corroboration-1", "status": "candidate",
-            "basis": "same_entity_label_observed_in_multiple_sources",
+            "entity_id": "reconciled-entity-1", "source_ids": ["source-1", "source-2"],
+            "status": "candidate_match",
         }],
         "conflicts": [],
         "limitations": [
@@ -103,7 +133,6 @@ def _model(first, second):
             "No candidate identity or relationship is approved automatically.",
         ],
     }
-
 
 def _request(first, second, model=None):
     return {
