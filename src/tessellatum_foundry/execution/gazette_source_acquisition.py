@@ -226,10 +226,16 @@ def create_gazette_source_acquisition_handler(
             "gazette_named_road_names": road_names,
             "gazette_named_road_candidate_count": len(named_extract.feature_collection["features"]) if named_extract else 0,
         }
+        raw_bundle = _canonical_json({
+            "provider_route_way_acquisition": json.loads(extract.raw_response.decode("utf-8")),
+            "gazette_named_road_acquisition": (
+                json.loads(named_extract.raw_response.decode("utf-8")) if named_extract else None
+            ),
+        })
         raw = _put(
-            foundry, artifact_id=f"{base}-raw", content=extract.raw_response,
+            foundry, artifact_id=f"{base}-raw", content=raw_bundle,
             created_by=scope.worker_id, media_type="application/json",
-            format_name="overpass-json", role="raw_source_response",
+            format_name="foundry-combined-road-source-responses", role="raw_source_response",
             metadata=common, rights=rights,
         )
         roads = _put(
@@ -322,6 +328,9 @@ def create_gazette_source_acquisition_handler(
                     "acquired_way_count": len(acquisition["acquired_osm_way_ids"]),
                     "missing_way_ids": acquisition["missing_osm_way_ids"],
                     "restriction_relation_count": acquisition["restriction_relation_count"],
+                    "gazette_named_road_names": road_names,
+                    "gazette_named_road_candidate_count": len(named_extract.feature_collection["features"]) if named_extract else 0,
+                    "gazette_named_road_acquisition_id": named_extract.acquisition["acquisition_id"] if named_extract else None,
                     "status": "acquired_not_network_approved",
                 },
                 "route_approval_status": "not_approved",
