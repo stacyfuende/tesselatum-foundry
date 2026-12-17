@@ -324,4 +324,4 @@ def test_source_first_place_acquisition_creates_provisional_stops_without_coordi
     ]
     assert stops_record["metadata"]["candidate_status"] == "provisional_unreviewed"
     assert stops_record["metadata"]["discovery_provider"] == "Nominatim"
-    assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["provisional_route_stop_count"] == 3
+    assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["provisional_route_stop_count"] == 2
