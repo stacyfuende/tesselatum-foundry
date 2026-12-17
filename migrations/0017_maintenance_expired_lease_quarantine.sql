@@ -113,6 +113,9 @@ CREATE POLICY foundry_job_events_maintenance_function_insert ON foundry_job_even
         )
     );
 
+-- Temporary membership lets the managed postgres migration session transfer ownership.
+GRANT foundry_maintenance_function_owner TO postgres;
+
 DO $migration$
 DECLARE
     target_schema name := current_schema();
@@ -223,6 +226,9 @@ $function$
 END
 $migration$;
 
+
+-- Remove temporary migration membership after all function ACL changes.
+REVOKE foundry_maintenance_function_owner FROM postgres;
 
 -- Managed Supabase does not permit ALTER ROLE here. CREATE ROLE sets these
 -- attributes; reject any pre-existing role that does not already meet them.
