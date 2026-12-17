@@ -1045,6 +1045,7 @@ def test_analyst_reconciliation_requires_signed_evidence_and_is_single_use(restr
             app.execute(
                 "SELECT foundry_resolve_stage_effect_reconciliation(%s)", (assertion,)
             )
+        app.rollback()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             app.execute(
                 "UPDATE foundry_stage_effects SET status='succeeded' WHERE effect_id='effect:b'"
@@ -1076,6 +1077,7 @@ def test_analyst_reconciliation_rejects_forged_and_cross_tenant_assertions(restr
     with psycopg.connect(app_dsn) as app:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             app.execute("SELECT foundry_resolve_stage_effect_reconciliation(%s)", (forged,))
+        app.rollback()
         cross_scope = _reconciliation_assertion(effect_id="effect:b")
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             app.execute(
