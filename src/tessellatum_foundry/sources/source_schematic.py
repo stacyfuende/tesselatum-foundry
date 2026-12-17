@@ -154,6 +154,29 @@ def _validate_observations(source_text: str, schematic: dict[str, Any]) -> None:
             or not isinstance(relationship.get("predicate"), str)
         ):
             raise SourceSchematicError("Every relationship must connect two existing entities.")
+        evidence = relationship.get("evidence")
+        if not isinstance(evidence, dict):
+            raise SourceSchematicError("Every relationship requires a source evidence locator.")
+        start, end, line = (
+            evidence.get("char_start"), evidence.get("char_end"), evidence.get("line_start")
+        )
+        if (
+            isinstance(start, bool) or not isinstance(start, int)
+            or isinstance(end, bool) or not isinstance(end, int)
+            or isinstance(line, bool) or not isinstance(line, int)
+            or start not in offset_map or end not in offset_map
+        ):
+            raise SourceSchematicError("A relationship has an invalid source evidence locator.")
+        start_index, end_index = offset_map[start], offset_map[end]
+        line_end = source_text.find("\\n", start_index)
+        if line_end < 0:
+            line_end = len(source_text)
+        if (
+            source_text.count("\\n", 0, start_index) + 1 != line
+            or end_index != line_end
+            or "from" not in source_text[start_index:end_index].lower()
+        ):
+            raise SourceSchematicError("A relationship locator does not match its cited source line.")
 
     for conflict in conflicts:
         refs = conflict.get("observation_ids") if isinstance(conflict, dict) else None
@@ -299,6 +322,41 @@ def persist_source_schematic(
         observation_records.append(record)
 
     entity_by_id = {entity["entity_id"]: entity for entity in schematic["entities"]}
+    relationship_observation_refs: dict[str, dict[str, str]] = {}
+    relationship_observation_records = []
+    for index, relationship in enumerate(schematic["relationships"], start=1):
+        evidence = relationship["evidence"]
+        start_index = source_offset_map[evidence["char_start"]]
+        end_index = source_offset_map[evidence["char_end"]]
+        source_entity = entity_by_id[relationship["source_entity_id"]]
+        target_entity = entity_by_id[relationship["target_entity_id"]]
+        proposition = (
+            f"{source_entity['label']} {relationship['predicate']} {target_entity['label']}"
+        )
+        record = evidence_store.put_record({
+            "record_type": "observation",
+            "record_id": f"relationship-observation-{bundle_id}-{index}",
+            "version": "1.0.0",
+            "created_at": created_at,
+            "created_by": created_by,
+            "source_ref": _record_ref(source_record),
+            "acquisition_ref": _record_ref(acquisition_record),
+            "observed_at": created_at,
+            "payload": {
+                "locator": f"line:{evidence['line_start']};utf16-code-units:{evidence['char_start']}-{evidence['char_end']}",
+                "observed_value": {
+                    "type": "relationship_assertion",
+                    "value": proposition,
+                    "predicate": relationship["predicate"],
+                    "status": relationship.get("status", "candidate"),
+                },
+                "extraction_method": "deterministic_relationship_pattern_v1",
+                "original_text": source_text[start_index:end_index],
+            },
+        })
+        relationship_observation_refs[relationship["relationship_id"]] = _record_ref(record)
+        relationship_observation_records.append(record)
+
     claim_records = []
     for index, relationship in enumerate(schematic["relationships"], start=1):
         source_entity = entity_by_id[relationship["source_entity_id"]]
@@ -307,6 +365,7 @@ def persist_source_schematic(
             source_entity["observation_ids"] + target_entity["observation_ids"]
         ))
         supporting_refs = [observation_refs[item] for item in support_ids]
+        supporting_refs.append(relationship_observation_refs[relationship["relationship_id"]])
         record = evidence_store.put_record({
             "record_type": "claim",
             "record_id": f"claim-{bundle_id}-{index}",
@@ -374,12 +433,14 @@ def persist_source_schematic(
             },
         },
         "evidence": {
-            "observations": refs(observation_records),
+            "observations": refs(observation_records + relationship_observation_records),
             "claims": refs(claim_records),
             "assessments": refs(assessment_records),
         },
         "counts": {
-            "observations": len(observation_records),
+            "observations": len(observation_records) + len(relationship_observation_records),
+            "source_observations": len(observation_records),
+            "relationship_assertions": len(relationship_observation_records),
             "entities": len(schematic["entities"]),
             "relationships": len(claim_records),
             "conflicts": len(assessment_records),
