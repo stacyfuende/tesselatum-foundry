@@ -19,9 +19,14 @@ from tessellatum_foundry.api.identity import (
     reject_untrusted_scope,
     resolve_principal,
 )
-from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner\nfrom tessellatum_foundry.api.reconciliation_assertion import ReconciliationAssertionSigner
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
+from tessellatum_foundry.api.reconciliation_assertion import ReconciliationAssertionSigner
 from tessellatum_foundry.execution.jobs import JobStateError, PostgresJobRepository
-from tessellatum_foundry.execution.stage_effect_reconciliation import (\n    StageEffectReconciliationEvidenceVerifier,\n    resolve_stage_effect_reconciliation,\n)\nfrom tessellatum_foundry.execution.gazette_review_resume import (
+from tessellatum_foundry.execution.stage_effect_reconciliation import (
+    StageEffectReconciliationEvidenceVerifier,
+    resolve_stage_effect_reconciliation,
+)
+from tessellatum_foundry.execution.gazette_review_resume import (
     GazetteReviewArtifactVerifier,
     resume_gazette_review_job,
 )
@@ -279,9 +284,14 @@ def create_jobs_server(
             if not self._slots.acquire(blocking=False):
                 try:
                     request.sendall(
-                        b"HTTP/1.1 503 Service Unavailable\r\n"
-                        b"Connection: close\r\nRetry-After: 2\r\n"
-                        b"Content-Length: 0\r\n\r\n"
+                        b"HTTP/1.1 503 Service Unavailable\r
+"
+                        b"Connection: close\r
+Retry-After: 2\r
+"
+                        b"Content-Length: 0\r
+\r
+"
                     )
                 except OSError:
                     pass
