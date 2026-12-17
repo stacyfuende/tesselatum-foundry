@@ -1,6 +1,6 @@
 # Decision 060: Separate operator application and worker database principals
 
-- Status: accepted; worker, application Job creation/read, signed reviewer, and expired-lease quarantine capabilities implemented in code; maintenance verification and analyst reconciliation remain pending
+- Status: accepted; worker, application Job creation/read, signed reviewer, and expired-lease quarantine capabilities implemented; analyst reconciliation database capability and assertion signer implemented; full verification and API evidence-verifier integration pending
 - Date: 2026-12-16
 - Scope: Gazette operator service database connectivity
 
@@ -23,7 +23,7 @@ The operator runtime must use separate database credentials and connection facto
 2. **Worker principal** — a dedicated PostgreSQL LOGIN mapped by protected database metadata to exactly one `worker_id`, tenant and project. It is used only by the worker loop and internal stage gateway. It can claim eligible Jobs and perform lease-bound worker transitions/effect operations. It cannot create arbitrary Jobs, resume reviews, resolve reconciliation, or mutate another worker's records.
 3. **Reviewer principal** — the API authenticates the human reviewer, then mints a short-lived signed assertion. A separate `foundry_reviewer_runtime` database role gates the reviewer function; the application login is a member only when reviewer signing is configured. The worker is not a member and cannot execute the function. The signing secret and matching database verification key are provisioned separately and remain server-side.
 4. **Maintenance principal** — a separate `foundry_maintenance_runtime` role invokes one narrowly scoped capability using a protected `session_user` mapping with `principal_type = maintenance`. It can quarantine expired Gazette worker leases and their expired in-progress effects. It cannot create Jobs, execute stages, requeue Jobs, resume reviews, or resolve analyst reconciliation. The worker, application, and reviewer logins are not members.
-5. **Analyst reconciliation** — remains unimplemented and disabled; it will require its own human identity and evidence-bound capability.
+5. **Analyst reconciliation** — a separate signed capability binds the authenticated human issuer/subject, tenant/project, exact effect, immutable evidence Artifact and verified provider result. The API must derive the result through a trusted evidence verifier before minting the assertion. A separate `foundry_reconciliation_runtime` role gates the database function; worker and maintenance logins cannot invoke it. API evidence-verifier integration and full CI verification remain pending.
 
 Each connection factory is explicit and injected into the component that needs it. No component silently falls back from a missing worker URL to the application URL or vice versa. Startup fails closed if required credentials are missing or if the database-visible principal does not match the configured role identity.
 
@@ -49,7 +49,7 @@ Both database credentials are server-side secrets. Neither is exposed to browser
 - Verify the deployed process uses the intended principal on each connection by checking `session_user` at startup without returning credentials or sensitive connection details.
 - Signed reviewer resume is fail-closed when the signer/key or reviewer role membership is absent. The DB verifies the signed issuer, subject, audience, scope, time bounds and exact Artifact references before the atomic Job transition and audit event.
 - Maintenance quarantine is implemented as a separate `SECURITY DEFINER` capability with actual-login integration tests; it must not be scheduled or provisioned until the full CI suite passes.
-- Keep analyst reconciliation unavailable until its independent human identity, evidence binding, function and actual-login tests are implemented.
+- Analyst reconciliation uses a separate HMAC key table and SECURITY DEFINER function; the DB verifies the signed scope and only transitions a matching `reconciliation_required` effect once. The API must derive result data from immutable evidence rather than accept browser-supplied outcomes. Actual-login tests and the API evidence-verifier integration are required before enabling or provisioning it.
 
 ## Consequences
 
