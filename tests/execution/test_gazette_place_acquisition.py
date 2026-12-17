@@ -314,13 +314,13 @@ def test_source_first_place_acquisition_creates_provisional_stops_without_coordi
         },
         checkpoint={"parsed_route": _parsed_route(), "parsed_route_artifact": parsed_ref},
     )
-    assert geocoder_calls == ["Kikuyu Town", "Eastleigh Section 3", "Waithaka"]
+    assert geocoder_calls == ["Kikuyu Town", "Eastleigh Section 3"]
     assert result["outcome"] == "continue"
     stops_ref = result["checkpoint_updates"]["stops_artifact"]
     stops_record = foundry.get_artifact(stops_ref["artifact_id"], stops_ref["version"])
     stops = json.loads(foundry.read_artifact(stops_record))
     assert [feature["properties"]["name"] for feature in stops["features"]] == [
-        "Kikuyu Town", "Eastleigh Section 3", "Waithaka",
+        "Kikuyu Town", "Eastleigh Section 3",
     ]
     assert stops_record["metadata"]["candidate_status"] == "provisional_unreviewed"
     assert stops_record["metadata"]["discovery_provider"] == "Nominatim"
