@@ -19,6 +19,8 @@ from tessellatum_foundry.planning.route_review import (
 from tessellatum_foundry.sources.openstreetmap import (
     DEFAULT_OVERPASS_ENDPOINT,
     acquire_current_ways,
+    acquire_named_road_candidates,
+    BoundingBox,
 )
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
@@ -160,6 +162,49 @@ def create_gazette_source_acquisition_handler(
         )
         acquisition = extract.acquisition
         acquisition_id = acquisition["acquisition_id"]
+        parsed = checkpoint.get("parsed_route")
+        if not isinstance(parsed, dict):
+            raise ValueError("Parsed Gazette direction is missing from the checkpoint.")
+        road_names = []
+        for route_direction in parsed.get("directions", []):
+            for instruction in route_direction.get("instructions", []):
+                if instruction.get("instruction_type") == "road":
+                    name = instruction.get("source_text")
+                    if isinstance(name, str) and name.strip() and name.strip().casefold() not in {item.casefold() for item in road_names}:
+                        road_names.append(name.strip())
+        named_extract = None
+        if road_names:
+            coordinates = []
+            for feature in stops.get("features", []):
+                geometry = feature.get("geometry", {}) if isinstance(feature, dict) else {}
+                point = geometry.get("coordinates") if geometry.get("type") == "Point" else None
+                if isinstance(point, list) and len(point) >= 2:
+                    coordinates.append((float(point[0]), float(point[1])))
+            if len(coordinates) < 2:
+                raise ValueError("At least two route anchors are required for bounded named-road discovery.")
+            margin = 0.02
+            bbox = BoundingBox(
+                west=max(-180.0, min(point[0] for point in coordinates) - margin),
+                south=max(-90.0, min(point[1] for point in coordinates) - margin),
+                east=min(180.0, max(point[0] for point in coordinates) + margin),
+                north=min(90.0, max(point[1] for point in coordinates) + margin),
+            )
+            named_extract = acquire_named_road_candidates(
+                road_names, bbox, endpoint=overpass_endpoint,
+                timeout=float(overpass_timeout), transport=overpass_transport,
+            )
+            by_osm_id = {
+                feature.get("properties", {}).get("osm_id"): feature
+                for feature in extract.feature_collection.get("features", [])
+                if isinstance(feature, dict) and isinstance(feature.get("properties"), dict)
+            }
+            for feature in named_extract.feature_collection.get("features", []):
+                osm_id = feature.get("properties", {}).get("osm_id")
+                if osm_id in by_osm_id:
+                    by_osm_id[osm_id]["properties"]["gazette_name_candidate"] = True
+                else:
+                    extract.feature_collection["features"].append(feature)
+                    by_osm_id[osm_id] = feature
         rights = {
             "license_id": "ODbL-1.0",
             "attribution": acquisition["attribution"],
@@ -178,6 +223,8 @@ def create_gazette_source_acquisition_handler(
             "source_timestamp": acquisition.get("source_timestamp"),
             "query_sha256": acquisition["query_sha256"],
             "requested_osm_way_ids": acquisition["requested_osm_way_ids"],
+            "gazette_named_road_names": road_names,
+            "gazette_named_road_candidate_count": len(named_extract.feature_collection["features"]) if named_extract else 0,
         }
         raw = _put(
             foundry, artifact_id=f"{base}-raw", content=extract.raw_response,
@@ -208,6 +255,7 @@ def create_gazette_source_acquisition_handler(
         )
         manifest_doc = {
             **acquisition,
+            "gazette_named_road_acquisition": named_extract.acquisition if named_extract else None,
             "artifact_refs": [_ref(raw), _ref(roads), _ref(restrictions)],
         }
         manifest = _put(
@@ -288,7 +336,8 @@ def create_gazette_source_acquisition_handler(
                 "acquisition_id": acquisition_id,
                 "missing_way_ids": acquisition["missing_osm_way_ids"],
                 "limitations": [
-                    "Only ORS-returned route way IDs and restriction relation members were acquired.",
+                    "Provider-selected route ways and exact Gazette-named highway candidates in the bounded terminal extent were acquired separately.",
+                    "Gazette-named road candidates may lie outside the provider-selected route and remain unreviewed.",
                     "Missing requested ways are not substituted.",
                     "OSM tags and geometry do not prove legal bus access or operational status.",
                     "Restriction relation coverage may be incomplete; absence is not proof of no restriction.",
