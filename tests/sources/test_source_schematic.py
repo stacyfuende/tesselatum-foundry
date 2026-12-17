@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import threading
@@ -96,7 +97,8 @@ def bundle():
 def test_source_schematic_persists_artifacts_and_typed_evidence_lineage(tmp_path: Path):
     foundry = LocalFoundry(tmp_path / "foundry")
     result = persist_source_schematic(foundry, bundle())
-    store = EvidenceRecordStore(foundry.artifacts.root / "evidence", foundry.contracts)
+    scope_id = hashlib.sha256(b"foundry-api-service").hexdigest()[:24]
+    store = EvidenceRecordStore(foundry.artifacts.root / "evidence" / scope_id, foundry.contracts)
 
     source = store.get_record("source", result["source"]["record_id"], "1.0.0")
     acquisition = store.get_record("acquisition", result["acquisition"]["record_id"], "1.0.0")
@@ -168,7 +170,7 @@ def _start_api(tmp_path: Path):
 def _post_schematic(base_url: str, payload: dict, token: str = API_TOKEN):
     request = urllib.request.Request(
         f"{base_url}/v1/sources/schematics",
-        data=json.dumps(payload).encode("utf-8"),
+        data=json.dumps({**payload, "actor_id": "route-tool-test-user"}).encode("utf-8"),
         headers={
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
