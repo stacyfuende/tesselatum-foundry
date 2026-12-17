@@ -54,3 +54,30 @@ required before broad production use. Missing terminals, invalid provider
 responses or an extent outside the bounded Overpass limits fail closed; the
 workflow does not invent coordinates or silently expand to a city-wide extract.
 
+
+
+## Road source-acquisition stage
+
+The worker first executes `network.route@1.0.0` and acquires the exact OSM
+way IDs returned in provider provenance, together with restriction relations
+and their member ways. This preserves the routing provider's proposed path as
+one candidate source.
+
+It then independently extracts Gazette road-name instructions and performs a
+second bounded Overpass query for exact `highway` ways tagged with those names
+(`name`, `name:en`, `official_name`, `alt_name`, or `ref`) inside the
+terminal-derived WGS84 extent. This makes roads named in the Gazette available
+for review even when they are not on the routing provider's preferred path.
+
+The two acquisitions are deduplicated by OSM way ID while their raw responses
+and manifests remain separately identifiable. Gazette-name matches are marked
+as unreviewed candidates; neither provider geometry nor name matches are
+silently selected. If no exact Gazette-name candidate is found, the instruction
+remains unresolved. OSM geometry and tags do not prove legal bus access or
+current operational status, and restriction coverage remains a review
+requirement.
+
+Provider route acquisition is limited to 500 exact way IDs. Gazette road-name
+acquisition is limited to 30 names per route section. Overpass calls use HTTPS,
+a validated terminal-derived extent, bounded response size and request timeout.
+Tests use injected transports and do not contact public Overpass.
