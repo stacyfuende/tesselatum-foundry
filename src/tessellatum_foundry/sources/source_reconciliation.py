@@ -95,14 +95,17 @@ def persist_source_reconciliation(
             raise SourceReconciliationError("A referenced Artifact is not a supported draft source schematic.")
         normalized_refs.append({"artifact_id": key[0], "version": key[1]})
 
-    source_ids = {item["artifact_id"] for item in normalized_refs}
     model_sources = model.get("sources")
     if not isinstance(model_sources, list):
         raise SourceReconciliationError("reconciliation.sources must identify its contributing source Artifacts.")
-    model_source_ids = {
-        item.get("artifact_id") for item in model_sources if isinstance(item, dict)
-    }
-    if model_source_ids != source_ids or len(model_sources) != len(normalized_refs):
+    model_source_refs = set()
+    for item in model_sources:
+        if (not isinstance(item, dict) or set(item) != {"artifact_id", "version"}
+                or not all(isinstance(item[key], str) and item[key].strip()
+                           for key in ("artifact_id", "version"))):
+            raise SourceReconciliationError("Each reconciliation source must contain artifact_id and version only.")
+        model_source_refs.add((item["artifact_id"], item["version"]))
+    if model_source_refs != seen or len(model_sources) != len(normalized_refs):
         raise SourceReconciliationError("Reconciliation source references must exactly match the verified source set.")
 
     model_bytes = _canonical_json(model)
