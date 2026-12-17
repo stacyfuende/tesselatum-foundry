@@ -243,50 +243,27 @@ def create_gazette_place_acquisition_handler(
                     + ", ".join(str(item) for item in missing_terminals)
                     + ". Refine the source text or add a geographic context; coordinates are not required."
                 )
-            stop_features = []
+            terminal_features = []
             for index, name in enumerate(terminal_names):
-                feature = primary_by_name.get(" ".join(name.casefold().split()))
-                if feature is None:
-                    continue
-                stop_features.append({
+                feature = primary_by_name[" ".join(name.casefold().split())]
+                terminal_features.append({
                     "type": "Feature",
                     "id": f"discovered-stop-{index + 1}",
                     "geometry": feature["geometry"],
                     "properties": {
                         "name": name,
-                        "sequence": len(stop_features),
                         "candidate_source": feature["properties"]["source_uri"],
                         "candidate_status": "provisional_unreviewed",
                         "source_rank": feature["properties"]["source_rank"],
                     },
                 })
-            if not 2 <= len(stop_features) <= 50:
-                raise ValueError("Place discovery produced fewer than two usable route points.")
-            stops = {"type": "FeatureCollection", "name": "provisional_gazette_route_stops", "features": stop_features}
-            stops_record = foundry.store_artifact(
-                artifact_id=f"gazette-job-{scope.job_id}-discovered-stops",
-                version="1.0.0",
-                content=_canonical_json(stops),
-                created_by=scope.worker_id,
-                media_type=_ROUTE_MEDIA,
-                format_name="Foundry provisional Gazette route stops",
-                spatial={"kind": "vector", "crs": _WGS84, "geometry_types": ["Point"]},
-                rights={
-                    "license_id": "ODbL-1.0",
-                    "attribution": "© OpenStreetMap contributors",
-                    "source_uri": "https://www.openstreetmap.org/copyright",
-                },
-                metadata={
-                    "artifact_role": "gazette_route_stops",
-                    "job_id": scope.job_id,
-                    "route_id": request["route_id"],
-                    "direction": request["direction"],
-                    "candidate_status": "provisional_unreviewed",
-                    "discovery_provider": "Nominatim",
-                },
-                parent_refs=[],
-            )
-            stops_reference = _reference(stops_record)
+            if len(terminal_features) != 2:
+                raise ValueError("Place discovery must produce exactly two provisional route terminals.")
+            stops = {
+                "type": "FeatureCollection",
+                "name": "provisional_gazette_route_stops",
+                "features": terminal_features,
+            }
         bbox = _stops_bbox(stops)
         extract = acquire_named_place_candidates(
             names,
@@ -301,6 +278,92 @@ def create_gazette_place_acquisition_handler(
         feature_collection["features"].extend(geocoded_features)
         acquisition = extract["acquisition"]
         acquisition_id = acquisition["acquisition_id"]
+
+        # Gazette-named junctions and landmarks are route-waypoint candidates,
+        # not just annotations. Insert only a uniquely named OSM point in the
+        # source's stated order; ambiguity remains in the gazetteer for review.
+        if not user_supplied_stops:
+            intermediate_features = []
+            seen_intermediates = set()
+            for direction in parsed.get("directions", []):
+                if direction.get("direction") != request.get("direction"):
+                    continue
+                for instruction in direction.get("instructions", []):
+                    if instruction.get("instruction_type") not in {"junction", "landmark"}:
+                        continue
+                    name = instruction.get("source_text")
+                    if not isinstance(name, str) or not name.strip():
+                        continue
+                    key = " ".join(name.casefold().split())
+                    if key in seen_intermediates:
+                        continue
+                    seen_intermediates.add(key)
+                    matches = {}
+                    for candidate in feature_collection.get("features", []):
+                        properties = candidate.get("properties", {})
+                        geometry = candidate.get("geometry", {})
+                        candidate_name = properties.get("name") if isinstance(properties, dict) else None
+                        if (
+                            isinstance(candidate_name, str)
+                            and " ".join(candidate_name.casefold().split()) == key
+                            and isinstance(geometry, dict)
+                            and geometry.get("type") == "Point"
+                        ):
+                            matches.setdefault(str(candidate.get("id")), candidate)
+                    if len(matches) != 1:
+                        continue
+                    candidate = next(iter(matches.values()))
+                    properties = candidate.get("properties", {})
+                    intermediate_features.append({
+                        "type": "Feature",
+                        "id": f"discovered-waypoint-{len(intermediate_features) + 1}",
+                        "geometry": candidate["geometry"],
+                        "properties": {
+                            "name": name.strip(),
+                            "candidate_source": properties.get("source_uri"),
+                            "candidate_source_id": candidate.get("id"),
+                            "candidate_status": "provisional_unreviewed",
+                            "candidate_role": instruction.get("instruction_type"),
+                        },
+                    })
+            ordered_features = [
+                terminal_features[0] if not user_supplied_stops else None,
+                *intermediate_features,
+                terminal_features[1] if not user_supplied_stops else None,
+            ] if not user_supplied_stops else stops.get("features", [])
+            if not user_supplied_stops:
+                ordered_features = [feature for feature in ordered_features if feature is not None]
+                for sequence, feature in enumerate(ordered_features):
+                    feature["properties"]["sequence"] = sequence
+                stops["features"] = ordered_features
+
+            if not user_supplied_stops:
+                if not 2 <= len(stops["features"]) <= 50:
+                    raise ValueError("Place discovery produced an invalid number of provisional route points.")
+                stops_record = foundry.store_artifact(
+                    artifact_id=f"gazette-job-{scope.job_id}-discovered-stops",
+                    version="1.0.0",
+                    content=_canonical_json(stops),
+                    created_by=scope.worker_id,
+                    media_type=_ROUTE_MEDIA,
+                    format_name="Foundry provisional Gazette route stops",
+                    spatial={"kind": "vector", "crs": _WGS84, "geometry_types": ["Point"]},
+                    rights={
+                        "license_id": "ODbL-1.0",
+                        "attribution": "© OpenStreetMap contributors",
+                        "source_uri": "https://www.openstreetmap.org/copyright",
+                    },
+                    metadata={
+                        "artifact_role": "gazette_route_stops",
+                        "job_id": scope.job_id,
+                        "route_id": request["route_id"],
+                        "direction": request["direction"],
+                        "candidate_status": "provisional_unreviewed",
+                        "discovery_provider": "Nominatim+Overpass",
+                    },
+                    parent_refs=[],
+                )
+                stops_reference = _reference(stops_record)
         osm_rights = {
             "license_id": "ODbL-1.0",
             "attribution": acquisition["attribution"],

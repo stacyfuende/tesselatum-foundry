@@ -300,7 +300,7 @@ def test_source_first_place_acquisition_creates_provisional_stops_without_coordi
         return json.dumps(geocoded.get(name, [])).encode()
 
     handler = create_gazette_place_acquisition_handler(
-        overpass_transport=lambda *_: json.dumps({"elements": []}).encode(),
+        overpass_transport=lambda *_: _overpass_response(),
         geocoder_transport=geocoder_transport,
         geocoder_sleep=lambda _: None,
     )
@@ -320,8 +320,12 @@ def test_source_first_place_acquisition_creates_provisional_stops_without_coordi
     stops_record = foundry.get_artifact(stops_ref["artifact_id"], stops_ref["version"])
     stops = json.loads(foundry.read_artifact(stops_record))
     assert [feature["properties"]["name"] for feature in stops["features"]] == [
-        "Kikuyu Town", "Eastleigh Section 3",
+        "Kikuyu Town", "Waithaka", "Eastleigh Section 3",
     ]
+    assert [feature["properties"]["sequence"] for feature in stops["features"]] == [0, 1, 2]
+    assert all(feature["properties"]["candidate_status"] == "provisional_unreviewed"
+               for feature in stops["features"])
+    assert stops["features"][1]["properties"]["candidate_role"] == "landmark"
     assert stops_record["metadata"]["candidate_status"] == "provisional_unreviewed"
-    assert stops_record["metadata"]["discovery_provider"] == "Nominatim"
-    assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["provisional_route_stop_count"] == 2
+    assert stops_record["metadata"]["discovery_provider"] == "Nominatim+Overpass"
+    assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["provisional_route_stop_count"] == 3
