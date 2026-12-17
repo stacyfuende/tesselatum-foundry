@@ -1,6 +1,6 @@
 # Decision 064: Signed analyst stage-effect reconciliation
 
-- Status: database capability and assertion signer implemented; API evidence-verifier integration and CI verification pending
+- Status: database capability, signer, immutable-evidence verifier, operator API wiring, and regression tests implemented; full CI verification pending
 - Date: 2026-12-17
 - Scope: resolution of uncertain external provider effects
 
@@ -25,9 +25,9 @@ No automatic replay is permitted. A reconciliation decision records an already-o
 
 - Actual PostgreSQL LOGIN tests for valid resolution, audit identity/evidence, replay denial, invalid signature, cross-tenant isolation, and direct-DML denial.
 - Worker and maintenance logins cannot invoke the function.
-- API tests must prove that the evidence verifier derives the result from the immutable evidence Artifact and that browser input cannot supply a replacement result.
+- API/unit tests cover immutable Artifact scope, role, catalog checksum, stored-byte checksum, effect/provider-reference binding, result extraction, and fail-closed missing dependencies. Browser input cannot supply a replacement result.
 - The signing secret and matching database verification key are provisioned separately and remain server-side.
 
 ## Consequences
 
-The capability is fail-closed until the trusted evidence-verifier/API composition and all integration tests pass. No signing key, runtime membership, staging migration, or production configuration is provisioned by this migration.
+The capability remains fail-closed until full CI passes and the matching signing secret, verification key and restricted runtime membership are provisioned. No signing key, runtime membership, staging migration, or production configuration is provisioned by this migration.
