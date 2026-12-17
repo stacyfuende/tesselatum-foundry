@@ -396,6 +396,52 @@ def test_reconstruction_follows_selected_gazette_road_not_provider_preferred_pat
     assert validated["checkpoint_updates"]["route_approval_status"] == "not_approved"
 
 
+def test_validation_does_not_pass_a_partial_direction_candidate(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _fixture(foundry)
+    scope = SimpleNamespace(job_id="job-partial-validation", worker_id="worker-a")
+
+    reconstructed = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+    candidate_ref = reconstructed["checkpoint_updates"]["candidate_artifact"]
+    candidate_record = foundry.get_artifact(candidate_ref["artifact_id"], candidate_ref["version"])
+    candidate = json.loads(foundry.read_artifact(candidate_record))
+
+    partial_record = _store(
+        foundry, "partial-direction-candidate", candidate,
+        role="gazette_route_candidate_geometry",
+        media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                 "geometry_types": ["LineString"]},
+        metadata={
+            "route_id": "GN16879-01", "direction": "outbound",
+            "roads_artifact": checkpoint["osm_artifacts"]["roads"],
+            "restrictions_artifact": checkpoint["osm_artifacts"]["restrictions"],
+            "candidate_status": "partial_candidate_needs_review",
+            "geometry_is_operationally_verified": False,
+        },
+    )
+    checkpoint["candidate_artifact"] = _ref(partial_record)
+
+    validated = create_gazette_validation_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint=checkpoint,
+    )
+
+    assert validated["checkpoint_updates"]["validation_passed"] is False
+    assert validated["checkpoint_updates"]["validation_status"] == "failed_or_incomplete"
+    assert validated["checkpoint_updates"]["route_approval_status"] == "not_approved"
+    report_ref = validated["checkpoint_updates"]["validation_report_artifact"]
+    report_record = foundry.get_artifact(report_ref["artifact_id"], report_ref["version"])
+    report = json.loads(foundry.read_artifact(report_record))
+    assert any("only part" in issue for issue in report["issues"])
+    assert any("every requested direction" in item for item in report["review_requirements"])
+
+
 def test_reconstruction_rejects_decision_not_linked_to_current_queue(tmp_path):
     foundry = LocalFoundry(tmp_path / "foundry")
     checkpoint = _fixture(foundry)
