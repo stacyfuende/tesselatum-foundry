@@ -174,7 +174,7 @@ def _fixture(foundry):
 
 
 
-def _multi_instruction_fixture(foundry):
+def _multi_instruction_fixture(foundry, *, disconnect=False):
     checkpoint = _fixture(foundry)
     roads = _store(
         foundry, "multi-roads", {
@@ -186,7 +186,10 @@ def _multi_instruction_fixture(foundry):
                                "highway": "primary", "oneway": "yes", "route_way_requested": True},
             }, {
                 "type": "Feature", "id": "way/connector",
-                "geometry": {"type": "LineString", "coordinates": [[36.84, -1.26], [36.86, -1.24]]},
+                "geometry": {"type": "LineString", "coordinates": (
+                    [[36.84, -1.26], [36.86, -1.24]]
+                    if not disconnect else [[36.84, -1.26], [36.845, -1.255]]
+                )},
                 "properties": {"highway": "residential", "oneway": "yes"},
             }, {
                 "type": "Feature", "id": "way/303",
@@ -301,6 +304,43 @@ def test_reconstruction_preserves_ordered_gazette_roads_and_unnamed_connector(tm
     )
     assert validated["checkpoint_updates"]["validation_passed"] is True
     assert validated["checkpoint_updates"]["route_approval_status"] == "not_approved"
+
+
+def test_disconnected_selected_gazette_roads_produce_no_candidate_geometry(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _multi_instruction_fixture(foundry, disconnect=True)
+    scope = SimpleNamespace(job_id="job-disconnected-roads", worker_id="worker-a")
+    request = {"route_id": "GN16879-01", "direction": "outbound"}
+
+    result = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+
+    assert result["outcome"] == "continue"
+    assert result["checkpoint_updates"]["candidate_status"] == "no_complete_candidate"
+    assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
+
+    candidate_ref = result["checkpoint_updates"]["candidate_artifact"]
+    candidate_record = foundry.get_artifact(candidate_ref["artifact_id"], candidate_ref["version"])
+    candidate = json.loads(foundry.read_artifact(candidate_record))
+    assert candidate["type"] == "FeatureCollection"
+    assert candidate["features"] == []
+
+    report_ref = result["checkpoint_updates"]["reconstruction_report_artifact"]
+    report_record = foundry.get_artifact(report_ref["artifact_id"], report_ref["version"])
+    report = json.loads(foundry.read_artifact(report_record))
+    outbound = next(item for item in report["directions"] if item["direction"] == "outbound")
+    assert outbound["status"] == "disconnected_road_sequence"
+    assert outbound["geometry"] is None
+    assert outbound["gaps"] == [{
+        "after_instruction_sequence": 0,
+        "instruction_sequence": 1,
+        "source_text": "Ngara Road",
+        "candidate_feature_ids": ["way/303"],
+    }]
+    assert report["route_approval_status"] == "not_approved"
+
 
 def test_reconstruction_uses_only_reviewed_source_artifacts_and_keeps_route_unapproved(tmp_path):
     foundry = LocalFoundry(tmp_path / "foundry")
