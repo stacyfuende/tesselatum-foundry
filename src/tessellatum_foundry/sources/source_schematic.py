@@ -111,7 +111,7 @@ def _validate_observations(source_text: str, schematic: dict[str, Any]) -> None:
             isinstance(start, bool) or not isinstance(start, int)
             or isinstance(end, bool) or not isinstance(end, int)
             or isinstance(line, bool) or not isinstance(line, int)
-            or start < 0 or end < start or end > len(source_text) or line < 1
+            or start < 0 or end < start or end > len(source_text.encode("utf-16-le")) // 2 or line < 1
         ):
             raise SourceSchematicError(f"Observation {observation_id} has an invalid character or line locator.")
         if start not in offset_map or end not in offset_map:
@@ -254,6 +254,7 @@ def persist_source_schematic(
         },
     })
 
+    source_offset_map = _utf16_offset_map(source_text)
     observation_refs: dict[str, dict[str, str]] = {}
     observation_records = []
     for index, observation in enumerate(schematic["observations"], start=1):
@@ -277,7 +278,7 @@ def persist_source_schematic(
                 **({"entity_id": observation["entity_id"]} if observation.get("entity_id") else {}),
             },
             "extraction_method": observation.get("extraction_method", "deterministic_pattern_v1"),
-            "original_text": evidence.get("quote") or source_text[_utf16_offset_map(source_text)[evidence["char_start"]]:_utf16_offset_map(source_text)[evidence["char_end"]]],
+            "original_text": evidence.get("quote") or source_text[source_offset_map[evidence["char_start"]]:source_offset_map[evidence["char_end"]]],
         }
         if spatial_interpretation is not None:
             payload["spatial_interpretation"] = spatial_interpretation
