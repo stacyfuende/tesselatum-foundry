@@ -267,7 +267,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
                 edge_count += 1
                 if edge_count > 20000:
                     raise GazetteGraphError("Noded network exceeds 20000 source segments.")
-    return adjacency, by_feature, len(source_lines), edge_count, anchor_nodes, anchor_diagnostics
+    return adjacency, by_feature, len(source_lines), edge_count, anchor_nodes, anchor_diagnostics, network_feature_ids
 
 
 def _shortest_paths(adjacency, start_node, allowed_feature_ids=None, allow_unnamed_connectors=False):
@@ -864,7 +864,7 @@ def reconstruct_gazette_route(
                 "source_id": anchor.get("source_id"),
                 "max_snap_distance_m": anchor.get("max_snap_distance_m", 50.0),
             }
-    adjacency, by_feature, feature_count, edge_count, anchor_nodes, anchor_diagnostics = _make_graph(
+    adjacency, by_feature, feature_count, edge_count, anchor_nodes, anchor_diagnostics, network_feature_ids = _make_graph(
         network, anchor_input
     )
     results = []
