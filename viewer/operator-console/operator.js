@@ -219,6 +219,11 @@ async function renderReviewWorkspace(job) {
       for (const option of decisions) {
         const button = reviewElement("button", option.label, "quiet");
         button.type = "button";
+        const candidateIsSelected = entry.selected_source_id === candidate.source_id;
+        if (option.value === "approve_anchor" && !candidateIsSelected) {
+          button.disabled = true;
+          button.title = "Select this place identity before approving its geometry anchor.";
+        }
         button.addEventListener("click", async () => {
           const rationale = window.prompt("Record the evidence-based rationale for this decision:");
           if (!rationale || !rationale.trim()) return;
