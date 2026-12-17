@@ -318,9 +318,9 @@ def test_named_road_acquisition_normalizes_gazette_abbreviation_against_osm_full
         retrieved_at=datetime(2026, 12, 16, 10, 5, tzinfo=UTC),
     )
     features = result.feature_collection["features"]
-    assert len(features) == 1
-    assert features[0]["properties"]["osm_id"] == 987
-    assert features[0]["properties"]["gazette_name_candidate"] is True
+    assert len(features) == 2
+    candidate = next(feature for feature in features if feature["properties"]["osm_id"] == 987)
+    assert candidate["properties"]["gazette_name_candidate"] is True
     support = next(feature for feature in features if feature["properties"]["osm_id"] == 988)
     assert support["properties"]["restriction_member_support"] is True
     assert support["properties"]["gazette_name_candidate"] is False
