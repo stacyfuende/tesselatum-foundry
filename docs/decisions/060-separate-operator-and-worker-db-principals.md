@@ -1,6 +1,6 @@
 # Decision 060: Separate operator application and worker database principals
 
-- Status: accepted; application Job creation capability implemented, reviewer/maintenance capabilities pending
+- Status: accepted; worker and application Job creation/read boundaries implemented; signed reviewer capability implemented in code; maintenance/reconciliation pending verification and implementation
 - Date: 2026-12-16
 - Scope: Gazette operator service database connectivity
 
@@ -21,7 +21,7 @@ The operator runtime must use separate database credentials and connection facto
 
 1. **Application/control-plane principal** — used only by Jobs HTTP and other authenticated application APIs. It is not a worker identity and cannot claim, heartbeat, transition, or mutate stage effects. Its database scope must be resolved from a trusted application principal. It may create/read Jobs only through narrowly scoped application capabilities.
 2. **Worker principal** — a dedicated PostgreSQL LOGIN mapped by protected database metadata to exactly one `worker_id`, tenant and project. It is used only by the worker loop and internal stage gateway. It can claim eligible Jobs and perform lease-bound worker transitions/effect operations. It cannot create arbitrary Jobs, resume reviews, resolve reconciliation, or mutate another worker's records.
-3. **Reviewer/maintenance principal** — separate from both above. Review resume and stage-effect reconciliation use a separately authenticated actor and narrowly scoped database functions. These credentials are not made available to the worker process.
+3. **Reviewer principal** — the API authenticates the human reviewer, then mints a short-lived signed assertion. A separate `foundry_reviewer_runtime` database role gates the reviewer function; the application login is a member only when reviewer signing is configured. The worker is not a member and cannot execute the function. The signing secret and matching database verification key are provisioned separately and remain server-side.\n4. **Maintenance/reconciliation principals** — not implemented or enabled. Expired-lease recovery and analyst reconciliation must receive their own scoped identities and functions; neither is granted to the worker or reviewer.
 
 Each connection factory is explicit and injected into the component that needs it. No component silently falls back from a missing worker URL to the application URL or vice versa. Startup fails closed if required credentials are missing or if the database-visible principal does not match the configured role identity.
 
@@ -29,7 +29,7 @@ The intended configuration names are:
 
 - `FOUNDRY_DATABASE_URL`: application/control-plane connection only.
 - `FOUNDRY_WORKER_DATABASE_URL`: worker connection only.
-- Reviewer/maintenance connectivity is not enabled in the initial Gazette worker staging slice unless a separately scoped workflow requires it.
+- `foundry_reviewer_runtime` is a separate `NOLOGIN` capability role; membership is limited to the authenticated application DB login when the signed-reviewer feature is configured. The signing secret and matching database key are not created by migrations.\n- Maintenance and analyst-reconciliation credentials/capabilities remain disabled pending their own implementation and tests.
 
 Both database credentials are server-side secrets. Neither is exposed to browsers, public logs, health responses, or API payloads. Runtime logins remain non-owner, non-superuser, non-BYPASSRLS roles.
 
@@ -43,7 +43,7 @@ Both database credentials are server-side secrets. Neither is exposed to browser
 - Add actual-login PostgreSQL tests for both roles and verify the privilege matrix, including same-tenant cross-worker isolation.
 - Ensure no environment fallback or shared pool blurs the two principals.
 - Verify the deployed process uses the intended principal on each connection by checking `session_user` at startup without returning credentials or sensitive connection details.
-- Keep reviewer/reconciliation actions unavailable until their independent principal and audit path are implemented.
+- Signed reviewer resume is fail-closed when the signer/key or reviewer role membership is absent. The DB verifies the signed issuer, subject, audience, scope, time bounds and exact Artifact references before the atomic Job transition and audit event.\n- Keep maintenance lease recovery and analyst reconciliation unavailable until their independent principals, functions and actual-login tests are implemented.
 
 ## Consequences
 
