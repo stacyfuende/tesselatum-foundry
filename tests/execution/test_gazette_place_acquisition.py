@@ -12,6 +12,10 @@ from tessellatum_foundry.execution.gazette_place_acquisition import (
     create_gazette_place_acquisition_handler,
 )
 
+from tessellatum_foundry.execution.gazette_stage_handlers import (
+    create_gazette_core_stage_handlers,
+)
+
 
 class FakeFoundry:
     def __init__(self):
@@ -398,4 +402,29 @@ def test_source_first_ambiguous_intermediate_place_is_not_promoted_to_waypoint()
         if instruction.get("source_text") == "Waithaka"
     )
     assert waithaka_instruction["place_matches"] == []
+
+    # Carry the actual source-acquisition output into the next workflow stage.
+    # Ambiguous identities must become an explicit unresolved review entry,
+    # rather than disappearing or becoming a provisional geometry anchor.
+    review_result = create_gazette_core_stage_handlers()["place_review"](
+        foundry=foundry,
+        scope=SimpleNamespace(job_id="job-source-ambiguous", worker_id="worker-a"),
+        artifacts=None,
+        request={"route_id": "GN16879-01", "direction": "outbound"},
+        checkpoint={
+            "parsed_route": result["checkpoint_updates"]["parsed_route"],
+            "gazetteer_artifact": result["checkpoint_updates"]["gazetteer_artifact"],
+        },
+    )
+    assert review_result["outcome"] == "waiting_for_review"
+    queue_ref = review_result["checkpoint_updates"]["place_review_queue"]
+    queue_record = foundry.get_artifact(queue_ref["artifact_id"], queue_ref["version"])
+    queue = json.loads(foundry.read_artifact(queue_record))
+    ambiguous_entry = next(
+        entry for entry in queue["entries"]
+        if entry["gazette_text"] == "Waithaka"
+    )
+    assert ambiguous_entry["status"] == "unresolved"
+    assert ambiguous_entry["candidates"] == []
+    assert queue["route_approval_status"] == "not_approved"
 
