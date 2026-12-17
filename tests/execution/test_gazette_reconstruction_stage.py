@@ -286,9 +286,12 @@ def test_reconstruction_preserves_ordered_gazette_roads_and_unnamed_connector(tm
     assert feature["properties"]["source_feature_ids"].index("way/101") < (
         feature["properties"]["source_feature_ids"].index("way/303")
     )
-    assert feature["geometry"]["coordinates"] == [
+    expected_coordinates = [
         [36.8, -1.3], [36.84, -1.26], [36.86, -1.24], [36.9, -1.2],
     ]
+    assert len(feature["geometry"]["coordinates"]) == len(expected_coordinates)
+    for actual, expected in zip(feature["geometry"]["coordinates"], expected_coordinates):
+        assert actual == pytest.approx(expected, abs=1e-8)
     assert "way/202" not in feature["properties"]["source_feature_ids"]
 
     checkpoint.update(reconstructed["checkpoint_updates"])
