@@ -304,6 +304,11 @@ $function$
 END
 $migration$;
 
+-- Revoke Supabase default EXECUTE ACLs as the function owner (the grantor).
+SET ROLE foundry_reviewer_function_owner;
+REVOKE ALL ON FUNCTION public.foundry_resume_gazette_review_job(text) FROM PUBLIC, anon, authenticated, service_role;
+RESET ROLE;
+
 -- Remove temporary migration membership after all function ACL changes.
 REVOKE foundry_reviewer_function_owner FROM postgres;
 
