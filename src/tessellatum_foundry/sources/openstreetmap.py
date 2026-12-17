@@ -460,7 +460,7 @@ def build_named_road_query(road_names: list[str], bbox: BoundingBox) -> str:
         if key not in seen:
             names.append(name)
             seen.add(key)
-    escaped = [re.escape(name).replace('"', r'\\"') for name in names]
+    escaped = [re.escape(name).replace('"', r'\"') for name in names]
     expression = "^(?:" + "|".join(escaped) + ")$"
     keys = "^(?:name|name:en|official_name|alt_name|ref)$"
     area = bbox.overpass_tuple()
