@@ -136,7 +136,7 @@ def _overpass_transport(endpoint, payload, timeout, user_agent):
         }]
     else:
         assert 'way["highway"]' in query
-        assert "Waiyaki" in query
+        assert "waiyaki" in query.casefold()
         elements = [{
             "type": "way", "id": 202, "version": 3,
             "timestamp": "2026-12-11T00:00:00Z",
