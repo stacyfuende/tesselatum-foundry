@@ -37,7 +37,8 @@ Configure these as server-side secrets or protected environment values:
 
 | Setting | Purpose |
 | --- | --- |
-| `FOUNDRY_DATABASE_URL` | PostgreSQL conninfo for the restricted Foundry runtime role |
+| `FOUNDRY_DATABASE_URL` | PostgreSQL conninfo for the restricted application/control-plane login (member of `foundry_runtime`) |
+| `FOUNDRY_WORKER_DATABASE_URL` | Separate PostgreSQL conninfo for the dedicated worker login (member of `foundry_runtime`, mapped to one worker identity) |
 | `SUPABASE_URL` | Supabase project origin |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only Storage credential |
 | `FOUNDRY_ARTIFACT_BUCKET` | Existing private Storage bucket |
