@@ -128,7 +128,7 @@ BEGIN
     -- Compare canonical base64url text, not decoded bytes. PostgreSQL's base64
     -- decoder ignores unused trailing bits, so byte-only comparison can accept
     -- a changed final character that decodes to the same 32-byte signature.
-    expected_signature_text := rtrim(translate(replace(encode(expected_signature, 'base64'), E'\\n', ''), '+/', '-_'), '=');
+    expected_signature_text := rtrim(translate(replace(encode(expected_signature, 'base64'), chr(10), ''), '+/', '-_'), '=');
     IF parts[4] IS DISTINCT FROM expected_signature_text THEN
         RAISE EXCEPTION 'Analyst assertion signature invalid' USING ERRCODE = '42501';
     END IF;
