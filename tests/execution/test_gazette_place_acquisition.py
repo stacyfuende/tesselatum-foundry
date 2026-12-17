@@ -428,3 +428,106 @@ def test_source_first_ambiguous_intermediate_place_is_not_promoted_to_waypoint()
     assert ambiguous_entry["candidates"] == []
     assert queue["route_approval_status"] == "not_approved"
 
+
+
+
+def test_gazette_text_to_place_review_keeps_discovery_provisional_and_ordered():
+    from tessellatum_foundry.execution.gazette_stage_handlers import (
+        create_gazette_core_stage_handlers,
+    )
+    from tessellatum_foundry.planning.gazette_route import parse_gazette_route
+
+    foundry = FakeFoundry()
+    request = {
+        "route_id": "GN16879-01",
+        "direction": "outbound",
+        "source": {
+            "publication": "Kenya Gazette Vol. CXXVI No. 226",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {
+            "route_id": "GN16879-01",
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "outbound_text": "Waiyaki Way, Waithaka Junction",
+    }
+    parsed = parse_gazette_route(
+        source=request["source"],
+        route=request["route"],
+        outbound_text=request["outbound_text"],
+    )
+    assert parsed["directions"][0]["source_text"] == request["outbound_text"]
+    assert [item["source_text"] for item in parsed["directions"][0]["instructions"]] == [
+        "Waiyaki Way", "Waithaka Junction",
+    ]
+
+    core = create_gazette_core_stage_handlers()
+    scope = SimpleNamespace(job_id="job-text-to-review", worker_id="worker-a")
+    parsed_stage = core["route_candidate"](
+        foundry=foundry, scope=scope, artifacts=None,
+        request=request, checkpoint={},
+    )
+    checkpoint = dict(parsed_stage["checkpoint_updates"])
+    assert "stops_artifact" not in checkpoint
+
+    geocoded = {
+        "Kikuyu Town": [{
+            "osm_type": "node", "osm_id": 701, "lon": "36.66", "lat": "-1.25",
+            "name": "Kikuyu Town", "display_name": "Kikuyu, Kenya", "importance": 0.8,
+        }],
+        "Eastleigh Section 3": [{
+            "osm_type": "node", "osm_id": 702, "lon": "36.86", "lat": "-1.27",
+            "name": "Eastleigh Section 3", "display_name": "Eastleigh, Nairobi, Kenya",
+            "importance": 0.7,
+        }],
+    }
+
+    def geocoder_transport(url, timeout, user_agent):
+        from urllib.parse import urlparse
+        name = parse_qs(urlparse(url).query)["q"][0]
+        return json.dumps(geocoded.get(name, [])).encode()
+
+    place_stage = create_gazette_place_acquisition_handler(
+        overpass_transport=lambda *_: _overpass_response(),
+        geocoder_transport=geocoder_transport,
+        geocoder_sleep=lambda _: None,
+    )
+    acquired = place_stage(
+        foundry=foundry, scope=scope, artifacts=None,
+        request=request, checkpoint=checkpoint,
+    )
+    checkpoint.update(acquired["checkpoint_updates"])
+
+    stops_ref = checkpoint["stops_artifact"]
+    stops_record = foundry.get_artifact(stops_ref["artifact_id"], stops_ref["version"])
+    stops = json.loads(foundry.read_artifact(stops_record))
+    assert [item["properties"]["name"] for item in stops["features"]] == [
+        "Kikuyu Town", "Waithaka Junction", "Eastleigh Section 3",
+    ]
+    assert [item["properties"]["sequence"] for item in stops["features"]] == [0, 1, 2]
+    assert all(item["properties"]["candidate_status"] == "provisional_unreviewed"
+               for item in stops["features"])
+
+    gazetteer_ref = checkpoint["gazetteer_artifact"]
+    review_result = core["place_review"](
+        foundry=foundry, scope=scope, artifacts=None,
+        request=request,
+        checkpoint={
+            "parsed_route": checkpoint["parsed_route"],
+            "gazetteer_artifact": {
+                **gazetteer_ref,
+                "artifact_role": "place_gazetteer",
+                "crs": {"authority": "EPSG", "code": 4326},
+            },
+        },
+    )
+    assert review_result["outcome"] == "waiting_for_review"
+    queue_ref = review_result["checkpoint_updates"]["place_review_queue"]
+    queue_record = foundry.get_artifact(queue_ref["artifact_id"], queue_ref["version"])
+    queue = json.loads(foundry.read_artifact(queue_record))
+    assert queue["route_approval_status"] == "not_approved"
+    assert {entry["role"] for entry in queue["entries"]} >= {"origin", "destination"}
+    assert all(entry["status"] == "pending_review" for entry in queue["entries"]
+               if entry["role"] in {"origin", "destination"})
