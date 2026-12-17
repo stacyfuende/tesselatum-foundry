@@ -11,6 +11,10 @@ from tessellatum_foundry.sources.openstreetmap import (
     BoundingBox,
     acquire_named_place_candidates,
 )
+from tessellatum_foundry.sources.nominatim import (
+    DEFAULT_NOMINATIM_ENDPOINT,
+    discover_named_places,
+)
 
 _ROUTE_MEDIA = "application/vnd.tessellatum.spatial-feature-collection+json"
 _WGS84 = {"authority": "EPSG", "code": 4326}
@@ -137,8 +141,11 @@ def create_gazette_place_acquisition_handler(
     overpass_transport=None,
     overpass_endpoint: str = "https://overpass-api.de/api/interpreter",
     overpass_timeout: float = 30.0,
+    geocoder_transport=None,
+    nominatim_endpoint: str = DEFAULT_NOMINATIM_ENDPOINT,
+    geocoder_sleep=None,
 ):
-    """Create a bounded exact-name place acquisition stage with immutable lineage."""
+    """Discover place candidates from route text before requiring spatial inputs."""
     def handle(*, foundry, scope, artifacts, request, checkpoint):
         parsed = checkpoint.get("parsed_route")
         if not isinstance(parsed, dict):
@@ -168,32 +175,113 @@ def create_gazette_place_acquisition_handler(
             or parsed_document.get("direction") != request.get("direction")
         ):
             raise ValueError("Parsed route checkpoint does not match its immutable Artifact.")
-        stops_reference = checkpoint.get("stops_artifact")
-        if not isinstance(stops_reference, dict):
-            raise ValueError("Route stop Artifact is missing before place acquisition.")
-        stops_record = foundry.get_artifact(
-            stops_reference.get("artifact_id", ""), stops_reference.get("version", "")
-        )
-        canonical_checksum = stops_record.get("checksum", {}).get("value")
-        if canonical_checksum != stops_reference.get("checksum"):
-            raise ValueError("Route stop Artifact checksum does not match its checkpoint reference.")
-        spatial = stops_record.get("spatial", {})
-        stop_metadata = stops_record.get("metadata", {})
-        geometry_types = spatial.get("geometry_types", []) if isinstance(spatial, dict) else []
-        if (
-            not isinstance(spatial, dict)
-            or stop_metadata.get("artifact_role") != "gazette_route_stops"
-            or stop_metadata.get("job_id") != scope.job_id
-            or stop_metadata.get("route_id") != request.get("route_id")
-            or stop_metadata.get("direction") != request.get("direction")
-            or spatial.get("crs") != _WGS84
-            or not isinstance(geometry_types, list)
-            or "Point" not in geometry_types
-        ):
-            raise ValueError("Route stop Artifact must declare WGS84 Point geometry.")
-        stops = json.loads(foundry.read_artifact(stops_record).decode("utf-8"))
-        bbox = _stops_bbox(stops)
         names = _place_names(parsed)
+        source = request.get("source", {})
+        publication = source.get("publication", "") if isinstance(source, dict) else ""
+        country_code = (
+            source.get("country_code") if isinstance(source, dict) else None
+        ) or request.get("country_code")
+        if not country_code and isinstance(publication, str) and "kenya gazette" in publication.casefold():
+            country_code = "ke"
+
+        geocoder_options = {
+            "country_codes": country_code,
+            "endpoint": nominatim_endpoint,
+            "transport": geocoder_transport,
+        }
+        if geocoder_sleep is not None:
+            geocoder_options["sleep"] = geocoder_sleep
+        discovery = discover_named_places(names, **geocoder_options)
+        geocoded_features = discovery.feature_collection["features"]
+        primary_by_name = {}
+        for feature in geocoded_features:
+            properties = feature.get("properties", {})
+            name = properties.get("name") if isinstance(properties, dict) else None
+            if name and properties.get("source_rank") == 1:
+                primary_by_name.setdefault(" ".join(name.casefold().split()), feature)
+
+        stops_reference = checkpoint.get("stops_artifact")
+        if isinstance(stops_reference, dict):
+            stops_record = foundry.get_artifact(
+                stops_reference.get("artifact_id", ""), stops_reference.get("version", "")
+            )
+            canonical_checksum = stops_record.get("checksum", {}).get("value")
+            if canonical_checksum != stops_reference.get("checksum"):
+                raise ValueError("Route stop Artifact checksum does not match its checkpoint reference.")
+            spatial = stops_record.get("spatial", {})
+            stop_metadata = stops_record.get("metadata", {})
+            geometry_types = spatial.get("geometry_types", []) if isinstance(spatial, dict) else []
+            if (
+                not isinstance(spatial, dict)
+                or stop_metadata.get("artifact_role") != "gazette_route_stops"
+                or stop_metadata.get("job_id") != scope.job_id
+                or stop_metadata.get("route_id") != request.get("route_id")
+                or stop_metadata.get("direction") != request.get("direction")
+                or spatial.get("crs") != _WGS84
+                or not isinstance(geometry_types, list)
+                or "Point" not in geometry_types
+            ):
+                raise ValueError("Route stop Artifact must declare WGS84 Point geometry.")
+            stops = json.loads(foundry.read_artifact(stops_record).decode("utf-8"))
+        else:
+            route = parsed.get("route", {})
+            terminal_names = [route.get("origin"), route.get("destination")]
+            missing_terminals = [
+                name for name in terminal_names
+                if not isinstance(name, str)
+                or " ".join(name.casefold().split()) not in primary_by_name
+            ]
+            if missing_terminals:
+                raise ValueError(
+                    "Could not independently locate both route terminals: "
+                    + ", ".join(str(item) for item in missing_terminals)
+                    + ". Refine the source text or add a geographic context; coordinates are not required."
+                )
+            stop_features = []
+            for index, name in enumerate(names):
+                feature = primary_by_name.get(" ".join(name.casefold().split()))
+                if feature is None:
+                    continue
+                stop_features.append({
+                    "type": "Feature",
+                    "id": f"discovered-stop-{index + 1}",
+                    "geometry": feature["geometry"],
+                    "properties": {
+                        "name": name,
+                        "sequence": len(stop_features),
+                        "candidate_source": feature["properties"]["source_uri"],
+                        "candidate_status": "provisional_unreviewed",
+                        "source_rank": feature["properties"]["source_rank"],
+                    },
+                })
+            if not 2 <= len(stop_features) <= 50:
+                raise ValueError("Place discovery produced fewer than two usable route points.")
+            stops = {"type": "FeatureCollection", "name": "provisional_gazette_route_stops", "features": stop_features}
+            stops_record = foundry.store_artifact(
+                artifact_id=f"gazette-job-{scope.job_id}-discovered-stops",
+                version="1.0.0",
+                content=_canonical_json(stops),
+                created_by=scope.worker_id,
+                media_type=_ROUTE_MEDIA,
+                format_name="Foundry provisional Gazette route stops",
+                spatial={"kind": "vector", "crs": _WGS84, "geometry_types": ["Point"]},
+                rights={
+                    "license_id": "ODbL-1.0",
+                    "attribution": "© OpenStreetMap contributors",
+                    "source_uri": "https://www.openstreetmap.org/copyright",
+                },
+                metadata={
+                    "artifact_role": "gazette_route_stops",
+                    "job_id": scope.job_id,
+                    "route_id": request["route_id"],
+                    "direction": request["direction"],
+                    "candidate_status": "provisional_unreviewed",
+                    "discovery_provider": "Nominatim",
+                },
+                parent_refs=[],
+            )
+            stops_reference = _reference(stops_record)
+        bbox = _stops_bbox(stops)
         extract = acquire_named_place_candidates(
             names,
             bbox,
@@ -201,6 +289,10 @@ def create_gazette_place_acquisition_handler(
             timeout=overpass_timeout,
             transport=overpass_transport,
         )
+        # Preserve Nominatim matches alongside exact-name Overpass features.
+        feature_collection = extract["feature_collection"]
+        osm_candidate_count = len(feature_collection["features"])
+        feature_collection["features"].extend(geocoded_features)
         acquisition = extract["acquisition"]
         acquisition_id = acquisition["acquisition_id"]
         osm_rights = {
@@ -211,8 +303,6 @@ def create_gazette_place_acquisition_handler(
                 "Preserve ODbL attribution and assess share-alike obligations for derived databases."
             ],
         }
-        feature_collection = extract["feature_collection"]
-        osm_candidate_count = len(feature_collection["features"])
         # Named RouteTool stops are retained as explicitly user-supplied
         # candidates, never silently treated as authoritative OSM features.
         for stop_index, stop in enumerate(stops["features"]):
@@ -261,10 +351,14 @@ def create_gazette_place_acquisition_handler(
                 "attribution": "User-supplied RouteTool stop coordinates",
             }
         base = f"gazette-job-{scope.job_id}-places-{acquisition_id}"
+        combined_raw = _canonical_json({
+            "nominatim": json.loads(discovery.raw_response.decode("utf-8")),
+            "overpass": json.loads(extract["raw_response"].decode("utf-8")),
+        })
         raw_ref = _store(
             foundry,
             artifact_id=f"{base}-raw",
-            content=extract["raw_response"],
+            content=combined_raw,
             created_by=scope.worker_id,
             media_type="application/json",
             format_name="overpass-json",
@@ -278,7 +372,9 @@ def create_gazette_place_acquisition_handler(
         manifest = {
             **acquisition,
             "artifact_refs": [raw_ref],
-            "user_supplied_stop_artifact_ref": stops_reference,
+            "nominatim_acquisition": discovery.acquisition,
+            "overpass_acquisition": acquisition,
+            "route_stop_artifact_ref": stops_reference,
         }
         manifest_ref = _store(
             foundry,
@@ -315,10 +411,11 @@ def create_gazette_place_acquisition_handler(
                 "requested_place_names": names,
                 "candidate_feature_count": len(feature_collection["features"]),
                 "osm_candidate_feature_count": osm_candidate_count,
-                "user_supplied_stop_candidate_count": len(feature_collection["features"]) - osm_candidate_count,
+                "nominatim_candidate_feature_count": len(geocoded_features),
+                "provisional_route_stop_count": len(stops.get("features", [])),
                 "raw_artifact_ref": raw_ref,
                 "manifest_artifact_ref": manifest_ref,
-                "user_supplied_stop_artifact_ref": stops_reference,
+                "route_stop_artifact_ref": stops_reference,
             },
             parent_refs=[raw_ref, manifest_ref, stops_reference],
         )
@@ -360,6 +457,7 @@ def create_gazette_place_acquisition_handler(
             "checkpoint_updates": {
                 "parsed_route": resolved,
                 "parsed_route_artifact": parsed_ref,
+                "stops_artifact": stops_reference,
                 "gazetteer_artifact": {
                     **gazetteer_ref,
                     "artifact_role": "place_gazetteer",
@@ -371,6 +469,8 @@ def create_gazette_place_acquisition_handler(
                     "candidate_feature_count": len(feature_collection["features"]),
                     "unresolved_place_names": [item for item in unresolved if isinstance(item, str)],
                     "area_of_interest_wgs84": acquisition["area_of_interest_wgs84"],
+                    "nominatim_acquisition_id": discovery.acquisition["acquisition_id"],
+                    "provisional_route_stop_count": len(stops.get("features", [])),
                     "status": "acquired_for_human_review",
                 },
             },
@@ -380,7 +480,7 @@ def create_gazette_place_acquisition_handler(
             ],
             "detail": {
                 "stage": "route_scoped_place_candidates_acquired",
-                "candidate_feature_count": len(extract["feature_collection"]["features"]),
+                "candidate_feature_count": len(feature_collection["features"]),
                 "unresolved_place_names": [item for item in unresolved if isinstance(item, str)],
                 "route_approval_status": "not_approved",
             },
