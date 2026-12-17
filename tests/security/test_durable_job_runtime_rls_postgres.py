@@ -11,7 +11,8 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from tessellatum_foundry.api.identity import AuthenticatedPrincipal
-from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner\nfrom tessellatum_foundry.api.reconciliation_assertion import ReconciliationAssertionSigner
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
+from tessellatum_foundry.api.reconciliation_assertion import ReconciliationAssertionSigner
 
 _DSN = os.environ.get("FOUNDRY_POSTGIS_DSN")
 pytestmark = pytest.mark.skipif(not _DSN, reason="FOUNDRY_POSTGIS_DSN is not configured")
@@ -71,7 +72,8 @@ def restricted_runtime():
             "0014_worker_authenticated_job_read.sql",
             "0015_application_authenticated_job_create.sql",
             "0016_signed_reviewer_resume.sql",
-            "0017_maintenance_expired_lease_quarantine.sql",\n            "0018_signed_analyst_reconciliation.sql",
+            "0017_maintenance_expired_lease_quarantine.sql",
+            "0018_signed_analyst_reconciliation.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
