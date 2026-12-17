@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import threading
+import urllib.error
+import urllib.request
 
 import pytest
 
 from tessellatum_foundry import LocalFoundry
+from tessellatum_foundry.api.network_route import create_server
 from tessellatum_foundry.sources.source_schematic import (
     SourceSchematicError,
     persist_source_schematic,
@@ -140,3 +144,87 @@ def test_source_schematic_rejects_approved_or_unknown_schema_payload(tmp_path: P
     request["schematic"]["interpretation_status"] = "approved"
     with pytest.raises(SourceSchematicError, match="Only unapproved draft"):
         persist_source_schematic(LocalFoundry(tmp_path / "foundry"), request)
+
+
+API_TOKEN = "source-schematic-test-token-with-more-than-32-chars"
+
+
+def _start_api(tmp_path: Path):
+    server = create_server(
+        data_dir=tmp_path / "api-data",
+        api_token=API_TOKEN,
+        provider_api_key="unused-in-test",
+        host="127.0.0.1",
+        port=0,
+        network_route_worker=object(),
+        vector_buffer_worker=object(),
+        vector_reproject_worker=object(),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def _post_schematic(base_url: str, payload: dict, token: str = API_TOKEN):
+    request = urllib.request.Request(
+        f"{base_url}/v1/sources/schematics",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_source_schematic_http_ingestion_requires_service_authentication(tmp_path: Path):
+    server, thread, base_url = _start_api(tmp_path)
+    try:
+        status, result = _post_schematic(base_url, bundle(), token="invalid")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 401
+    assert result["error"]["code"] == "unauthorized"
+
+
+def test_source_schematic_http_ingestion_persists_evidence_and_artifacts(tmp_path: Path):
+    server, thread, base_url = _start_api(tmp_path)
+    try:
+        status, result = _post_schematic(base_url, bundle())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 201, result
+    assert result["status"] == "stored_for_review"
+    assert result["counts"] == {
+        "observations": 3, "entities": 2, "relationships": 1, "conflicts": 0
+    }
+    assert result["artifacts"]["extracted_text"]["checksum"]
+    assert result["artifacts"]["schematic"]["checksum"]
+    assert len(result["evidence"]["observations"]) == 3
+    assert len(result["evidence"]["claims"]) == 1
+
+
+def test_source_schematic_http_ingestion_rejects_forged_source_metadata(tmp_path: Path):
+    payload = bundle()
+    payload["schematic"]["source"]["file_name"] = "different-file.txt"
+    server, thread, base_url = _start_api(tmp_path)
+    try:
+        status, result = _post_schematic(base_url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert status == 422
+    assert result["error"]["code"] == "source_schematic_rejected"
