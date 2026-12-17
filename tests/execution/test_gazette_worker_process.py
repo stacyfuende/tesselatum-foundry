@@ -76,6 +76,8 @@ class _IdentityConnection:
             "principal_type": "worker",
             "worker_id": self.worker_id,
             "runtime_member": True,
+            "reviewer_member": False,
+            "reconciliation_member": False,
             "privileged_membership": False,
         }
 
@@ -125,6 +127,33 @@ def test_settings_require_all_trusted_runtime_dependencies():
     env.pop("SUPABASE_SERVICE_ROLE_KEY")
     with pytest.raises(ValueError, match="SUPABASE_SERVICE_ROLE_KEY"):
         load_settings(env)
+
+
+def test_settings_accept_optional_reconciliation_signer_only_with_valid_secret():
+    env = valid_env() | {
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_123456",
+        "FOUNDRY_OPERATOR_USER_ID": "a0a0a0a0-1111-4222-8333-123456789abc",
+        "FOUNDRY_TENANT_ID": "tessellatum-owner",
+        "FOUNDRY_PROJECT_ID": "nairobi-gazette-pilot",
+        "FOUNDRY_RECONCILIATION_ASSERTION_SECRET": "r" * 40,
+    }
+    settings = load_settings(env, require_operator=True)
+    assert settings.reconciliation_assertion_secret == b"r" * 40
+    assert settings.reconciliation_assertion_key_id == "reconciliation-v1"
+
+    env["FOUNDRY_RECONCILIATION_ASSERTION_SECRET"] = "too-short"
+    with pytest.raises(ValueError, match="at least 32 bytes"):
+        load_settings(env, require_operator=True)
+
+
+def test_database_login_checks_reconciliation_capability_membership_when_enabled():
+    pool = _IdentityPool("foundry_worker")
+    with pytest.raises(RuntimeError, match="reconciliation capability membership"):
+        _assert_database_login(
+            pool, "foundry_worker", "worker",
+            expected_principal_type="worker", expected_worker_id="worker-a",
+            expected_reconciliation_member=True,
+        )
 
 
 def test_settings_accept_existing_openrouteservice_environment_key_name():
