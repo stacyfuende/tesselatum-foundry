@@ -189,6 +189,11 @@ def test_source_stage_routes_then_acquires_only_provider_way_ids_and_archives_re
     named_candidate = next(feature for feature in roads["features"] if feature["properties"]["osm_id"] == 202)
     assert named_candidate["properties"]["gazette_name_candidate"] is True
     assert result["checkpoint_updates"]["osm_acquisition"]["gazette_named_road_candidate_count"] == 1
+    raw_ref = result["checkpoint_updates"]["osm_artifacts"]["raw"]
+    raw_record = foundry.get_artifact(raw_ref["artifact_id"], raw_ref["version"])
+    raw_bundle = json.loads(foundry.read_artifact(raw_record))
+    assert "provider_route_way_acquisition" in raw_bundle
+    assert "gazette_named_road_acquisition" in raw_bundle
 
 
 def test_source_stage_does_not_call_overpass_when_route_run_has_no_osm_ids():
