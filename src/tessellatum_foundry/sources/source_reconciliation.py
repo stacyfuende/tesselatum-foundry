@@ -130,9 +130,16 @@ def persist_source_reconciliation(
         source_id: {item["observation_id"] for item in source_schematics[key].get("observations", [])}
         for source_id, key in source_key_by_id.items()
     }
-    relationship_ids_by_source = {
-        source_id: {item["relationship_id"] for item in source_schematics[key].get("relationships", [])}
+    source_relationships_by_id = {
+        source_id: {
+            item["relationship_id"]: item
+            for item in source_schematics[key].get("relationships", [])
+        }
         for source_id, key in source_key_by_id.items()
+    }
+    relationship_ids_by_source = {
+        source_id: set(items)
+        for source_id, items in source_relationships_by_id.items()
     }
     model_observations = model.get("observations")
     if not isinstance(model_observations, list) or len(model_observations) > 10000:
@@ -174,13 +181,20 @@ def persist_source_reconciliation(
             raise SourceReconciliationError("Every reconciled relationship must be an object.")
         relationship_id = relationship.get("relationship_id")
         source_id = relationship.get("source_id")
+        source_relationship = (
+            source_relationships_by_id.get(source_id, {}).get(relationship.get("source_relationship_id"))
+            if isinstance(source_id, str) else None
+        )
         if (not isinstance(relationship_id, str) or not relationship_id
                 or relationship_id in relationship_by_id
-                or source_id not in relationship_ids_by_source
-                or relationship.get("source_relationship_id") not in relationship_ids_by_source[source_id]
+                or source_relationship is None
+                or relationship.get("predicate") != source_relationship.get("predicate")
+                or relationship.get("evidence") != source_relationship.get("evidence")
                 or relationship.get("source_entity_id") not in entity_by_id
-                or relationship.get("target_entity_id") not in entity_by_id):
-            raise SourceReconciliationError("A reconciled relationship does not resolve to its source relationship and candidate entities.")
+                or relationship.get("target_entity_id") not in entity_by_id
+                or source_id not in entity_by_id[relationship["source_entity_id"]].get("source_ids", [])
+                or source_id not in entity_by_id[relationship["target_entity_id"]].get("source_ids", [])):
+            raise SourceReconciliationError("A reconciled relationship does not match its source claim, evidence and candidate entities.")
         relationship_by_id[relationship_id] = relationship
 
     for conflict in model["conflicts"]:
@@ -188,8 +202,9 @@ def persist_source_reconciliation(
             raise SourceReconciliationError("Every unresolved conflict must retain its source relationship claims.")
         for claim in conflict["claims"]:
             relationship = relationship_by_id.get(claim.get("relationship_id")) if isinstance(claim, dict) else None
-            if relationship is None or claim.get("source_id") != relationship.get("source_id"):
-                raise SourceReconciliationError("A conflict claim does not resolve to its source relationship.")
+            if (relationship is None or claim.get("source_id") != relationship.get("source_id")
+                    or claim.get("predicate") != relationship.get("predicate")):
+                raise SourceReconciliationError("A conflict claim does not resolve to its source relationship and predicate.")
     for corroboration in model["corroborations"]:
         if (not isinstance(corroboration, dict)
                 or corroboration.get("entity_id") not in entity_by_id
