@@ -169,20 +169,21 @@ def persist_source_schematic(
 ) -> dict[str, Any]:
     """Store extracted source text, its schematic and source-linked evidence records."""
     file_name, media_type, source_text, schematic = _validate_source_bundle(request)
+    scope_id = hashlib.sha256(created_by.encode("utf-8")).hexdigest()[:24]
     evidence_store = EvidenceRecordStore(
-        foundry.artifacts.root / "evidence", foundry.artifacts.contracts
+        foundry.artifacts.root / "evidence" / scope_id, foundry.artifacts.contracts
     )
     bundle_id = uuid.uuid4().hex
     created_at = _now()
-    source_id = f"source-{bundle_id}"
-    acquisition_id = f"acquisition-{bundle_id}"
-    source_uri = f"urn:tessellatum:route-tool:source:{bundle_id}"
+    source_id = f"source-{scope_id}-{bundle_id}"
+    acquisition_id = f"acquisition-{scope_id}-{bundle_id}"
+    source_uri = f"urn:tessellatum:route-tool:source:{scope_id}:{bundle_id}"
     source_bytes = source_text.encode("utf-8")
     schematic_bytes = json.dumps(
         schematic, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
     source_artifact = foundry.store_artifact(
-        artifact_id=f"source.{bundle_id}.text",
+        artifact_id=f"source.{scope_id}.{bundle_id}.text",
         version="1.0.0",
         content=source_bytes,
         created_by=created_by,
@@ -196,7 +197,7 @@ def persist_source_schematic(
         },
     )
     schematic_artifact = foundry.store_artifact(
-        artifact_id=f"source.{bundle_id}.schematic",
+        artifact_id=f"source.{scope_id}.{bundle_id}.schematic",
         version="1.0.0",
         content=schematic_bytes,
         created_by=created_by,
