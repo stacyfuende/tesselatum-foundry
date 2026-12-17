@@ -381,3 +381,21 @@ def test_source_first_ambiguous_intermediate_place_is_not_promoted_to_waypoint()
     acquisition = result["checkpoint_updates"]["place_gazetteer_acquisition"]
     assert acquisition["provisional_route_stop_count"] == 2
     assert "Waithaka" in acquisition["unresolved_place_names"]
+
+    gazetteer_ref = result["checkpoint_updates"]["gazetteer_artifact"]
+    gazetteer_record = foundry.get_artifact(gazetteer_ref["artifact_id"], gazetteer_ref["version"])
+    gazetteer = json.loads(foundry.read_artifact(gazetteer_record))
+    waithaka_candidates = [
+        feature for feature in gazetteer["features"]
+        if feature.get("properties", {}).get("name") == "Waithaka"
+    ]
+    assert {feature["id"] for feature in waithaka_candidates} == {"node/801", "node/802"}
+    resolved = result["checkpoint_updates"]["parsed_route"]
+    waithaka_instruction = next(
+        instruction
+        for direction in resolved["directions"]
+        for instruction in direction["instructions"]
+        if instruction.get("source_text") == "Waithaka"
+    )
+    assert waithaka_instruction["place_matches"] == []
+
