@@ -10,45 +10,93 @@ from tessellatum_foundry.sources.source_reconciliation import (
     persist_source_reconciliation,
 )
 from tessellatum_foundry.sources.source_schematic import persist_source_schematic
-from tests.sources.test_source_schematic import bundle
+
+
+def _bundle(file_name: str):
+    text = "ROUTE NOTES\\nKikuyu Town connects to Eastleigh Section 3.\\n"
+    line_start = text.index("Kikuyu Town")
+    line_end = text.index("\\n", line_start)
+    first_start = text.index("Kikuyu Town")
+    second_start = text.index("Eastleigh Section 3")
+    relationship_start = text.index("Kikuyu Town connects")
+    observations = []
+    for observation_id, value, start in (
+        ("obs-1", "Kikuyu Town", first_start),
+        ("obs-2", "Eastleigh Section 3", second_start),
+    ):
+        observations.append({
+            "observation_id": observation_id,
+            "type": "place_mention",
+            "value": value,
+            "evidence": {
+                "line_start": 2, "line_end": 2, "char_start": start,
+                "char_end": line_end, "quote": text[start:line_end],
+            },
+            "extraction_method": "deterministic_pattern_v1",
+            "status": "candidate",
+        })
+    return {
+        "file_name": file_name,
+        "media_type": "text/plain",
+        "extracted_text": text,
+        "schematic": {
+            "schema": "tessellatum.spatial-source-schematic",
+            "schema_version": "0.1.0",
+            "interpretation_status": "draft_candidates_only",
+            "source": {
+                "file_name": file_name, "media_type": "text/plain",
+                "character_count": len(text), "text_retained": True,
+            },
+            "observations": observations,
+            "entities": [
+                {"entity_id": "entity-1", "entity_type": "place", "label": "Kikuyu Town",
+                 "observation_ids": ["obs-1"]},
+                {"entity_id": "entity-2", "entity_type": "place", "label": "Eastleigh Section 3",
+                 "observation_ids": ["obs-2"]},
+            ],
+            "relationships": [{
+                "relationship_id": "rel-1", "predicate": "connects_to",
+                "source_entity_id": "entity-1", "target_entity_id": "entity-2",
+                "evidence": {"line_start": 2, "line_end": 2,
+                             "char_start": relationship_start, "char_end": line_end},
+                "status": "candidate",
+            }],
+            "conflicts": [],
+        },
+    }
+
+
+def _ref(result):
+    artifact = result["artifacts"]["schematic"]
+    return {"artifact_id": artifact["artifact_id"], "version": artifact["version"]}
 
 
 def _source(foundry, file_name: str, actor: str):
-    request = bundle()
-    request["file_name"] = file_name
-    request["schematic"]["source"]["file_name"] = file_name
-    return persist_source_schematic(foundry, request, created_by=actor)
+    return persist_source_schematic(foundry, _bundle(file_name), created_by=actor)
 
 
 def _model(first, second):
+    first_ref, second_ref = _ref(first), _ref(second)
     return {
         "schema": "tessellatum.spatial-source-reconciliation",
         "schema_version": "0.1.0",
         "interpretation_status": "draft_candidates_only",
-        "sources": [
-            first["artifacts"]["schematic"],
-            second["artifacts"]["schematic"],
-        ],
-        "entities": [
-            {
-                "candidate_id": "candidate-place-1",
-                "entity_type": "place",
-                "label": "Kikuyu Town",
-                "source_observations": [
-                    {"source_artifact_id": first["artifacts"]["schematic"]["artifact_id"], "observation_id": "obs-1"},
-                    {"source_artifact_id": second["artifacts"]["schematic"]["artifact_id"], "observation_id": "obs-1"},
-                ],
-                "match_status": "candidate_exact_normalised_label",
-            }
-        ],
+        "sources": [first_ref, second_ref],
+        "entities": [{
+            "candidate_id": "candidate-place-1",
+            "entity_type": "place",
+            "label": "Kikuyu Town",
+            "source_observations": [
+                {"source_artifact_id": first_ref["artifact_id"], "observation_id": "obs-1"},
+                {"source_artifact_id": second_ref["artifact_id"], "observation_id": "obs-1"},
+            ],
+            "match_status": "candidate_exact_normalised_label",
+        }],
         "relationships": [],
-        "corroborations": [
-            {
-                "candidate_id": "corroboration-1",
-                "status": "candidate",
-                "basis": "same_entity_label_observed_in_multiple_sources",
-            }
-        ],
+        "corroborations": [{
+            "candidate_id": "corroboration-1", "status": "candidate",
+            "basis": "same_entity_label_observed_in_multiple_sources",
+        }],
         "conflicts": [],
         "limitations": [
             "Exact normalised labels only; aliases and transliterations are not merged.",
@@ -57,19 +105,21 @@ def _model(first, second):
     }
 
 
+def _request(first, second, model=None):
+    return {
+        "sources": [_ref(first), _ref(second)],
+        "reconciliation": model if model is not None else _model(first, second),
+    }
+
+
 def test_reconciliation_is_immutable_and_retry_idempotent(tmp_path: Path):
     foundry = LocalFoundry(tmp_path / "foundry")
     actor = "actor-one"
     first = _source(foundry, "first.txt", actor)
     second = _source(foundry, "second.txt", actor)
-    model = _model(first, second)
-    request = {
-        "sources": [first["artifacts"]["schematic"], second["artifacts"]["schematic"]],
-        "reconciliation": model,
-    }
 
-    created = persist_source_reconciliation(foundry, request, created_by=actor)
-    retried = persist_source_reconciliation(foundry, request, created_by=actor)
+    created = persist_source_reconciliation(foundry, _request(first, second), created_by=actor)
+    retried = persist_source_reconciliation(foundry, _request(first, second), created_by=actor)
 
     assert created["status"] == "stored_for_review"
     assert created["created"] is True
@@ -79,9 +129,7 @@ def test_reconciliation_is_immutable_and_retry_idempotent(tmp_path: Path):
         "sources": 2, "entities": 1, "relationships": 0,
         "corroborations": 1, "conflicts": 0,
     }
-    artifact = foundry.get_artifact(
-        created["artifact"]["artifact_id"], created["artifact"]["version"]
-    )
+    artifact = foundry.get_artifact(created["artifact"]["artifact_id"], created["artifact"]["version"])
     assert artifact["metadata"]["artifact_role"] == "spatial_source_reconciliation"
     assert artifact["created_by"] == actor
 
@@ -90,28 +138,20 @@ def test_reconciliation_rejects_cross_actor_source_artifact(tmp_path: Path):
     foundry = LocalFoundry(tmp_path / "foundry")
     first = _source(foundry, "first.txt", "actor-one")
     second = _source(foundry, "second.txt", "actor-two")
-    request = {
-        "sources": [first["artifacts"]["schematic"], second["artifacts"]["schematic"]],
-        "reconciliation": _model(first, second),
-    }
 
     with pytest.raises(SourceReconciliationError, match="owned by the authenticated actor"):
-        persist_source_reconciliation(foundry, request, created_by="actor-one")
+        persist_source_reconciliation(foundry, _request(first, second), created_by="actor-one")
 
 
-def test_reconciliation_requires_exact_source_set(tmp_path: Path):
+def test_reconciliation_requires_exact_source_set_and_versions(tmp_path: Path):
     foundry = LocalFoundry(tmp_path / "foundry")
     first = _source(foundry, "first.txt", "actor-one")
     second = _source(foundry, "second.txt", "actor-one")
     model = _model(first, second)
-    model["sources"] = [first["artifacts"]["schematic"]]
-    request = {
-        "sources": [first["artifacts"]["schematic"], second["artifacts"]["schematic"]],
-        "reconciliation": model,
-    }
+    model["sources"] = [_ref(first)]
 
     with pytest.raises(SourceReconciliationError, match="exactly match"):
-        persist_source_reconciliation(foundry, request, created_by="actor-one")
+        persist_source_reconciliation(foundry, _request(first, second, model), created_by="actor-one")
 
 
 def test_reconciliation_rejects_approved_model(tmp_path: Path):
@@ -120,10 +160,6 @@ def test_reconciliation_rejects_approved_model(tmp_path: Path):
     second = _source(foundry, "second.txt", "actor-one")
     model = _model(first, second)
     model["interpretation_status"] = "approved"
-    request = {
-        "sources": [first["artifacts"]["schematic"], second["artifacts"]["schematic"]],
-        "reconciliation": model,
-    }
 
     with pytest.raises(SourceReconciliationError, match="unapproved draft"):
-        persist_source_reconciliation(foundry, request, created_by="actor-one")
+        persist_source_reconciliation(foundry, _request(first, second, model), created_by="actor-one")
