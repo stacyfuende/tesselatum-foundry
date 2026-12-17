@@ -329,3 +329,55 @@ def test_source_first_place_acquisition_creates_provisional_stops_without_coordi
     assert stops_record["metadata"]["candidate_status"] == "provisional_unreviewed"
     assert stops_record["metadata"]["discovery_provider"] == "Nominatim+Overpass"
     assert result["checkpoint_updates"]["place_gazetteer_acquisition"]["provisional_route_stop_count"] == 3
+
+
+def test_source_first_ambiguous_intermediate_place_is_not_promoted_to_waypoint():
+    foundry = FakeFoundry()
+    parsed_ref = _seed_parsed_route(foundry, "job-source-ambiguous")
+    geocoded = {
+        "Kikuyu Town": [{"osm_type": "node", "osm_id": 701, "lon": "36.66", "lat": "-1.25",
+                         "name": "Kikuyu Town", "display_name": "Kikuyu, Kenya", "importance": 0.8}],
+        "Eastleigh Section 3": [{"osm_type": "node", "osm_id": 702, "lon": "36.86", "lat": "-1.27",
+                                 "name": "Eastleigh Section 3", "display_name": "Eastleigh, Nairobi, Kenya", "importance": 0.7}],
+    }
+
+    def geocoder_transport(url, timeout, user_agent):
+        from urllib.parse import urlparse
+        name = parse_qs(urlparse(url).query)["q"][0]
+        return json.dumps(geocoded.get(name, [])).encode()
+
+    ambiguous_places = json.dumps({
+        "osm3s": {"timestamp_osm_base": "2026-12-12T10:00:00Z"},
+        "elements": [
+            {"type": "node", "id": 801, "version": 1, "timestamp": "2026-12-12T09:00:00Z",
+             "lat": -1.29, "lon": 36.73, "tags": {"name": "Waithaka", "place": "suburb"}},
+            {"type": "node", "id": 802, "version": 1, "timestamp": "2026-12-12T09:00:00Z",
+             "lat": -1.30, "lon": 36.74, "tags": {"name": "Waithaka", "place": "suburb"}},
+        ],
+    }).encode()
+    handler = create_gazette_place_acquisition_handler(
+        overpass_transport=lambda *_: ambiguous_places,
+        geocoder_transport=geocoder_transport,
+        geocoder_sleep=lambda _: None,
+    )
+
+    result = handler(
+        foundry=foundry,
+        scope=SimpleNamespace(job_id="job-source-ambiguous", worker_id="worker-a"),
+        artifacts=None,
+        request={
+            "route_id": "GN16879-01", "direction": "outbound",
+            "source": {"publication": "Kenya Gazette Vol. CXXVI No. 226"},
+        },
+        checkpoint={"parsed_route": _parsed_route(), "parsed_route_artifact": parsed_ref},
+    )
+
+    stops_ref = result["checkpoint_updates"]["stops_artifact"]
+    stops_record = foundry.get_artifact(stops_ref["artifact_id"], stops_ref["version"])
+    stops = json.loads(foundry.read_artifact(stops_record))
+    assert [feature["properties"]["name"] for feature in stops["features"]] == [
+        "Kikuyu Town", "Eastleigh Section 3",
+    ]
+    acquisition = result["checkpoint_updates"]["place_gazetteer_acquisition"]
+    assert acquisition["provisional_route_stop_count"] == 2
+    assert "Waithaka" in acquisition["unresolved_place_names"]
