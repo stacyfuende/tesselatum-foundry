@@ -272,3 +272,39 @@ def test_named_place_acquisition_rejects_http_and_incomplete_provider_responses(
         acquire_named_place_candidates(
             ["Kikuyu Town"], bbox, transport=lambda *_: b'{"remark":"timeout","elements":[]}'
         )
+
+
+def test_named_road_query_expands_common_gazette_suffix_abbreviations():
+    from tessellatum_foundry.sources.openstreetmap import build_named_road_query
+    query = build_named_road_query(
+        ["Ronald Ngala St.", "Gen Waruingi St.", "Ist Avenue"],
+        BoundingBox(36.7, -1.4, 36.9, -1.2),
+    )
+    assert re.escape("Ronald Ngala Street") in query
+    assert re.escape("Gen Waruingi Street") in query
+    assert re.escape("Ist Avenue") in query
+    assert 'way["highway"]' in query
+    assert "36.7" in query and "-1.4" in query
+
+
+def test_named_road_acquisition_normalizes_gazette_abbreviation_against_osm_full_name():
+    from tessellatum_foundry.sources.openstreetmap import acquire_named_road_candidates
+    response = json.dumps({
+        "osm3s": {"timestamp_osm_base": "2026-12-16T10:00:00Z"},
+        "elements": [{
+            "type": "way", "id": 987, "version": 2,
+            "timestamp": "2026-12-16T09:00:00Z",
+            "geometry": [{"lon": 36.8, "lat": -1.3}, {"lon": 36.81, "lat": -1.31}],
+            "tags": {"highway": "primary", "name": "Ronald Ngala Street"},
+        }],
+    }).encode()
+    result = acquire_named_road_candidates(
+        ["Ronald Ngala St."],
+        BoundingBox(36.7, -1.4, 36.9, -1.2),
+        transport=lambda *_: response,
+        retrieved_at=datetime(2026, 12, 16, 10, 5, tzinfo=UTC),
+    )
+    features = result.feature_collection["features"]
+    assert len(features) == 1
+    assert features[0]["properties"]["osm_id"] == 987
+    assert features[0]["properties"]["gazette_name_candidate"] is True
