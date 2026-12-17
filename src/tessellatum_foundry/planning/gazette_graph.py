@@ -442,7 +442,7 @@ def _paths_from_node(adjacency, start_node, allowed_feature_ids=None, allow_unna
     return distances, paths
 
 
-def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, terminal_nodes=None, terminal_diagnostics=None, turn_restrictions=None, instruction_nodes=None, instruction_diagnostics=None) -> dict[str, Any]:
+def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, network_feature_ids, terminal_nodes=None, terminal_diagnostics=None, turn_restrictions=None, instruction_nodes=None, instruction_diagnostics=None) -> dict[str, Any]:
     if not isinstance(direction, dict):
         raise GazetteGraphError("Each parsed direction must be an object.")
     instructions = direction.get("instructions")
@@ -905,7 +905,8 @@ def reconstruct_gazette_route(
                 "destination": anchor_diagnostics[last],
             }
         results.append(_direction_candidate(
-            direction, adjacency, by_feature, direction_nodes, direction_diagnostics,
+            direction, adjacency, by_feature, network_feature_ids,
+            direction_nodes, direction_diagnostics,
             network.get("turn_restrictions", []), instruction_nodes, instruction_diagnostics
         ))
     features = []
