@@ -252,3 +252,36 @@ def test_source_schematic_validates_browser_utf16_offsets_with_supplementary_uni
     result = persist_source_schematic(LocalFoundry(tmp_path / "foundry"), request)
     assert result["counts"]["observations"] == 4
     assert result["status"] == "stored_for_review"
+
+
+def test_source_schematic_accepts_non_route_relationship_evidence(tmp_path: Path):
+    request = bundle()
+    source_text = request["extracted_text"].replace(
+        "The service runs from Kikuyu Town to Eastleigh Section 3.",
+        "Kikuyu Town connects to Eastleigh Section 3.",
+    )
+    request["extracted_text"] = source_text
+    relation_start = source_text.index("Kikuyu Town connects")
+    relation_end = source_text.index("\\n", relation_start)
+    relationship = request["schematic"]["relationships"][0]
+    relationship["predicate"] = "connects_to"
+    relationship["evidence"] = {
+        "line_start": 2,
+        "line_end": 2,
+        "char_start": relation_start,
+        "char_end": relation_end,
+    }
+    for observation in request["schematic"]["observations"]:
+        value = observation["value"]
+        start = source_text.index(value)
+        end = source_text.index("\\n", start)
+        observation["evidence"].update({
+            "line_start": 2 if observation["observation_id"] in {"obs-1", "obs-2"} else 3,
+            "line_end": 2 if observation["observation_id"] in {"obs-1", "obs-2"} else 3,
+            "char_start": start,
+            "char_end": end,
+            "quote": source_text[start:end],
+        })
+    request["schematic"]["source"]["character_count"] = len(source_text)
+    result = persist_source_schematic(LocalFoundry(tmp_path / "foundry"), request)
+    assert result["counts"]["relationships"] == 1
