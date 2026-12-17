@@ -7,7 +7,7 @@ on:
   # repeated on the merge commit: that would run the same Docker/PostGIS suite
   # twice for a normal pull-request merge.
   pull_request:
-    branches: [main, test/gazette-route-render-ci, feat/trusted-gazette-runtime-composition, feat/supabase-immutable-artifact-storage]
+    branches: [main, test/gazette-route-render-ci, feat/trusted-gazette-runtime-composition, feat/supabase-immutable-artifact-storage, fix/tenant-safe-durable-job-queue]
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**/*.md"
