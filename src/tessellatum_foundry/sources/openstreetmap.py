@@ -498,8 +498,12 @@ def build_named_road_query(road_names: list[str], bbox: BoundingBox) -> str:
     area = bbox.overpass_tuple()
     return (
         "[out:json][timeout:30];\n"
-        f'way["highway"][~"{keys}"~"{expression}",i]({area});\n'
-        "out geom meta;"
+        f'way["highway"][~"{keys}"~"{expression}",i]({area})->.gazetteroads;\n'
+        ".gazetteroads out meta geom;\n"
+        "rel(bw.gazetteroads)->.gazetterestrictions;\n"
+        ".gazetterestrictions out meta geom;\n"
+        "way(r.gazetterestrictions)->.gazetterestrictionways;\n"
+        ".gazetterestrictionways out meta geom;"
     )
 
 
@@ -535,9 +539,26 @@ def acquire_named_road_candidates(
         raise OpenStreetMapAcquisitionError("Overpass returned invalid named-road JSON.") from error
     if not isinstance(document, dict) or not isinstance(document.get("elements"), list) or document.get("remark"):
         raise OpenStreetMapAcquisitionError("Overpass named-road response is incomplete or invalid.")
-    requested = { _normalise_road_name(name) for name in road_names }
-    features = []
-    seen = set()
+    requested = {_normalise_road_name(name) for name in road_names}
+    features_by_id = {}
+    candidate_ids = set()
+    relations = [
+        element for element in document["elements"]
+        if isinstance(element, dict)
+        and element.get("type") == "relation"
+        and isinstance(element.get("tags"), dict)
+        and element["tags"].get("type") == "restriction"
+    ]
+    restriction_member_ids = {
+        member["ref"]
+        for relation in relations
+        for member in relation.get("members", [])
+        if isinstance(member, dict)
+        and member.get("type") == "way"
+        and isinstance(member.get("ref"), int)
+        and not isinstance(member.get("ref"), bool)
+        and member["ref"] > 0
+    }
     for element in document["elements"]:
         if not isinstance(element, dict):
             continue
@@ -552,15 +573,21 @@ def acquire_named_road_candidates(
                 aliases.extend(part.strip() for part in re.split(r"[;|]", value) if part.strip())
             elif isinstance(value, list):
                 aliases.extend(part.strip() for part in value if isinstance(part, str) and part.strip())
-        if not any(_normalise_road_name(name) in requested for name in aliases):
-            continue
         osm_id = props["osm_id"]
-        if osm_id in seen:
-            continue
-        seen.add(osm_id)
-        props["gazette_name_candidate"] = True
-        props["gazette_name_candidate_status"] = "unreviewed"
-        features.append(feature)
+        if any(_normalise_road_name(name) in requested for name in aliases):
+            candidate_ids.add(osm_id)
+        features_by_id.setdefault(osm_id, feature)
+    features = list(features_by_id.values())
+    for feature in features:
+        osm_id = feature["properties"]["osm_id"]
+        feature["properties"]["route_way_requested"] = False
+        feature["properties"]["gazette_name_candidate"] = osm_id in candidate_ids
+        feature["properties"]["gazette_name_candidate_status"] = (
+            "unreviewed" if osm_id in candidate_ids else "not_a_name_match"
+        )
+        feature["properties"]["restriction_member_support"] = (
+            osm_id in restriction_member_ids and osm_id not in candidate_ids
+        )
     retrieved = retrieved_at or datetime.now(UTC)
     if retrieved.tzinfo is None:
         raise ValueError("retrieved_at must be timezone-aware.")
@@ -573,14 +600,20 @@ def acquire_named_road_candidates(
         "retrieved_at": retrieved_iso, "source_timestamp": osm3s.get("timestamp_osm_base"),
         "query": query, "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
         "area_of_interest_wgs84": bbox.as_dict(), "requested_road_names": list(road_names),
-        "candidate_osm_way_ids": sorted(seen), "road_feature_count": len(features),
+        "candidate_osm_way_ids": sorted(candidate_ids),
+        "restriction_relation_count": len(relations),
+        "restriction_member_way_ids": sorted(restriction_member_ids),
+        "acquired_restriction_member_way_ids": sorted(restriction_member_ids & set(features_by_id)),
+        "missing_restriction_member_way_ids": sorted(restriction_member_ids - set(features_by_id)),
+        "road_feature_count": len(features),
         "raw_response_sha256": raw_hash, "raw_response_bytes": len(raw),
         "licence": "Open Database License (ODbL) 1.0",
         "attribution": "© OpenStreetMap contributors",
         "attribution_url": "https://www.openstreetmap.org/copyright",
         "coverage_notes": [
-            "Only exact Gazette road-name matches tagged as highway ways inside the bounded AOI are returned.",
-            "Candidates are not automatically selected; missing names may reflect OSM coverage or naming differences.",
+            "Only exact Gazette-named highway ways inside the bounded AOI and their returned turn-restriction members are included.",
+            "Name matches are candidates, not approved roads; support ways are not route candidates.",
+            "Missing names or restriction members may reflect OSM coverage or relation completeness.",
             "OSM geometry and tags do not establish legal bus access or current operational status.",
         ],
     }
@@ -590,7 +623,7 @@ def acquire_named_road_candidates(
         "source": {"acquisition_id": acquisition["acquisition_id"], "source": "OpenStreetMap",
                    "retrieved_at": retrieved_iso, "coordinate_reference_system": "EPSG:4326"},
     }
-    return OSMExtract(acquisition, collection, [], raw)
+    return OSMExtract(acquisition, collection, relations, raw)
 
 
 def build_named_place_query(place_names: list[str], bbox: BoundingBox) -> str:
