@@ -95,8 +95,8 @@ DECLARE
     parts text[];
     claims jsonb;
     signing_secret bytea;
-    supplied_signature bytea;
     expected_signature bytea;
+    expected_signature_text text;
     now_epoch bigint := floor(extract(epoch from clock_timestamp()));
     issued_at bigint;
     expires_at bigint;
@@ -125,8 +125,11 @@ BEGIN
         RAISE EXCEPTION 'Analyst assertion key unavailable' USING ERRCODE = '42501';
     END IF;
     expected_signature := hmac(convert_to(parts[1] || '.' || parts[2] || '.' || parts[3], 'UTF8'), signing_secret, 'sha256');
-    supplied_signature := decode(translate(parts[4], '-_', '+/') || repeat('=', (4-length(parts[4])%%4)%%4), 'base64');
-    IF expected_signature <> supplied_signature THEN
+    -- Compare canonical base64url text, not decoded bytes. PostgreSQL's base64
+    -- decoder ignores unused trailing bits, so byte-only comparison can accept
+    -- a changed final character that decodes to the same 32-byte signature.
+    expected_signature_text := rtrim(translate(replace(encode(expected_signature, 'base64'), E'\\n', ''), '+/', '-_'), '=');
+    IF parts[4] IS DISTINCT FROM expected_signature_text THEN
         RAISE EXCEPTION 'Analyst assertion signature invalid' USING ERRCODE = '42501';
     END IF;
     claims := convert_from(decode(translate(parts[3], '-_', '+/') || repeat('=', (4-length(parts[3])%%4)%%4), 'base64'),'UTF8')::jsonb;
@@ -152,7 +155,7 @@ BEGIN
        OR COALESCE(evidence->>'reference','') = ''
        OR COALESCE(evidence->>'artifact_id','') = ''
        OR COALESCE(evidence->>'version','') = ''
-       OR COALESCE(evidence->>'checksum','') !~ '^[0-9a-f]{64}$' THEN
+       OR COALESCE(evidence->>'checksum','') !~ '^[0-9a-f]%%{64}$' THEN
         RAISE EXCEPTION 'Evidence must bind method, reference and immutable Artifact checksum' USING ERRCODE = '22023';
     END IF;
     SELECT * INTO effect_row FROM foundry_stage_effects
