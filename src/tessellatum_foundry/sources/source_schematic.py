@@ -246,6 +246,7 @@ def persist_source_schematic(
                 "schematic_schema": SCHEMATIC_SCHEMA,
                 "schematic_version": SCHEMATIC_VERSION,
                 "original_binary_retained": False,
+                "source_offset_encoding": "utf-16-code-units",
             },
             "coverage_notes": [
                 "The acquisition contains browser-extracted text, not the original uploaded binary.",
@@ -271,7 +272,7 @@ def persist_source_schematic(
                 "geometry_status": "not_constructed",
             }
         payload = {
-            "locator": f"line:{evidence['line_start']};characters:{evidence['char_start']}-{evidence['char_end']}",
+            "locator": f"line:{evidence['line_start']};utf16-code-units:{evidence['char_start']}-{evidence['char_end']}",
             "observed_value": {
                 "type": observation.get("type", "unclassified"),
                 "value": value,
