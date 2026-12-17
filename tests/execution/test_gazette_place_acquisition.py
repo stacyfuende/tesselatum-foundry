@@ -402,6 +402,7 @@ def test_source_first_ambiguous_intermediate_place_is_not_promoted_to_waypoint()
         if instruction.get("source_text") == "Waithaka"
     )
     assert waithaka_instruction["place_matches"] == []
+    assert len(waithaka_instruction["place_candidate_matches"]) == 2
 
     # Carry the actual source-acquisition output into the next workflow stage.
     # Ambiguous identities must become an explicit unresolved review entry,
