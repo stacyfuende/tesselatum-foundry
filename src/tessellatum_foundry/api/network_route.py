@@ -914,7 +914,23 @@ def create_server(
                 return
             if endpoint == "/v1/sources/schematics":
                 try:
-                    result = persist_source_schematic(foundry, request)
+                    if not isinstance(request, dict) or set(request) != {
+                        "actor_id", "file_name", "media_type", "extracted_text", "schematic"
+                    }:
+                        raise SourceSchematicError(
+                            "Request must include the authenticated actor_id and source bundle fields."
+                        )
+                    actor_id = request.get("actor_id")
+                    if (
+                        not isinstance(actor_id, str) or not actor_id.strip()
+                        or len(actor_id) > 255
+                        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,255}", actor_id)
+                    ):
+                        raise SourceSchematicError("actor_id must be a valid authenticated identity.")
+                    source_bundle = {key: request[key] for key in (
+                        "file_name", "media_type", "extracted_text", "schematic"
+                    )}
+                    result = persist_source_schematic(foundry, source_bundle, created_by=actor_id)
                     self._json(201, result)
                 except SourceSchematicError as error:
                     self._json(422, {"error": {"code": "source_schematic_rejected", "message": str(error)}})
