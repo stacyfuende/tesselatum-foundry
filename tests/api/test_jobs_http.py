@@ -205,7 +205,7 @@ def test_job_creation_rejects_invalid_credentials_and_missing_action(api):
 
 
 def test_recent_job_list_is_authenticated_and_project_scoped(api):
-    request(api, "POST", "/v1/jobs", payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}})
+    request(api, "POST", "/v1/jobs", payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request("GN-1")})
     status, result = request(api, "GET", "/v1/jobs?limit=10")
     assert status == 200 and len(result["jobs"]) == 1
     assert result["jobs"][0]["project_id"] == "project-a"
