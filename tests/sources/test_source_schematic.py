@@ -262,7 +262,7 @@ def test_source_schematic_accepts_non_route_relationship_evidence(tmp_path: Path
     )
     request["extracted_text"] = source_text
     relation_start = source_text.index("Kikuyu Town connects")
-    relation_end = source_text.index("\\n", relation_start)
+    relation_end = source_text.index("\n", relation_start)
     relationship = request["schematic"]["relationships"][0]
     relationship["predicate"] = "connects_to"
     relationship["evidence"] = {
@@ -274,7 +274,7 @@ def test_source_schematic_accepts_non_route_relationship_evidence(tmp_path: Path
     for observation in request["schematic"]["observations"]:
         value = observation["value"]
         start = source_text.index(value)
-        end = source_text.index("\\n", start)
+        end = source_text.index("\n", start)
         observation["evidence"].update({
             "line_start": 2 if observation["observation_id"] in {"obs-1", "obs-2"} else 3,
             "line_end": 2 if observation["observation_id"] in {"obs-1", "obs-2"} else 3,
