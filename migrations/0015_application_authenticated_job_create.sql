@@ -165,7 +165,15 @@ $migration$;
 
 -- Revoke Supabase default EXECUTE ACLs as the function owner (the grantor).
 SET ROLE foundry_application_function_owner;
-REVOKE ALL ON FUNCTION public.foundry_create_application_job(text,text,text,text,text,jsonb) FROM PUBLIC, anon, authenticated, service_role;
+DO $acl$
+DECLARE target_schema name := current_schema();
+BEGIN
+    EXECUTE format(
+        'REVOKE ALL ON FUNCTION %I.foundry_create_application_job(text,text,text,text,text,jsonb) FROM PUBLIC, anon, authenticated, service_role',
+        target_schema
+    );
+END
+$acl$;
 RESET ROLE;
 
 -- Remove temporary migration membership after all function ACL changes.
