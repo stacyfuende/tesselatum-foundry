@@ -137,10 +137,6 @@ def persist_source_reconciliation(
         }
         for source_id, key in source_key_by_id.items()
     }
-    relationship_ids_by_source = {
-        source_id: set(items)
-        for source_id, items in source_relationships_by_id.items()
-    }
     model_observations = model.get("observations")
     if not isinstance(model_observations, list) or len(model_observations) > 10000:
         raise SourceReconciliationError("observations must be an array of at most 10,000 source-linked observations.")
