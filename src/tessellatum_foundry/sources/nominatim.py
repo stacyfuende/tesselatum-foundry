@@ -112,9 +112,11 @@ def _candidate(name: str, item: dict[str, Any], rank: int) -> dict[str, Any] | N
     }
 
 
-def build_search_url(name: str, *, country_codes: str | None = None, limit: int = MAX_CANDIDATES_PER_NAME) -> str:
+def build_search_url(name: str, *, country_codes: str | None = None, limit: int = MAX_CANDIDATES_PER_NAME, endpoint: str = DEFAULT_NOMINATIM_ENDPOINT) -> str:
     if not isinstance(name, str) or not name.strip():
         raise ValueError("A place name is required.")
+    if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+        raise ValueError("Nominatim endpoint must use HTTPS.")
     if not 1 <= limit <= MAX_CANDIDATES_PER_NAME:
         raise ValueError("Candidate limit is outside the supported range.")
     if country_codes is not None and (
@@ -133,7 +135,7 @@ def build_search_url(name: str, *, country_codes: str | None = None, limit: int 
     }
     if country_codes:
         params["countrycodes"] = country_codes.lower()
-    return DEFAULT_NOMINATIM_ENDPOINT + "?" + urllib.parse.urlencode(params)
+    return endpoint + "?" + urllib.parse.urlencode(params)
 
 
 def discover_named_places(
@@ -173,7 +175,7 @@ def discover_named_places(
     for index, name in enumerate(clean_names):
         if index:
             sleep(float(min_request_interval))
-        url = build_search_url(name, country_codes=country_codes)
+        url = build_search_url(name, country_codes=country_codes, endpoint=endpoint)
         try:
             raw = requester(url, float(timeout), user_agent)
         except Exception as error:
