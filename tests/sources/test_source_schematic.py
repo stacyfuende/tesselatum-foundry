@@ -115,7 +115,7 @@ def test_source_schematic_persists_artifacts_and_typed_evidence_lineage(tmp_path
     assert acquisition["source_ref"] == result["source"]
     assert len(acquisition["payload"]["artifact_refs"]) == 2
     coordinate_start = bundle()["extracted_text"].index("-1.2345")
-    coordinate_end = bundle()["extracted_text"].index("\\n", coordinate_start)
+    coordinate_end = bundle()["extracted_text"].index("\n", coordinate_start)
     assert observation["payload"]["locator"] == (
         f"line:3;characters:{coordinate_start}-{coordinate_end}"
     )
