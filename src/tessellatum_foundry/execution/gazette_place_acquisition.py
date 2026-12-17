@@ -102,8 +102,8 @@ def _place_names(parsed_route: dict[str, Any]) -> list[str]:
             seen.add(key)
     if not unique:
         raise ValueError("Parsed Gazette route contains no named place references.")
-    if len(unique) > 100:
-        raise ValueError("Gazette route contains more than 100 named place references.")
+    if len(unique) > 30:
+        raise ValueError("Gazette route contains more than 30 named place references; split the source into smaller route sections.")
     return unique
 
 
@@ -343,7 +343,11 @@ def create_gazette_place_acquisition_handler(
                     "feature_type": "user_supplied_route_stop",
                 },
             })
-        place_rights = osm_rights
+        place_rights = osm_rights if osm_candidate_count or geocoded_features else {
+            "source_uri": f"urn:tessellatum:route-stops:{scope.job_id}",
+            "license_id": "user-supplied",
+            "attribution": "User-supplied RouteTool stop coordinates",
+        }
         base = f"gazette-job-{scope.job_id}-places-{acquisition_id}"
         combined_raw = _canonical_json({
             "nominatim": json.loads(discovery.raw_response.decode("utf-8")),
