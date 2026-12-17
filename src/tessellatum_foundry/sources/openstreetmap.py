@@ -465,8 +465,8 @@ def build_named_road_query(road_names: list[str], bbox: BoundingBox) -> str:
     keys = "^(?:name|name:en|official_name|alt_name|ref)$"
     area = bbox.overpass_tuple()
     return (
-        "[out:json][timeout:30];\\n"
-        f'way["highway"][~"{keys}"~"{expression}",i]({area});\\n'
+        "[out:json][timeout:30];\n"
+        f'way["highway"][~"{keys}"~"{expression}",i]({area});\n'
         "out geom meta;"
     )
 
