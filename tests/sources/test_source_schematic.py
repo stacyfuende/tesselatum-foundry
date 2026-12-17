@@ -228,3 +228,17 @@ def test_source_schematic_http_ingestion_rejects_forged_source_metadata(tmp_path
 
     assert status == 422
     assert result["error"]["code"] == "source_schematic_rejected"
+
+def test_source_schematic_validates_browser_utf16_offsets_with_supplementary_unicode(tmp_path: Path):
+    request = bundle()
+    request["extracted_text"] = "🌍 " + request["extracted_text"]
+    request["schematic"]["source"]["character_count"] = (
+        len(request["extracted_text"].encode("utf-16-le")) // 2
+    )
+    for observation in request["schematic"]["observations"]:
+        observation["evidence"]["char_start"] += 3
+        observation["evidence"]["char_end"] += 3
+
+    result = persist_source_schematic(LocalFoundry(tmp_path / "foundry"), request)
+    assert result["counts"]["observations"] == 3
+    assert result["status"] == "stored_for_review"
