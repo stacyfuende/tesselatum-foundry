@@ -922,6 +922,7 @@ def test_maintenance_login_quarantines_expired_jobs_without_replaying_effects(re
         )
 
     with psycopg.connect(maintenance_dsn) as maintenance:
+        maintenance_login = maintenance.execute("SELECT session_user").fetchone()[0]
         result = maintenance.execute(
             "SELECT foundry_quarantine_expired_gazette_jobs(10)"
         ).fetchone()[0]
@@ -959,10 +960,12 @@ def test_maintenance_login_quarantines_expired_jobs_without_replaying_effects(re
         ).fetchone()
         assert effect == ("reconciliation_required", None, None)
         event = admin.execute(
-            "SELECT event_type, detail->>'policy' FROM foundry_job_events "
-            "WHERE job_id='job:expired'"
+            "SELECT event_type, detail->>'policy', detail->>'maintenance_login' "
+            "FROM foundry_job_events WHERE job_id='job:expired'"
         ).fetchone()
-        assert event == ("job_lease_expired_quarantined", "no_automatic_replay")
+        assert event == (
+            "job_lease_expired_quarantined", "no_automatic_replay", maintenance_login
+        )
 
 
 def test_worker_and_application_cannot_invoke_maintenance_capability(restricted_runtime):
