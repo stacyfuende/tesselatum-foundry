@@ -1,6 +1,9 @@
 -- Worker Job lookup is bound to the authenticated PostgreSQL login.
 -- The caller supplies only a Job identifier; tenant, project and worker identity
 -- are derived from session_user through the protected principal mapping.
+-- Temporary membership lets the managed postgres migration session transfer ownership.
+GRANT foundry_worker_function_owner TO postgres;
+
 DO $migration$
 DECLARE
     target_schema name := current_schema();
@@ -48,3 +51,7 @@ $function$
     );
 END
 $migration$;
+
+-- Remove temporary migration membership after all function ACL changes.
+REVOKE foundry_worker_function_owner FROM postgres;
+
