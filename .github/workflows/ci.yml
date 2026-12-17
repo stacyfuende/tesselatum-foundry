@@ -2,12 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [test/gazette-route-render-ci]
+    branches: [test/gazette-route-render-ci, feat/foundry-owner-operator-console]
   # Validate proposed changes before merge. The full integration suite is not
   # repeated on the merge commit: that would run the same Docker/PostGIS suite
   # twice for a normal pull-request merge.
   pull_request:
-    branches: [main, test/gazette-route-render-ci, feat/trusted-gazette-runtime-composition, feat/supabase-immutable-artifact-storage]
+    branches: [main, test/gazette-route-render-ci, feat/trusted-gazette-runtime-composition, feat/supabase-immutable-artifact-storage, fix/tenant-safe-durable-job-queue]
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**/*.md"
@@ -50,6 +50,8 @@ jobs:
           python -m venv --system-site-packages /tmp/foundry-wheel-env
           /tmp/foundry-wheel-env/bin/pip install --no-deps .
           (cd /tmp && /tmp/foundry-wheel-env/bin/python "$GITHUB_WORKSPACE/scripts/check_installed_data.py")
+      - name: Check owner console JavaScript module syntax
+        run: node --input-type=module --check < viewer/operator-console/operator.js
       - name: Lint
         run: ruff check .
       - name: Validate schemas and fixtures
