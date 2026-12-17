@@ -71,7 +71,7 @@ def restricted_runtime():
             "0014_worker_authenticated_job_read.sql",
             "0015_application_authenticated_job_create.sql",
             "0016_signed_reviewer_resume.sql",
-            "0017_maintenance_expired_lease_quarantine.sql",
+            "0017_maintenance_expired_lease_quarantine.sql",\n            "0018_signed_analyst_reconciliation.sql",
         ):
             conn.execute((root / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -92,6 +92,9 @@ def restricted_runtime():
         )
         admin.execute(
             sql.SQL("GRANT foundry_maintenance_runtime TO {}").format(sql.Identifier(maintenance_role))
+        )
+        admin.execute(
+            sql.SQL("GRANT foundry_reconciliation_runtime TO {}").format(sql.Identifier(app_role))
         )
         admin.execute(
             """
@@ -121,6 +124,14 @@ def restricted_runtime():
             """
             INSERT INTO foundry_security.reviewer_assertion_keys (key_id, secret, active)
             VALUES ('test-review-key', decode(repeat('78',32), 'hex'), true)
+            ON CONFLICT (key_id) DO UPDATE
+            SET secret = EXCLUDED.secret, active = true
+            """
+        )
+        admin.execute(
+            """
+            INSERT INTO foundry_security.reconciliation_assertion_keys (key_id, secret, active)
+            VALUES ('test-reconciliation-key', decode(repeat('79',32), 'hex'), true)
             ON CONFLICT (key_id) DO UPDATE
             SET secret = EXCLUDED.secret, active = true
             """
