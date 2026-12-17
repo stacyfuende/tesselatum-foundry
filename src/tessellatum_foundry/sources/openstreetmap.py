@@ -485,7 +485,10 @@ def build_named_road_query(road_names: list[str], bbox: BoundingBox) -> str:
             raise ValueError("Every road name must be a non-empty string of at most 160 characters.")
         if any(ord(character) < 32 for character in value):
             raise ValueError("Road names cannot contain control characters.")
-        for variant in _road_name_variants(value):
+        # Prefer the canonical lowercase spelling when variants differ only
+        # by case. The Overpass regex is case-insensitive, so retaining both
+        # spellings adds no coverage and makes output depend on set iteration.
+        for variant in sorted(_road_name_variants(value), key=lambda item: (item != item.casefold(), item)):
             key = variant.casefold()
             if key not in seen:
                 names.append(variant)
