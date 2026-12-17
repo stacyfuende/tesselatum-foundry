@@ -11,6 +11,7 @@ import hmac
 import json
 import math
 import os
+import re
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
