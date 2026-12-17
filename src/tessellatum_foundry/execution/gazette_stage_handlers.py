@@ -203,7 +203,7 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
         parsed_ref = _store_json_artifact(
             foundry=foundry,
             scope=scope,
-            artifact_id=f"gazette-job-{scope.job_id}-parsed-{scope.stage}",
+            artifact_id=f"gazette-job-{scope.job_id}-parsed-{getattr(scope, 'stage', 'route_candidate')}",
             document=route_document,
             role="gazette_parsed_route_direction",
             parent_refs=[],
