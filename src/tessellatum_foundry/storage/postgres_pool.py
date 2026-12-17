@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 
 from psycopg.rows import dict_row
@@ -60,9 +61,15 @@ def create_postgres_connection_pool(
         kwargs={"row_factory": dict_row},
         open=False,
     )
+    # psycopg_pool includes raw libpq connection details in some warning messages.
+    # Those details can contain database passwords, so suppress its internal logger
+    # and expose only a credential-free initialization error to the runtime logs.
+    logging.getLogger("psycopg.pool").disabled = True
     try:
         pool.open(wait=True, timeout=float(timeout))
     except Exception:
         pool.close()
-        raise
+        raise PostgresPoolConfigurationError(
+            "PostgreSQL connection pool initialization failed; connection details are suppressed."
+        ) from None
     return pool
