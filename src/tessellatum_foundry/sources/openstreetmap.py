@@ -443,6 +443,36 @@ def acquire_current_ways(
 
 
 
+def _road_name_variants(value: str) -> set[str]:
+    """Return conservative exact-name variants for common Gazette road suffixes."""
+    normalized = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    normalized = normalized.casefold().replace("&", " and ")
+    normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
+    normalized = " ".join(normalized.split())
+    variants = {value.strip(), normalized}
+    suffixes = {
+        " rd": " road", " st": " street", " ave": " avenue",
+        " av": " avenue", " dr": " drive", " hwy": " highway",
+        " blvd": " boulevard", " ln": " lane",
+    }
+    for short, expanded in suffixes.items():
+        if normalized.endswith(short):
+            variants.add(normalized[:-len(short)] + expanded)
+    return {item for item in variants if item}
+
+
+def _normalise_road_name(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    normalized = normalized.casefold().replace("&", " and ")
+    normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
+    tokens = " ".join(normalized.split()).split()
+    abbreviations = {
+        "rd": "road", "st": "street", "ave": "avenue", "av": "avenue",
+        "dr": "drive", "hwy": "highway", "blvd": "boulevard", "ln": "lane",
+    }
+    return " ".join(abbreviations.get(token, token) for token in tokens)
+
+
 def build_named_road_query(road_names: list[str], bbox: BoundingBox) -> str:
     """Build a bounded exact-name query for Gazette-referenced OSM highway ways."""
     bbox.validate()
@@ -453,15 +483,17 @@ def build_named_road_query(road_names: list[str], bbox: BoundingBox) -> str:
     for value in road_names:
         if not isinstance(value, str) or not value.strip() or len(value.strip()) > 160:
             raise ValueError("Every road name must be a non-empty string of at most 160 characters.")
-        name = " ".join(value.split())
-        if any(ord(character) < 32 for character in name):
+        if any(ord(character) < 32 for character in value):
             raise ValueError("Road names cannot contain control characters.")
-        key = name.casefold()
-        if key not in seen:
-            names.append(name)
-            seen.add(key)
+        for variant in _road_name_variants(value):
+            key = variant.casefold()
+            if key not in seen:
+                names.append(variant)
+                seen.add(key)
     escaped = [re.escape(name).replace('"', r'\"') for name in names]
     expression = "^(?:" + "|".join(escaped) + ")$"
+    if len(expression) > 12000:
+        raise ValueError("Expanded Gazette road-name query exceeds the safe expression limit.")
     keys = "^(?:name|name:en|official_name|alt_name|ref)$"
     area = bbox.overpass_tuple()
     return (
@@ -503,7 +535,7 @@ def acquire_named_road_candidates(
         raise OpenStreetMapAcquisitionError("Overpass returned invalid named-road JSON.") from error
     if not isinstance(document, dict) or not isinstance(document.get("elements"), list) or document.get("remark"):
         raise OpenStreetMapAcquisitionError("Overpass named-road response is incomplete or invalid.")
-    requested = { " ".join(name.casefold().split()) for name in road_names }
+    requested = { _normalise_road_name(name) for name in road_names }
     features = []
     seen = set()
     for element in document["elements"]:
@@ -520,7 +552,7 @@ def acquire_named_road_candidates(
                 aliases.extend(part.strip() for part in re.split(r"[;|]", value) if part.strip())
             elif isinstance(value, list):
                 aliases.extend(part.strip() for part in value if isinstance(part, str) and part.strip())
-        if not any(" ".join(name.casefold().split()) in requested for name in aliases):
+        if not any(_normalise_road_name(name) in requested for name in aliases):
             continue
         osm_id = props["osm_id"]
         if osm_id in seen:
