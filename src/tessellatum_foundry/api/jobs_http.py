@@ -30,6 +30,9 @@ from tessellatum_foundry.execution.gazette_review_resume import (
     GazetteReviewArtifactVerifier,
     resume_gazette_review_job,
 )
+from tessellatum_foundry.execution.gazette_stage_handlers import (
+    validate_gazette_route_job_request,
+)
 
 _MAX_BODY_BYTES = 256 * 1024
 _JOB_ID = re.compile(r"^[A-Za-z0-9._:-]{1,255}$")
@@ -188,6 +191,10 @@ def create_jobs_server(
                     raise ValueError("operation must be a non-empty string.")
                 if not isinstance(request, dict):
                     raise ValueError("request must be a JSON object.")
+                if operation == "gazette.route.reconstruct":
+                    # Fail before persistence when source text or stop geometry
+                    # is incomplete. This preflight makes no provider calls.
+                    validate_gazette_route_job_request(request)
                 idempotency_key = self.headers.get("Idempotency-Key", "")
                 if not idempotency_key or len(idempotency_key) > 255:
                     raise ValueError("A 1–255 character Idempotency-Key header is required.")
