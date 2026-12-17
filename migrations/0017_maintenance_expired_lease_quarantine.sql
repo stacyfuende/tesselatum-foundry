@@ -222,6 +222,7 @@ $function$
     $ddl$, target_schema, target_schema);
     EXECUTE format('ALTER FUNCTION %I.foundry_quarantine_expired_gazette_jobs(integer) OWNER TO foundry_maintenance_function_owner', target_schema);
     EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM foundry_maintenance_function_owner', target_schema);
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO foundry_maintenance_runtime', target_schema);
     EXECUTE format('REVOKE ALL ON FUNCTION %I.foundry_quarantine_expired_gazette_jobs(integer) FROM PUBLIC', target_schema);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %I.foundry_quarantine_expired_gazette_jobs(integer) TO foundry_maintenance_runtime', target_schema);
 END
