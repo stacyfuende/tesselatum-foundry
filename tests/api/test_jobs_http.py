@@ -11,6 +11,31 @@ from tessellatum_foundry.api.identity import AuthenticatedPrincipal
 from tessellatum_foundry.api.jobs_http import create_jobs_server
 
 
+def valid_gazette_request(route_id="GN-1"):
+    return {
+        "route_id": route_id,
+        "direction": "outbound",
+        "source": {
+            "publication": "Kenya Gazette",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {
+            "route_id": route_id,
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "outbound_text": "Kikuyu Road, Waiyaki Way",
+        "stops": {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "id": "origin", "geometry": {"type": "Point", "coordinates": [36.7, -1.2]}, "properties": {}},
+                {"type": "Feature", "id": "destination", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
+            ],
+        },
+    }
+
+
 class Resolver:
     def __init__(self):
         self.principals = {
@@ -130,13 +155,33 @@ def test_job_creation_uses_only_trusted_principal_scope(api):
         api,
         "POST",
         "/v1/jobs",
-        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}},
+        payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request("GN-1")},
     )
 
     assert status == 201
     assert result["job"]["tenant_id"] == "tenant-a"
     assert result["job"]["project_id"] == "project-a"
     assert api[1].scopes == [("tenant-a", "project-a")]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"operation": "gazette.route.reconstruct", "request": {}, "tenant_id": "tenant-b"},
+        {"operation": "gazette.route.reconstruct", "request": {}, "project_id": "project-b"},
+    ],
+)
+def test_job_creation_rejects_incomplete_gazette_request_before_persisting(api):
+    status, result = request(
+        api,
+        "POST",
+        "/v1/jobs",
+        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}},
+    )
+    assert status == 400
+    assert result["error"]["code"] == "invalid_request"
+    assert api[1].rows == {}
+    assert api[1].scopes == []
 
 
 @pytest.mark.parametrize(
@@ -182,7 +227,7 @@ def test_recent_job_list_does_not_leak_jobs_between_projects(api):
         api,
         "POST",
         "/v1/jobs",
-        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "PROJECT-A"}},
+        payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request("PROJECT-A")},
         idempotency="project-a",
     )
     request(
@@ -190,7 +235,7 @@ def test_recent_job_list_does_not_leak_jobs_between_projects(api):
         "POST",
         "/v1/jobs",
         token="other-project",
-        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "PROJECT-B"}},
+        payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request("PROJECT-B")},
         idempotency="project-b",
     )
 
