@@ -195,9 +195,9 @@ def create_gazette_place_acquisition_handler(
         }
         if geocoder_sleep is not None:
             geocoder_options["sleep"] = geocoder_sleep
-        # Geocode only the two terminals. Intermediate place names are searched
-        # together in one route-bounded Overpass request below; this avoids
-        # turning Gazette parsing into bulk geocoding.
+        # Geocode only the two terminals. Intermediate road/place instructions
+        # are searched together in one route-bounded Overpass request below;
+        # this avoids turning Gazette parsing into bulk geocoding.
         discovery = discover_named_places(terminal_names, **geocoder_options)
         geocoded_features = discovery.feature_collection["features"]
         primary_by_name = {}
