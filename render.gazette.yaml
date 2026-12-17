@@ -26,6 +26,10 @@ services:
         value: gazette-render-singapore-01
       - key: FOUNDRY_DATABASE_URL
         sync: false
+      - key: FOUNDRY_APPLICATION_DB_ROLE
+        value: foundry_app_staging
+      - key: FOUNDRY_WORKER_DB_ROLE
+        value: foundry_worker_staging
       - key: FOUNDRY_WORKER_DATABASE_URL
         sync: false
       - key: FOUNDRY_WORKER_DATABASE_URL
