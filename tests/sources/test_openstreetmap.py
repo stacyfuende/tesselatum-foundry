@@ -280,9 +280,9 @@ def test_named_road_query_expands_common_gazette_suffix_abbreviations():
         ["Ronald Ngala St.", "Gen Waruingi St.", "Ist Avenue"],
         BoundingBox(36.7, -1.4, 36.9, -1.2),
     )
-    assert re.escape("Ronald Ngala Street") in query
-    assert re.escape("Gen Waruingi Street") in query
-    assert re.escape("Ist Avenue") in query
+    assert re.escape("ronald ngala street") in query
+    assert re.escape("gen waruingi street") in query
+    assert re.escape("ist avenue") in query
     assert 'way["highway"]' in query
     assert "rel(bw.gazetteroads)" in query
     assert "way(r.gazetterestrictions)" in query
