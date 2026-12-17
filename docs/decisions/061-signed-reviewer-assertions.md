@@ -1,6 +1,6 @@
 # Decision 061: Signed reviewer assertions for database-audited human review
 
-- Status: accepted design; implementation pending
+- Status: accepted; API signer, protected DB verifier function and actual-login integration tests implemented; full CI verification in progress; production key provisioning pending
 - Date: 2026-12-17
 - Scope: human review and review-resume authority for durable Gazette Jobs
 
@@ -26,7 +26,7 @@ The browser never supplies the reviewer subject, tenant, project, issuer, or sig
 
 The database stores the corresponding verification key in a protected security schema. A dedicated non-login reviewer function owner receives only the minimum Job/event/key privileges and scoped RLS policies. A SECURITY DEFINER function verifies the signature, audience, time bounds, tenant/project scope, Job ID, paused review stage and exact queue/decision Artifact references before atomically binding the decision, requeuing the Job and appending an audit event containing the verified issuer and subject.
 
-The reviewer function is callable by the application runtime role but is not callable by the worker identity. The worker cannot create assertions, access the verification key, resume reviews, or write reviewer audit events. The signing key is a server-only secret; it is never returned in API responses, logs, health checks or browser code.
+The database function is executable only by the separate `foundry_reviewer_runtime` capability role. The application database login receives membership in that role only when the reviewer signer is configured; the worker login is not a member. The worker cannot create assertions, access the verification key, resume reviews, or write reviewer audit events. The signing key is a server-only secret; it is never returned in API responses, logs, health checks or browser code.
 
 The assertion is short-lived and bound to one Job and one exact evidence pair. A second submission cannot replay it successfully because the first transaction changes the Job out of the waiting state and binds the decision Artifact. Database verification and the state transition occur in one transaction.
 
@@ -37,10 +37,10 @@ Migrations create the restricted key table and function owner but do not invent 
 ## Required verification
 
 - Unit tests cover canonical serialization, signature verification, altered claims, wrong audience, wrong scope, wrong Job/evidence pair, expired and not-yet-valid assertions.
-- Actual-login PostgreSQL tests prove application reviewers can invoke the capability only with a valid assertion; forged/expired assertions fail; worker logins cannot execute it; direct Job/event DML remains denied.
+- Actual-login PostgreSQL tests cover valid signed resume, database audit identity, replay denial, forged-signature denial and worker EXECUTE denial; the full CI run must pass before staging changes.\n- The test fixture provisions a test-only verification key. Production key provisioning, matching runtime secret configuration and application-login membership are separate gated operational steps.
 - Concurrency tests prove two competing review decisions cannot both bind.
 - API tests prove the browser cannot submit reviewer identity claims and the resolver's issuer/subject are the only source of audit identity.
-- Until the key is provisioned and all tests pass, review resume remains unavailable in staging. The existing endpoint must fail closed when the signer or verifier capability is not configured.
+- Until a production key is provisioned and the full CI suite passes, review resume remains unavailable in staging. The endpoint fails closed when the signer is not configured; the DB role membership and protected verifier key must also be provisioned before enabling it.
 
 ## Consequences
 
