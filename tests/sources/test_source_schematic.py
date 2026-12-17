@@ -213,11 +213,12 @@ def test_source_schematic_http_ingestion_persists_evidence_and_artifacts(tmp_pat
     assert status == 201, result
     assert result["status"] == "stored_for_review"
     assert result["counts"] == {
-        "observations": 3, "entities": 2, "relationships": 1, "conflicts": 0
+        "observations": 4, "source_observations": 3, "relationship_assertions": 1,
+        "entities": 2, "relationships": 1, "conflicts": 0
     }
     assert result["artifacts"]["extracted_text"]["checksum"]
     assert result["artifacts"]["schematic"]["checksum"]
-    assert len(result["evidence"]["observations"]) == 3
+    assert len(result["evidence"]["observations"]) == 4
     assert len(result["evidence"]["claims"]) == 1
 
 
