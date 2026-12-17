@@ -516,7 +516,10 @@ def create_gazette_place_acquisition_handler(
                 unresolved.append(resolution.get("query"))
         for direction in resolved.get("directions", []):
             for instruction in direction.get("instructions", []):
-                if instruction.get("instruction_type") in {"terminal", "junction", "landmark"} and not instruction.get("place_matches"):
+                if (
+                    instruction.get("instruction_type") in {"terminal", "junction", "landmark"}
+                    and instruction.get("place_resolution_status") in {"ambiguous", "unresolved"}
+                ):
                     unresolved.append(instruction.get("source_text"))
         return {
             "outcome": "continue",
