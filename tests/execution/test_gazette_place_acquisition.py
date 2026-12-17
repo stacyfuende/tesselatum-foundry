@@ -531,3 +531,9 @@ def test_gazette_text_to_place_review_keeps_discovery_provisional_and_ordered():
     assert {entry["role"] for entry in queue["entries"]} >= {"origin", "destination"}
     assert all(entry["status"] == "pending_review" for entry in queue["entries"]
                if entry["role"] in {"origin", "destination"})
+    landmark_entry = next(
+        entry for entry in queue["entries"] if entry["gazette_text"] == "Waithaka"
+    )
+    assert landmark_entry["status"] == "pending_review"
+    assert len(landmark_entry["candidates"]) == 1
+    assert landmark_entry["candidates"][0].get("anchor_approved") is not True
