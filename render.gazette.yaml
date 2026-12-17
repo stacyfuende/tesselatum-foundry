@@ -1,0 +1,40 @@
+# Gazette operator runtime for the existing free staging service.
+# This Blueprint adopts the matching service; it does not create a duplicate.
+# The first sync must be reviewed and explicitly approved before Render applies it.
+services:
+  - type: web
+    name: tessellatum-gazette-reconstruct-smoke
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./workers/gazette_operator_runtime/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: off
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: SUPABASE_URL
+        value: "https://micjhysrgvibrwhonzth.supabase.co"
+      - key: FOUNDRY_ARTIFACT_BUCKET
+        value: foundry-artifacts
+      - key: FOUNDRY_TENANT_ID
+        value: tessellatum
+      - key: FOUNDRY_PROJECT_ID
+        value: gazette-nairobi-pilot
+      - key: FOUNDRY_WORKER_ID
+        value: gazette-render-singapore-01
+      - key: FOUNDRY_DATABASE_URL
+        sync: false
+      - key: FOUNDRY_WORKER_DATABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: FOUNDRY_OPERATOR_USER_ID
+        sync: false
+      - key: FOUNDRY_WORKER_TOKEN
+        sync: false
+      - key: OPENROUTESERVICE_API_KEY
+        sync: false
