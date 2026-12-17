@@ -196,11 +196,19 @@ $migration$;
 -- Revoke Supabase default EXECUTE ACLs as the function owner (the grantor).
 SET ROLE foundry_reconciliation_function_owner;
 DO $acl$
-DECLARE target_schema name := current_schema();
+DECLARE
+    target_schema name := current_schema();
+    existing_roles text;
 BEGIN
+    SELECT string_agg(format('%I', rolname), ', ' ORDER BY rolname)
+    INTO existing_roles
+    FROM pg_roles
+    WHERE rolname = ANY (ARRAY['anon', 'authenticated', 'service_role']);
+
     EXECUTE format(
-        'REVOKE ALL ON FUNCTION %I.foundry_resolve_stage_effect_reconciliation(text) FROM PUBLIC, anon, authenticated, service_role',
-        target_schema
+        'REVOKE ALL ON FUNCTION %I.foundry_resolve_stage_effect_reconciliation(text) FROM PUBLIC%s',
+        target_schema,
+        CASE WHEN existing_roles IS NULL THEN '' ELSE ', ' || existing_roles END
     );
 END
 $acl$;
