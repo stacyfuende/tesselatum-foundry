@@ -414,6 +414,7 @@ $("load-pilot").addEventListener("click", () => {
   $("gazette-publication").value = "Kenya Gazette Vol. CXXVI—No. 226";
   $("gazette-notice").value = "16879";
   $("gazette-date").value = "2024-12-20";
+  $("gazette-route-number").value = "1";
   $("gazette-page").value = "6279";
   $("route-origin").value = "Kikuyu Town";
   $("route-destination").value = "Eastleigh Section 3";
@@ -435,6 +436,7 @@ $("job-form").addEventListener("submit", async (event) => {
   const noticeNumber = $("gazette-notice").value.trim();
   const publicationDate = $("gazette-date").value;
   const page = $("gazette-page").value.trim();
+  const gazetteRouteNumber = $("gazette-route-number").value.trim();
   const origin = $("route-origin").value.trim();
   const destination = $("route-destination").value.trim();
   const outboundText = $("outbound-text").value.trim();
@@ -456,6 +458,7 @@ $("job-form").addEventListener("submit", async (event) => {
       publication,
       notice_number: noticeNumber,
       publication_date: publicationDate,
+      ...(gazetteRouteNumber ? { route_number: gazetteRouteNumber } : {}),
       ...(page ? { page } : {}),
     },
     route: { route_id: routeId, origin, destination },
