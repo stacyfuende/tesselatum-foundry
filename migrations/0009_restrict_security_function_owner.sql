@@ -22,7 +22,6 @@ ALTER FUNCTION foundry_security.current_tenant_id() OWNER TO foundry_security_ow
 ALTER FUNCTION foundry_security.current_project_id() OWNER TO foundry_security_owner;
 ALTER FUNCTION foundry_security.current_principal_type() OWNER TO foundry_security_owner;
 ALTER FUNCTION foundry_security.current_worker_id() OWNER TO foundry_security_owner;
-REVOKE foundry_security_owner FROM postgres;
 
 REVOKE ALL ON FUNCTION foundry_security.current_tenant_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION foundry_security.current_project_id() FROM PUBLIC;
@@ -33,6 +32,10 @@ GRANT EXECUTE ON FUNCTION foundry_security.current_tenant_id() TO foundry_runtim
 GRANT EXECUTE ON FUNCTION foundry_security.current_project_id() TO foundry_runtime;
 GRANT EXECUTE ON FUNCTION foundry_security.current_principal_type() TO foundry_runtime;
 GRANT EXECUTE ON FUNCTION foundry_security.current_worker_id() TO foundry_runtime;
+
+-- Drop the migration connection's temporary membership after all owner-only
+-- privilege changes are complete.
+REVOKE foundry_security_owner FROM postgres;
 
 
 -- Managed Supabase does not permit ALTER ROLE here. CREATE ROLE sets these
