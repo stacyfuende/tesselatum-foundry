@@ -268,3 +268,16 @@ def test_runtime_composes_all_eight_ordered_gazette_stages():
         "validation",
         "report",
     }
+
+
+def test_route_candidate_accepts_source_and_instructions_without_stop_coordinates(foundry, scope):
+    request = _request()
+    request.pop("stops")
+    result = create_gazette_core_stage_handlers()["route_candidate"](
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint={},
+    )
+    assert result["outcome"] == "continue"
+    assert "stops_artifact" not in result["checkpoint_updates"]
+    assert result["detail"]["stop_source"] == "pending_place_discovery"
+    assert result["checkpoint_updates"]["route_approval_status"] == "not_approved"
