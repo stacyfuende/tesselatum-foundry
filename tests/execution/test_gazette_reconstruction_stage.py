@@ -173,6 +173,132 @@ def _fixture(foundry):
     }
 
 
+
+def _multi_instruction_fixture(foundry):
+    checkpoint = _fixture(foundry)
+    roads = _store(
+        foundry, "multi-roads", {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature", "id": "way/101",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.84, -1.26]]},
+                "properties": {"osm_id": 101, "osm_type": "way", "name": "Waiyaki Way",
+                               "highway": "primary", "oneway": "yes", "route_way_requested": True},
+            }, {
+                "type": "Feature", "id": "way/connector",
+                "geometry": {"type": "LineString", "coordinates": [[36.84, -1.26], [36.86, -1.24]]},
+                "properties": {"highway": "residential", "oneway": "yes"},
+            }, {
+                "type": "Feature", "id": "way/303",
+                "geometry": {"type": "LineString", "coordinates": [[36.86, -1.24], [36.9, -1.2]]},
+                "properties": {"osm_id": 303, "osm_type": "way", "name": "Ngara Road",
+                               "highway": "primary", "oneway": "yes", "route_way_requested": True},
+            }, {
+                "type": "Feature", "id": "way/202",
+                "geometry": {"type": "LineString", "coordinates": [[36.8, -1.3], [36.9, -1.2]]},
+                "properties": {"osm_id": 202, "osm_type": "way", "name": "Provider shortcut",
+                               "highway": "primary", "oneway": "yes", "route_way_requested": True},
+            }],
+        },
+        role="derived_road_network",
+        media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+        spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                 "geometry_types": ["LineString"]},
+        metadata={"acquisition_id": "acq-multi"},
+    )
+    restrictions = _store(
+        foundry, "multi-restrictions", {"type": "FeatureCollection", "features": []},
+        role="turn_restriction_relations", metadata={"acquisition_id": "acq-multi"},
+    )
+    roads_ref, restrictions_ref = _ref(roads), _ref(restrictions)
+
+    original_queue_record = foundry.get_artifact(
+        checkpoint["road_review_queue"]["artifact_id"],
+        checkpoint["road_review_queue"]["version"],
+    )
+    queue = json.loads(foundry.read_artifact(original_queue_record))
+    queue["instructions"] = [
+        {
+            "instruction_id": "outbound-0000", "sequence": 0,
+            "source_text": "Waiyaki Way", "resolution_status": "matched",
+            "candidates": [{"source_id": "way/101", "decision": "select", "review": {
+                "decision": "select", "reviewer": "reviewer-1",
+                "reviewed_at": "2026-12-13T00:00:00Z", "rationale": "Gazette road instruction",
+            }}],
+            "status": "selected", "selected_source_id": "way/101",
+        },
+        {
+            "instruction_id": "outbound-0001", "sequence": 1,
+            "source_text": "Ngara Road", "resolution_status": "matched",
+            "candidates": [{"source_id": "way/303", "decision": "select", "review": {
+                "decision": "select", "reviewer": "reviewer-1",
+                "reviewed_at": "2026-12-13T00:00:00Z", "rationale": "Gazette road instruction",
+            }}],
+            "status": "selected", "selected_source_id": "way/303",
+        },
+    ]
+    queue["route_specification"]["direction"]["instructions"] = [
+        {"instruction_type": "road", "source_text": "Waiyaki Way",
+         "normalized_text": "waiyaki way", "sequence": 0},
+        {"instruction_type": "road", "source_text": "Ngara Road",
+         "normalized_text": "ngara road", "sequence": 1},
+    ]
+    original = _store(
+        foundry, "multi-road-queue", queue, role="gazette_route_review_queue",
+        metadata={"route_id": "GN16879-01", "direction": "outbound",
+                  "source_roads_artifact": roads_ref,
+                  "source_restrictions_artifact": restrictions_ref},
+    )
+    decision = _store(
+        foundry, "multi-road-decision", queue, role="gazette_route_review_queue",
+        metadata={"route_id": "GN16879-01", "direction": "outbound",
+                  "source_roads_artifact": roads_ref,
+                  "source_restrictions_artifact": restrictions_ref,
+                  "parent_queue_artifact": _ref(original), "review_revision": 1},
+    )
+    checkpoint.update({
+        "road_review_queue": _ref(original),
+        "road_review_decision": _ref(decision),
+        "osm_artifacts": {"roads": roads_ref, "restrictions": restrictions_ref},
+    })
+    return checkpoint
+
+
+def test_reconstruction_preserves_ordered_gazette_roads_and_unnamed_connector(tmp_path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    checkpoint = _multi_instruction_fixture(foundry)
+    scope = SimpleNamespace(job_id="job-multi-road", worker_id="worker-a")
+    request = {"route_id": "GN16879-01", "direction": "outbound"}
+
+    reconstructed = create_gazette_reconstruction_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+    candidate_ref = reconstructed["checkpoint_updates"]["candidate_artifact"]
+    candidate_record = foundry.get_artifact(candidate_ref["artifact_id"], candidate_ref["version"])
+    candidate = json.loads(foundry.read_artifact(candidate_record))
+
+    assert len(candidate["features"]) == 1
+    feature = candidate["features"][0]
+    assert feature["properties"]["source_feature_ids"] == [
+        "way/101", "way/connector", "way/303",
+    ]
+    assert feature["properties"]["source_feature_ids"].index("way/101") < (
+        feature["properties"]["source_feature_ids"].index("way/303")
+    )
+    assert feature["geometry"]["coordinates"] == [
+        [36.8, -1.3], [36.84, -1.26], [36.86, -1.24], [36.9, -1.2],
+    ]
+    assert "way/202" not in feature["properties"]["source_feature_ids"]
+
+    checkpoint.update(reconstructed["checkpoint_updates"])
+    validated = create_gazette_validation_handler()(
+        foundry=foundry, scope=scope, artifacts=foundry.artifacts,
+        request=request, checkpoint=checkpoint,
+    )
+    assert validated["checkpoint_updates"]["validation_passed"] is True
+    assert validated["checkpoint_updates"]["route_approval_status"] == "not_approved"
+
 def test_reconstruction_uses_only_reviewed_source_artifacts_and_keeps_route_unapproved(tmp_path):
     foundry = LocalFoundry(tmp_path / "foundry")
     checkpoint = _fixture(foundry)
