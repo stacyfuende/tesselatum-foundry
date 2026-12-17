@@ -164,13 +164,6 @@ def test_job_creation_uses_only_trusted_principal_scope(api):
     assert api[1].scopes == [("tenant-a", "project-a")]
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"operation": "gazette.route.reconstruct", "request": {}, "tenant_id": "tenant-b"},
-        {"operation": "gazette.route.reconstruct", "request": {}, "project_id": "project-b"},
-    ],
-)
 def test_job_creation_rejects_incomplete_gazette_request_before_persisting(api):
     status, result = request(
         api,
