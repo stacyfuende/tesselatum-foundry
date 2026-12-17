@@ -17,7 +17,7 @@ A dedicated PostgreSQL capability is provided by `foundry_maintenance_runtime`, 
 For each expired running Gazette reconstruction Job in the mapped tenant/project, the function performs one atomic transaction:
 
 1. Locks the expired Job with `FOR UPDATE SKIP LOCKED`.
-2. Changes only expired `in_progress` stage effects belonging to that Job into `reconciliation_required`, clearing execution tokens and leases.
+2. Changes every `in_progress` stage effect belonging to that Job into `reconciliation_required`, even if its individual effect lease has not elapsed. Once the parent worker lease expires, that worker can no longer validly complete or heartbeat the effect; retaining it as active would misrepresent execution authority. Execution tokens and leases are cleared.
 3. Marks the Job failed with the `expired_worker_lease` error, clears worker and lease fields, and records how many effects were quarantined.
 4. Appends an immutable `job_lease_expired_quarantined` event with the prior worker identity and explicit `no_automatic_replay` policy.
 
@@ -36,7 +36,7 @@ It does not requeue Jobs, retry provider operations, execute stages, alter succe
 
 Actual-login PostgreSQL tests must prove:
 - the maintenance login can quarantine only expired Jobs in its mapped tenant/project;
-- expired in-progress effects become `reconciliation_required`;
+- all in-progress effects belonging to an expired parent Job become `reconciliation_required`, including effects whose own lease has not elapsed;
 - succeeded effects and unexpired Jobs remain untouched;
 - repeated invocation is idempotent;
 - worker and application logins cannot execute the function;
