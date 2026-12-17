@@ -82,7 +82,17 @@ def create_gazette_report_handler():
             raise GazetteReportStageError("Final report inputs belong to a different Gazette route or direction.")
         candidate_status = reconstruction.get("status")
         validation_passed = validation.get("passed") is True
-        partial_candidate = candidate_status == "partial_candidate_needs_review"
+        unresolved_source_instruction_ids = (
+            reconstruction.get("review_readiness", {}).get(
+                "unresolved_non_road_instruction_ids", []
+            )
+        )
+        if not isinstance(unresolved_source_instruction_ids, list):
+            unresolved_source_instruction_ids = []
+        partial_candidate = (
+            candidate_status == "partial_candidate_needs_review"
+            or bool(unresolved_source_instruction_ids)
+        )
         incomplete_validation = (
             not validation_passed
             or validation.get("status") == "failed_or_incomplete"
@@ -109,6 +119,7 @@ def create_gazette_report_handler():
             "validation_passed": validation_passed,
             "review_readiness": reconstruction.get("review_readiness"),
             "place_review_readiness": reconstruction.get("place_review_readiness"),
+            "unresolved_source_instruction_ids": unresolved_source_instruction_ids,
             "source_lineage": reconstruction.get("network_source_lineage"),
             "candidate_geometry_artifact": candidate_ref,
             "reconstruction_report_artifact": _ref(reconstruction_record),
