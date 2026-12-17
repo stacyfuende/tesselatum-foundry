@@ -88,6 +88,9 @@ CREATE POLICY foundry_stage_effects_worker_function_update ON foundry_stage_effe
         )
     );
 
+-- Temporary membership lets the managed postgres migration session transfer ownership.
+GRANT foundry_worker_function_owner TO postgres;
+
 DO $migration$
 DECLARE
     target_schema name := current_schema();
@@ -372,3 +375,7 @@ $function$
     EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM foundry_worker_function_owner', target_schema);
 END
 $migration$;
+
+-- Remove temporary migration membership after all function ACL changes.
+REVOKE foundry_worker_function_owner FROM postgres;
+
