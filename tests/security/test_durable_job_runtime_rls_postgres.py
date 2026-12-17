@@ -281,7 +281,7 @@ def restricted_runtime():
 
 
 def test_application_login_creates_idempotent_jobs_only_with_its_database_scope(restricted_runtime):
-    _, _, _, app_dsn = restricted_runtime
+    _, _, _, app_dsn, _ = restricted_runtime
     with psycopg.connect(app_dsn) as conn:
         first = conn.execute(
             """
@@ -314,7 +314,7 @@ def test_application_login_creates_idempotent_jobs_only_with_its_database_scope(
 
 
 def test_signed_reviewer_assertion_resumes_job_and_is_database_audited(restricted_runtime):
-    _, _, _, app_dsn = restricted_runtime
+    _, _, _, app_dsn, _ = restricted_runtime
     secret = b"x" * 32
     signer = ReviewerAssertionSigner(secret, key_id="test-review-key")
     principal = AuthenticatedPrincipal(
@@ -382,7 +382,7 @@ def test_signed_reviewer_assertion_resumes_job_and_is_database_audited(restricte
             )
 
 def test_worker_login_cannot_invoke_reviewer_resume(restricted_runtime):
-    worker_dsn, _, _, _ = restricted_runtime
+    worker_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(worker_dsn) as conn:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(
@@ -391,7 +391,7 @@ def test_worker_login_cannot_invoke_reviewer_resume(restricted_runtime):
 
 
 def test_application_login_cannot_forge_scope_or_call_worker_capabilities(restricted_runtime):
-    worker_dsn, _, _, app_dsn = restricted_runtime
+    worker_dsn, _, _, app_dsn, _ = restricted_runtime
     with psycopg.connect(app_dsn) as conn:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(
@@ -429,7 +429,7 @@ def test_application_login_cannot_forge_scope_or_call_worker_capabilities(restri
 
 
 def test_application_job_idempotency_rejects_changed_request(restricted_runtime):
-    _, _, _, app_dsn = restricted_runtime
+    _, _, _, app_dsn, _ = restricted_runtime
     with psycopg.connect(app_dsn) as conn:
         conn.execute(
             """
@@ -452,7 +452,7 @@ def test_application_job_idempotency_rejects_changed_request(restricted_runtime)
 
 
 def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricted_runtime):
-    runtime_dsn, _, login_role, _ = restricted_runtime
+    runtime_dsn, _, login_role, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         identity = conn.execute(
             """
@@ -491,7 +491,7 @@ def test_runtime_rls_uses_authenticated_login_and_ignores_forged_scope(restricte
 
 
 def test_runtime_principal_has_no_direct_mutation_privileges(restricted_runtime):
-    runtime_dsn, schema, _, _ = restricted_runtime
+    runtime_dsn, schema, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         assert conn.execute(
             "SELECT has_table_privilege(current_user, %s, 'INSERT')",
@@ -512,7 +512,7 @@ def test_runtime_principal_has_no_direct_mutation_privileges(restricted_runtime)
 
 
 def test_security_definer_identity_helpers_have_restricted_owner(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         owner = conn.execute(
             """
@@ -531,7 +531,7 @@ def test_security_definer_identity_helpers_have_restricted_owner(restricted_runt
 
 
 def test_runtime_login_is_non_privileged_and_cannot_insert_jobs(restricted_runtime):
-    runtime_dsn, _, login_role, _ = restricted_runtime
+    runtime_dsn, _, login_role, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         role_flags = conn.execute(
             """
@@ -553,7 +553,7 @@ def test_runtime_login_is_non_privileged_and_cannot_insert_jobs(restricted_runti
 
 
 def test_worker_claim_is_database_bound_to_the_real_login(restricted_runtime):
-    runtime_dsn, _, login_role, _ = restricted_runtime
+    runtime_dsn, _, login_role, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         claimed = conn.execute(
             "SELECT job_id, worker_id, operation, status FROM foundry_claim_gazette_job(45)"
@@ -583,7 +583,7 @@ def test_worker_claim_is_database_bound_to_the_real_login(restricted_runtime):
 
 
 def test_worker_job_read_is_bound_to_authenticated_login_and_live_lease(restricted_runtime):
-    runtime_dsn, schema, _, _ = restricted_runtime
+    runtime_dsn, schema, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         own = conn.execute(
             """
@@ -614,7 +614,7 @@ def test_worker_job_read_is_bound_to_authenticated_login_and_live_lease(restrict
 
 
 def test_worker_job_read_rejects_blank_job_id(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.InvalidParameterValue):
             conn.execute("SELECT * FROM foundry_get_claimed_gazette_job('  ')")
@@ -622,14 +622,14 @@ def test_worker_job_read_rejects_blank_job_id(restricted_runtime):
 
 
 def test_worker_claim_function_rejects_invalid_lease(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.InvalidParameterValue):
             conn.execute("SELECT * FROM foundry_claim_gazette_job(4)")
 
 
 def test_worker_heartbeat_is_bound_to_the_mapped_login_and_live_claim(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         conn.execute("SELECT * FROM foundry_claim_gazette_job(45)")
         heartbeat = conn.execute(
@@ -650,14 +650,14 @@ def test_worker_heartbeat_is_bound_to_the_mapped_login_and_live_claim(restricted
 
 
 def test_worker_heartbeat_rejects_unowned_or_missing_claim(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             conn.execute("SELECT * FROM foundry_heartbeat_gazette_job('job:review', 60)")
 
 
 def test_worker_transition_is_bound_to_live_login_claim_and_writes_event(restricted_runtime):
-    runtime_dsn, schema, _, _ = restricted_runtime
+    runtime_dsn, schema, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         updated = conn.execute(
             """
@@ -681,7 +681,7 @@ def test_worker_transition_is_bound_to_live_login_claim_and_writes_event(restric
 
 
 def test_worker_transition_rejects_other_worker_and_non_gazette_job(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     # Each expected database exception aborts its transaction. Use a fresh
     # connection for the second assertion so it tests authorization, not
     # PostgreSQL's failed-transaction guard.
@@ -698,7 +698,7 @@ def test_worker_transition_rejects_other_worker_and_non_gazette_job(restricted_r
 
 
 def test_worker_transition_rejects_unsupported_target_status(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.InvalidParameterValue):
             conn.execute(
@@ -707,7 +707,7 @@ def test_worker_transition_rejects_unsupported_target_status(restricted_runtime)
 
 
 def test_worker_mutation_functions_have_restricted_owner_and_runtime_only_execute(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         for signature in (
             "foundry_claim_gazette_job(integer)",
@@ -745,7 +745,7 @@ def test_worker_mutation_functions_have_restricted_owner_and_runtime_only_execut
 
 
 def test_worker_stage_effect_begin_heartbeat_and_complete_are_login_bound(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         begun = conn.execute(
             """
@@ -782,7 +782,7 @@ def test_worker_stage_effect_begin_heartbeat_and_complete_are_login_bound(restri
 
 
 def test_worker_stage_effect_cannot_use_another_workers_job(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             conn.execute(
@@ -796,7 +796,7 @@ def test_worker_stage_effect_cannot_use_another_workers_job(restricted_runtime):
 
 
 def test_worker_stage_effect_expiry_is_quarantined_not_replayed(restricted_runtime):
-    runtime_dsn, schema, _, _ = restricted_runtime
+    runtime_dsn, schema, _, _, _ = restricted_runtime
     owner_dsn = make_conninfo(_DSN, options=f"-c search_path={schema},public")
     with psycopg.connect(owner_dsn) as owner:
         owner.execute(
@@ -818,7 +818,7 @@ def test_worker_stage_effect_expiry_is_quarantined_not_replayed(restricted_runti
 
 
 def test_worker_login_cannot_directly_mutate_stage_effects(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(
@@ -835,7 +835,7 @@ def test_worker_login_cannot_directly_mutate_stage_effects(restricted_runtime):
 
 
 def test_worker_gateway_effect_uses_separate_approved_namespace(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         begun = conn.execute(
             """
@@ -864,7 +864,7 @@ def test_worker_gateway_effect_uses_separate_approved_namespace(restricted_runti
 
 
 def test_worker_cannot_invent_stage_effect_operation_namespace(restricted_runtime):
-    runtime_dsn, _, _, _ = restricted_runtime
+    runtime_dsn, _, _, _, _ = restricted_runtime
     with psycopg.connect(runtime_dsn) as conn:
         with pytest.raises(psycopg.errors.InvalidParameterValue):
             conn.execute(
@@ -875,3 +875,78 @@ def test_worker_cannot_invent_stage_effect_operation_namespace(restricted_runtim
                 )
                 """
             )
+
+
+def test_maintenance_login_quarantines_expired_jobs_without_replaying_effects(restricted_runtime):
+    _, schema, _, _, maintenance_dsn = restricted_runtime
+    admin_dsn = make_conninfo(_DSN, options=f"-c search_path={schema},public")
+    with psycopg.connect(admin_dsn) as admin:
+        admin.execute(
+            """
+            INSERT INTO foundry_jobs
+                (job_id, tenant_id, project_id, operation, status,
+                 idempotency_key, request_checksum, request, worker_id,
+                 lease_expires_at, heartbeat_at)
+            VALUES ('job:expired', 'tenant-a', 'project-a',
+                    'gazette.route.reconstruct', 'running',
+                    'key-expired', repeat('f',64), '{}'::jsonb, 'worker-a',
+                    clock_timestamp() - interval '2 minutes',
+                    clock_timestamp() - interval '3 minutes')
+            """
+        )
+        admin.execute(
+            """
+            INSERT INTO foundry_stage_effects
+                (effect_id, tenant_id, project_id, job_id, worker_id,
+                 operation, stage, idempotency_key, request_checksum, request,
+                 status, execution_token, lease_expires_at)
+            VALUES ('effect:expired', 'tenant-a', 'project-a', 'job:expired',
+                    'worker-a', 'gazette.route.reconstruct', 'source_acquisition',
+                    'effect-expired', repeat('e',64), '{}'::jsonb,
+                    'in_progress', 'expired-token',
+                    clock_timestamp() - interval '1 minute')
+            """
+        )
+
+    with psycopg.connect(maintenance_dsn) as maintenance:
+        result = maintenance.execute(
+            "SELECT foundry_quarantine_expired_gazette_jobs(10)"
+        ).fetchone()[0]
+        assert result == {
+            "recovered_count": 1,
+            "quarantined_effect_count": 1,
+            "job_ids": ["job:expired"],
+        }
+        second = maintenance.execute(
+            "SELECT foundry_quarantine_expired_gazette_jobs(10)"
+        ).fetchone()[0]
+        assert second["recovered_count"] == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            maintenance.execute(
+                "UPDATE foundry_jobs SET status='queued' WHERE job_id='job:expired'"
+            )
+
+    with psycopg.connect(admin_dsn) as admin:
+        job = admin.execute(
+            "SELECT status, worker_id, lease_expires_at, error->>'code' "
+            "FROM foundry_jobs WHERE job_id='job:expired'"
+        ).fetchone()
+        assert job == ("failed", None, None, "expired_worker_lease")
+        effect = admin.execute(
+            "SELECT status, execution_token, lease_expires_at "
+            "FROM foundry_stage_effects WHERE effect_id='effect:expired'"
+        ).fetchone()
+        assert effect == ("reconciliation_required", None, None)
+        event = admin.execute(
+            "SELECT event_type, detail->>'policy' FROM foundry_job_events "
+            "WHERE job_id='job:expired'"
+        ).fetchone()
+        assert event == ("job_lease_expired_quarantined", "no_automatic_replay")
+
+
+def test_worker_and_application_cannot_invoke_maintenance_capability(restricted_runtime):
+    worker_dsn, _, _, app_dsn, _ = restricted_runtime
+    for dsn in (worker_dsn, app_dsn):
+        with psycopg.connect(dsn) as conn:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute("SELECT foundry_quarantine_expired_gazette_jobs(10)")
