@@ -168,42 +168,22 @@ class PostgresStageEffectLedger:
             raise StageEffectError("Stage-effect quarantine returned no record.")
         return self._row(row)
 
-    def resolve_reconciliation(
-        self, *, tenant_id: str, project_id: str, effect_id: str,
-        reconciler_id: str, evidence: dict[str, Any], result: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Record a verified pre-existing provider result; never rerun the effect."""
-        if not all(isinstance(value, str) and value.strip() for value in
-                   (tenant_id, project_id, effect_id, reconciler_id)):
-            raise ValueError("Tenant, project, effect and reconciler identifiers are required.")
-        if not isinstance(evidence, dict) or not all(
-            isinstance(evidence.get(key), str) and evidence[key].strip()
-            for key in ("method", "reference")
-        ):
-            raise ValueError("Reconciliation evidence requires method and reference strings.")
-        if not isinstance(result, dict):
-            raise ValueError("Reconciled stage-effect result must be an object.")
-        evidence_payload = _canonical_json(evidence)
-        result_payload = _canonical_json(result)
+    def resolve_reconciliation(self, *, assertion: str) -> dict[str, Any]:
+        """Resolve only through the DB-verified, signed analyst capability."""
+        if not isinstance(assertion, str) or not assertion.strip():
+            raise ValueError("A signed reconciliation assertion is required.")
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                """UPDATE foundry_stage_effects
-                SET status='succeeded', result=%s::jsonb,
-                    reconciliation_evidence=%s::jsonb, resolved_by=%s,
-                    resolved_at=clock_timestamp(), reconciliation_reason=NULL,
-                    completed_at=clock_timestamp(), updated_at=clock_timestamp()
-                WHERE effect_id=%s AND tenant_id=%s AND project_id=%s
-                  AND status='reconciliation_required'
-                RETURNING *""",
-                (result_payload, evidence_payload, reconciler_id,
-                 effect_id, tenant_id, project_id),
+                "SELECT foundry_resolve_stage_effect_reconciliation(%s) AS result",
+                (assertion,),
             )
             row = cur.fetchone()
-            if row is None:
-                raise StageEffectError(
-                    "Stage effect is not awaiting reconciliation in this tenant/project."
-                )
-            return self._row(row)
+        if row is None or row.get("result") is None:
+            raise StageEffectError("Reconciliation capability returned no record.")
+        value = row["result"]
+        if isinstance(value, str):
+            value = json.loads(value)
+        return self._row(value)
 
     def get(self, *, tenant_id: str, project_id: str, effect_id: str) -> dict[str, Any]:
         with self._connect() as conn, conn.cursor() as cur:
