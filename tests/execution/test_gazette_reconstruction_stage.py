@@ -577,6 +577,9 @@ def test_unresolved_gazette_place_instruction_survives_reconstruction_and_final_
     assert ledger[2]["instruction_id"] == "outbound-0002"
     assert ledger[2]["status"] == "unresolved"
     assert ledger[2]["resolution"]["source_text"] == "Waithaka"
+    assert ledger[0]["status"] == "road_feature_selected"
+    assert ledger[0]["resolution"]["source_feature_id"] == "way/101"
+    assert ledger[0]["resolution"]["selection_status"] == "analyst_selected"
     assert candidate_document["metadata"]["unresolved_source_instruction_ids"] == [
         "outbound-0002",
     ]
