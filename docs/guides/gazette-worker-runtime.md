@@ -68,10 +68,12 @@ Operator mode additionally requires:
 | `FOUNDRY_REVIEWS_API_PORT` | Private review API port (default 8768) |
 | `FOUNDRY_REVIEW_ASSERTION_SECRET` | Optional high-entropy HMAC key (at least 32 bytes); enables signed human review resume only after the matching key is provisioned in the protected database table |
 | `FOUNDRY_REVIEW_ASSERTION_KEY_ID` | Optional active verifier key ID (default `review-v1`) |
+| `FOUNDRY_RECONCILIATION_ASSERTION_SECRET` | Optional high-entropy HMAC key (at least 32 bytes); enables signed analyst stage-effect reconciliation only after the matching key is provisioned in the protected database table and the application login receives the restricted capability membership |
+| `FOUNDRY_RECONCILIATION_ASSERTION_KEY_ID` | Optional active reconciliation verifier key ID (default `reconciliation-v1`) |
 
 The public API exposes only `GET /v1/jobs`, `GET /v1/jobs/{id}`,
 `GET /v1/jobs/{id}/events`, `POST /v1/jobs`,
-`POST /v1/jobs/{id}/review`, `GET /v1/artifacts/{id}/{version}/content`,
+`POST /v1/jobs/{id}/review`, `POST /v1/stage-effects/{id}/reconciliation`, `GET /v1/artifacts/{id}/{version}/content`,
 `POST /v1/reviews/decisions`, and `GET /healthz`. All user operations
 validate the Supabase access token against the configured Auth project and
 then require the exact configured owner UUID. Tenant, project and actions are
@@ -92,6 +94,16 @@ login. Provision and rotate the database and Render secrets through an
 owner-controlled secret procedure. Do not put key material in migrations,
 Git, SQL logs, or browser configuration. If either side is missing or
 mismatched, review resume fails closed.
+
+Analyst reconciliation is independently disabled unless its optional signer secret,
+matching entry in `foundry_security.reconciliation_assertion_keys`, and
+`foundry_reconciliation_runtime` membership for the application database login
+are provisioned. The worker and maintenance logins must not receive that
+membership. The endpoint accepts only an immutable evidence Artifact reference;
+the API verifies its tenant/project scope, evidence role and checksum, extracts
+the recorded provider outcome, and signs that result. Never accept a browser-
+supplied result or expose the signing key. Without all dependencies, the endpoint
+returns a fail-closed unavailable response.
 
 ## Database and bucket prerequisites
 
