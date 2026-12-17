@@ -904,7 +904,20 @@ def test_maintenance_login_quarantines_expired_jobs_without_replaying_effects(re
                     'worker-a', 'gazette.route.reconstruct', 'source_acquisition',
                     'effect-expired', repeat('e',64), '{}'::jsonb,
                     'in_progress', 'expired-token',
-                    clock_timestamp() - interval '1 minute')
+                    clock_timestamp() + interval '1 minute')
+            """
+        )
+        admin.execute(
+            """
+            INSERT INTO foundry_jobs
+                (job_id, tenant_id, project_id, operation, status,
+                 idempotency_key, request_checksum, request, worker_id,
+                 lease_expires_at, heartbeat_at)
+            VALUES ('job:expired-other-tenant', 'tenant-b', 'project-b',
+                    'gazette.route.reconstruct', 'running',
+                    'key-expired-other', repeat('9',64), '{}'::jsonb, 'worker-b',
+                    clock_timestamp() - interval '2 minutes',
+                    clock_timestamp() - interval '3 minutes')
             """
         )
 
@@ -932,6 +945,14 @@ def test_maintenance_login_quarantines_expired_jobs_without_replaying_effects(re
             "FROM foundry_jobs WHERE job_id='job:expired'"
         ).fetchone()
         assert job == ("failed", None, None, "expired_worker_lease")
+        other_tenant_job = admin.execute(
+            "SELECT status FROM foundry_jobs WHERE job_id='job:expired-other-tenant'"
+        ).fetchone()
+        assert other_tenant_job == ("running",)
+        unexpired_job = admin.execute(
+            "SELECT status FROM foundry_jobs WHERE job_id='job:a'"
+        ).fetchone()
+        assert unexpired_job == ("running",)
         effect = admin.execute(
             "SELECT status, execution_token, lease_expires_at "
             "FROM foundry_stage_effects WHERE effect_id='effect:expired'"
