@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -63,13 +62,24 @@ def _validate_source_bundle(request: dict[str, Any]) -> tuple[str, str, str, dic
     source = schematic.get("source")
     if not isinstance(source, dict) or source.get("file_name") != file_name or source.get("media_type") != media_type:
         raise SourceSchematicError("Schematic source metadata does not match the submitted source.")
-    if source.get("character_count") != len(source_text):
+    if source.get("character_count") != len(source_text.encode("utf-16-le")) // 2:
         raise SourceSchematicError("Schematic character count does not match extracted_text.")
     _validate_observations(source_text, schematic)
     return file_name, media_type, source_text, schematic
 
 
+def _utf16_offset_map(source_text: str) -> dict[int, int]:
+    """Map browser UTF-16 code-unit offsets to Python code-point offsets."""
+    offsets = {0: 0}
+    units = 0
+    for index, character in enumerate(source_text, start=1):
+        units += 2 if ord(character) > 0xFFFF else 1
+        offsets[units] = index
+    return offsets
+
+
 def _validate_observations(source_text: str, schematic: dict[str, Any]) -> None:
+    offset_map = _utf16_offset_map(source_text)
     observations = schematic.get("observations")
     entities = schematic.get("entities")
     relationships = schematic.get("relationships")
@@ -104,18 +114,22 @@ def _validate_observations(source_text: str, schematic: dict[str, Any]) -> None:
             or start < 0 or end < start or end > len(source_text) or line < 1
         ):
             raise SourceSchematicError(f"Observation {observation_id} has an invalid character or line locator.")
-        actual_line = source_text.count("\n", 0, start) + 1
+        if start not in offset_map or end not in offset_map:
+            raise SourceSchematicError(f"Observation {observation_id} splits a Unicode character in its locator.")
+        start_index = offset_map[start]
+        end_index = offset_map[end]
+        actual_line = source_text.count("\n", 0, start_index) + 1
         if actual_line != line:
             raise SourceSchematicError(f"Observation {observation_id} line number does not match its character locator.")
-        line_end = source_text.find("\n", start)
+        line_end = source_text.find("\n", start_index)
         if line_end < 0:
             line_end = len(source_text)
-        if end != line_end or value not in source_text[start:end]:
+        if end_index != line_end or value not in source_text[start_index:end_index]:
             raise SourceSchematicError(f"Observation {observation_id} does not match its cited source line.")
         quote = evidence.get("quote")
         if quote is not None and (
             not isinstance(quote, str)
-            or not source_text[start:end].startswith(quote)
+            or not source_text[start_index:end_index].startswith(quote)
         ):
             raise SourceSchematicError(f"Observation {observation_id} quote does not match the source.")
         observation_ids.add(observation_id)
@@ -263,7 +277,7 @@ def persist_source_schematic(
                 **({"entity_id": observation["entity_id"]} if observation.get("entity_id") else {}),
             },
             "extraction_method": observation.get("extraction_method", "deterministic_pattern_v1"),
-            "original_text": evidence.get("quote") or source_text[evidence["char_start"]:evidence["char_end"]],
+            "original_text": evidence.get("quote") or source_text[_utf16_offset_map(source_text)[evidence["char_start"]]:_utf16_offset_map(source_text)[evidence["char_end"]]],
         }
         if spatial_interpretation is not None:
             payload["spatial_interpretation"] = spatial_interpretation
