@@ -52,3 +52,53 @@ def test_gateway_rejects_invalid_concurrency_and_port():
         create_operator_gateway_server(upstreams=upstreams, max_concurrency=0)
     with pytest.raises(ValueError):
         create_operator_gateway_server(upstreams=upstreams, port=0)
+
+
+
+def test_owner_console_is_same_origin_and_exposes_only_public_auth_config(monkeypatch, tmp_path):
+    import json
+    import threading
+    import urllib.request
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "viewer" / "operator-console"
+    monkeypatch.setenv("FOUNDRY_OPERATOR_UI_ROOT", str(root))
+    monkeypatch.setenv("SUPABASE_URL", "https://project.example.supabase.co")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_public_value_123456")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "must-never-be-exposed")
+    monkeypatch.setenv("FOUNDRY_OPERATOR_USER_ID", "owner-id-must-never-be-exposed")
+
+    server = create_operator_gateway_server(
+        upstreams={
+            "jobs": ("127.0.0.1", 8766),
+            "artifacts": ("127.0.0.1", 8767),
+            "reviews": ("127.0.0.1", 8768),
+        },
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        with urllib.request.urlopen(base + "/operator/") as response:
+            html = response.read().decode("utf-8")
+            assert response.status == 200
+            assert response.headers["Content-Type"].startswith("text/html")
+            assert "Content-Security-Policy" in response.headers
+            assert "Continue with Google" in html
+        with urllib.request.urlopen(base + "/operator/operator.js") as response:
+            assert response.status == 200
+            assert "signInWithOAuth" in response.read().decode("utf-8")
+        with urllib.request.urlopen(base + "/operator-config") as response:
+            config = json.loads(response.read())
+        assert config == {
+            "supabase_url": "https://project.example.supabase.co",
+            "publishable_key": "sb_publishable_public_value_123456",
+        }
+        assert "must-never-be-exposed" not in json.dumps(config)
+        assert "owner-id-must-never-be-exposed" not in json.dumps(config)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
