@@ -135,22 +135,26 @@ def _validate_route_request(request: dict[str, Any]) -> tuple[dict[str, Any], di
 def validate_gazette_route_job_request(
     request: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Validate all source and stop inputs before a durable Gazette Job is created.
+    """Pure source-first preflight; route stops are optional provider discoveries.
 
-    This is a pure preflight: it parses the supplied text and checks WGS84 stop
-    geometry without acquiring providers, writing Artifacts, or creating Runs.
+    Existing user-supplied stop collections remain supported for backward
+    compatibility, but a Gazette Job can now start from its source and route
+    instructions alone. The place-acquisition stage creates provisional
+    WGS84 candidates before network routing.
     """
     if not isinstance(request, dict):
         raise GazetteStageInputError("Gazette Job request must be an object.")
     parsed, direction = _validate_route_request(request)
     stops = request.get("stops")
+    if stops is None:
+        return parsed, direction
     features = stops.get("features") if isinstance(stops, dict) else None
     if (
         not isinstance(stops, dict) or stops.get("type") != "FeatureCollection"
         or not isinstance(features, list) or not 2 <= len(features) <= 50
     ):
         raise GazetteStageInputError(
-            "Stops must be a Point FeatureCollection with 2–50 ordered stops."
+            "Optional stops must be a Point FeatureCollection with 2–50 ordered stops."
         )
     stop_ids = []
     for index, feature in enumerate(features):
@@ -170,7 +174,7 @@ def validate_gazette_route_job_request(
             or not -90 <= coordinates[1] <= 90
         ):
             raise GazetteStageInputError(
-                f"Stop {index} must have a stable ID and a finite 2D WGS84 Point."
+                f"Optional stop {index} must have a stable ID and a finite 2D WGS84 Point."
             )
         stop_ids.append(stop_id)
     if len(set(stop_ids)) != len(stop_ids):
@@ -188,7 +192,7 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
     def route_candidate(*, foundry: Any, scope: WorkerJobScope, artifacts: Any,
                         request: dict[str, Any], checkpoint: dict[str, Any]) -> dict[str, Any]:
         parsed, direction = validate_gazette_route_job_request(request)
-        stops = request["stops"]
+        stops = request.get("stops")
         route_document = {
             "route_id": request["route_id"],
             "direction": request["direction"],
@@ -205,36 +209,39 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
             parent_refs=[],
             rights=None,
         )
-        stops_record = foundry.store_artifact(
-            artifact_id=f"gazette-job-{scope.job_id}-stops",
-            version="1.0.0",
-            content=_json_bytes(stops),
-            created_by=scope.worker_id,
-            media_type="application/vnd.tessellatum.spatial-feature-collection+json",
-            format_name="Foundry Spatial Feature Collection JSON",
-            spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
-                     "geometry_types": ["Point"]},
-            metadata={
-                "artifact_role": "gazette_route_stops",
-                "job_id": scope.job_id,
-                "route_id": request["route_id"],
-                "direction": request["direction"],
-            },
-        )
-        stops_ref = _artifact_reference(stops_record)
+        stops_ref = None
+        if stops is not None:
+            stops_record = foundry.store_artifact(
+                artifact_id=f"gazette-job-{scope.job_id}-stops",
+                version="1.0.0",
+                content=_json_bytes(stops),
+                created_by=scope.worker_id,
+                media_type="application/vnd.tessellatum.spatial-feature-collection+json",
+                format_name="Foundry Spatial Feature Collection JSON",
+                spatial={"kind": "vector", "crs": {"authority": "EPSG", "code": 4326},
+                         "geometry_types": ["Point"]},
+                metadata={
+                    "artifact_role": "gazette_route_stops",
+                    "job_id": scope.job_id,
+                    "route_id": request["route_id"],
+                    "direction": request["direction"],
+                    "candidate_status": "user_supplied_unreviewed",
+                },
+            )
+            stops_ref = _artifact_reference(stops_record)
         return {
             "outcome": "continue",
             "checkpoint_updates": {
                 "parsed_route": parsed,
                 "parsed_route_artifact": parsed_ref,
-                "stops_artifact": stops_ref,
+                **({"stops_artifact": stops_ref} if stops_ref else {}),
                 "route_approval_status": "not_approved",
             },
             "artifact_refs": [
                 {"artifact_id": parsed_ref["artifact_id"], "version": parsed_ref["version"]},
-                {"artifact_id": stops_ref["artifact_id"], "version": stops_ref["version"]},
+                *([{"artifact_id": stops_ref["artifact_id"], "version": stops_ref["version"]}] if stops_ref else []),
             ],
-            "detail": {"stage": "route_inputs_validated", "instruction_count": len(direction["instructions"])},
+            "detail": {"stage": "source_route_parsed", "instruction_count": len(direction["instructions"]), "stop_source": "user_supplied" if stops_ref else "pending_place_discovery"},
         }
 
     def road_review(*, foundry: Any, scope: WorkerJobScope, artifacts: Any,
