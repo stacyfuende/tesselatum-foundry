@@ -55,7 +55,7 @@ def test_gateway_rejects_invalid_concurrency_and_port():
 
 
 
-def test_owner_console_is_same_origin_and_exposes_only_public_auth_config(monkeypatch, tmp_path):
+def test_owner_console_is_same_origin_and_exposes_only_public_auth_config(monkeypatch):
     import json
     import threading
     import urllib.request
