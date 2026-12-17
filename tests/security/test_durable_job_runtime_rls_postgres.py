@@ -935,14 +935,13 @@ def test_maintenance_login_quarantines_expired_jobs_without_replaying_effects(re
             "SELECT foundry_quarantine_expired_gazette_jobs(10)"
         ).fetchone()[0]
         assert second["recovered_count"] == 0
+    # Test direct-DML denial in a separate transaction so the expected
+    # permission error cannot roll back the successful maintenance operation.
+    with psycopg.connect(maintenance_dsn) as maintenance:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             maintenance.execute(
                 "UPDATE foundry_jobs SET status='queued' WHERE job_id='job:expired'"
             )
-        # The expected permission error aborts the current transaction.
-        # Roll back that failed statement only after the capability calls have
-        # completed so their committed effects are not discarded on context exit.
-        maintenance.rollback()
 
     with psycopg.connect(admin_dsn) as admin:
         job = admin.execute(
