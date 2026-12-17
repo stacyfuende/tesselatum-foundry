@@ -202,7 +202,8 @@ BEGIN
                 jsonb_build_object(
                     'previous_worker_id', candidate.worker_id,
                     'quarantined_stage_effects', affected_effects,
-                    'policy', 'no_automatic_replay'
+                    'policy', 'no_automatic_replay',
+                    'maintenance_login', session_user
                 )
             );
             recovered_count := recovered_count + 1;
