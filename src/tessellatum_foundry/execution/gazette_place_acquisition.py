@@ -201,7 +201,8 @@ def create_gazette_place_acquisition_handler(
                 primary_by_name.setdefault(" ".join(name.casefold().split()), feature)
 
         stops_reference = checkpoint.get("stops_artifact")
-        if isinstance(stops_reference, dict):
+        user_supplied_stops = isinstance(stops_reference, dict)
+        if user_supplied_stops:
             stops_record = foundry.get_artifact(
                 stops_reference.get("artifact_id", ""), stops_reference.get("version", "")
             )
@@ -305,7 +306,7 @@ def create_gazette_place_acquisition_handler(
         }
         # Named RouteTool stops are retained as explicitly user-supplied
         # candidates, never silently treated as authoritative OSM features.
-        for stop_index, stop in enumerate(stops["features"]):
+        for stop_index, stop in enumerate(stops["features"]) if user_supplied_stops else []:
             properties = stop.get("properties", {})
             if not isinstance(properties, dict):
                 continue
@@ -342,14 +343,7 @@ def create_gazette_place_acquisition_handler(
                     "feature_type": "user_supplied_route_stop",
                 },
             })
-        if osm_candidate_count or not feature_collection["features"]:
-            place_rights = osm_rights
-        else:
-            place_rights = {
-                "source_uri": f"urn:tessellatum:route-stops:{scope.job_id}",
-                "license_id": "user-supplied",
-                "attribution": "User-supplied RouteTool stop coordinates",
-            }
+        place_rights = osm_rights
         base = f"gazette-job-{scope.job_id}-places-{acquisition_id}"
         combined_raw = _canonical_json({
             "nominatim": json.loads(discovery.raw_response.decode("utf-8")),
@@ -361,7 +355,7 @@ def create_gazette_place_acquisition_handler(
             content=combined_raw,
             created_by=scope.worker_id,
             media_type="application/json",
-            format_name="overpass-json",
+            format_name="foundry-place-discovery-source-bundle",
             role="raw_place_source_response",
             job_id=scope.job_id,
             route_id=request["route_id"],
@@ -476,7 +470,7 @@ def create_gazette_place_acquisition_handler(
             },
             "artifact_refs": [
                 {"artifact_id": item["artifact_id"], "version": item["version"]}
-                for item in (raw_ref, manifest_ref, gazetteer_ref, parsed_ref)
+                for item in (raw_ref, manifest_ref, gazetteer_ref, parsed_ref, stops_reference)
             ],
             "detail": {
                 "stage": "route_scoped_place_candidates_acquired",
