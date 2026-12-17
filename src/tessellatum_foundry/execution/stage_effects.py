@@ -206,8 +206,9 @@ class PostgresStageEffectLedger:
             if isinstance(value, str):
                 result[key] = json.loads(value)
         for key in ("created_at", "updated_at", "completed_at", "lease_expires_at", "resolved_at"):
-            if result.get(key) is not None:
-                result[key] = result[key].isoformat()
+            value = result.get(key)
+            if value is not None and hasattr(value, "isoformat"):
+                result[key] = value.isoformat()
         result.pop("lease_valid", None)
         if execution_token is not None:
             result["execution_token"] = execution_token
