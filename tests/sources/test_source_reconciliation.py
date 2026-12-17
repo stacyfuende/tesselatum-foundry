@@ -13,11 +13,13 @@ from tessellatum_foundry.sources.source_schematic import persist_source_schemati
 
 
 def _bundle(file_name: str, predicate: str = "connects_to"):
-    text = "ROUTE NOTES\nKikuyu Town connects to Eastleigh Section 3.\n"
-    line_end = text.index("\n", line_start)
+    sentence = ("Kikuyu Town connects to Eastleigh Section 3." if predicate == "connects_to"
+                else "Kikuyu Town is adjacent to Eastleigh Section 3.")
+    text = "ROUTE NOTES\n" + sentence + "\n"
+    line_end = text.index("\n", text.index("Kikuyu Town"))
     first_start = text.index("Kikuyu Town")
     second_start = text.index("Eastleigh Section 3")
-    relationship_start = text.index("Kikuyu Town")
+    relationship_start = first_start
     observations = []
     for observation_id, value, start in (
         ("obs-1", "Kikuyu Town", first_start),
@@ -64,7 +66,6 @@ def _bundle(file_name: str, predicate: str = "connects_to"):
         },
     }
 
-
 def _ref(result):
     artifact = result["artifacts"]["schematic"]
     return {"artifact_id": artifact["artifact_id"], "version": artifact["version"]}
@@ -99,7 +100,7 @@ def _model(first, second, second_predicate: str = "connects_to"):
         },
     ]
     def relationship_evidence(sentence):
-        source_text = "ROUTE NOTES\\n" + sentence + "\\n"
+        source_text = "ROUTE NOTES\n" + sentence + "\n"
         relationship_start = source_text.index("Kikuyu Town")
         relationship_end = source_text.index("\\n", relationship_start)
         return {
