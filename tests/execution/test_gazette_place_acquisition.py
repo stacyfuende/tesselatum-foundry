@@ -425,8 +425,15 @@ def test_source_first_ambiguous_intermediate_place_is_not_promoted_to_waypoint()
         entry for entry in queue["entries"]
         if entry["gazette_text"] == "Waithaka"
     )
-    assert ambiguous_entry["status"] == "unresolved"
-    assert ambiguous_entry["candidates"] == []
+    # Both source-backed identities remain visible for analyst review, but
+    # neither is selected or approved as a geometry anchor.
+    assert ambiguous_entry["status"] == "pending_review"
+    assert {candidate["source_id"] for candidate in ambiguous_entry["candidates"]} == {
+        "node/801", "node/802",
+    }
+    assert all(candidate.get("anchor_approved") is not True
+               for candidate in ambiguous_entry["candidates"])
+    assert ambiguous_entry["selected_source_id"] is None
     assert queue["route_approval_status"] == "not_approved"
 
 
