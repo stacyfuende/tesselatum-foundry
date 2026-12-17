@@ -11,7 +11,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from tessellatum_foundry.api.identity import AuthenticatedPrincipal
-from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner\nfrom tessellatum_foundry.api.reconciliation_assertion import ReconciliationAssertionSigner
 
 _DSN = os.environ.get("FOUNDRY_POSTGIS_DSN")
 pytestmark = pytest.mark.skipif(not _DSN, reason="FOUNDRY_POSTGIS_DSN is not configured")
@@ -988,3 +988,105 @@ def test_worker_and_application_cannot_invoke_maintenance_capability(restricted_
         with psycopg.connect(dsn) as conn:
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute("SELECT foundry_quarantine_expired_gazette_jobs(10)")
+
+
+def _reconciliation_assertion(effect_id="effect:a"):
+    principal = AuthenticatedPrincipal(
+        issuer="https://identity.example.test",
+        subject="analyst-17",
+        audience="foundry-operator",
+        tenant_id="tenant-a",
+        project_id="project-a",
+        actions=frozenset({"gazette.reconciliation.resolve"}),
+    )
+    signer = ReconciliationAssertionSigner(bytes.fromhex("79" * 32), key_id="test-reconciliation-key")
+    return signer.issue(
+        principal,
+        effect_id=effect_id,
+        evidence={
+            "method": "provider_status_lookup",
+            "reference": "provider-request-abc",
+            "artifact_id": "artifact:proof",
+            "version": "1.0.0",
+            "checksum": "a" * 64,
+        },
+        result={
+            "provider_status": "completed",
+            "output_artifact_id": "artifact:existing",
+            "output_checksum": "b" * 64,
+        },
+    )
+
+
+def test_analyst_reconciliation_requires_signed_evidence_and_is_single_use(restricted_runtime):
+    _, schema, _, app_dsn, _ = restricted_runtime
+    owner_dsn = make_conninfo(_DSN, options=f"-c search_path={schema},public")
+    with psycopg.connect(owner_dsn) as owner:
+        owner.execute(
+            """
+            UPDATE foundry_stage_effects
+            SET status='reconciliation_required', execution_token=NULL,
+                lease_expires_at=NULL, reconciliation_reason='provider_response_lost'
+            WHERE effect_id='effect:a'
+            """
+        )
+    assertion = _reconciliation_assertion()
+    with psycopg.connect(app_dsn) as app:
+        resolved = app.execute(
+            "SELECT foundry_resolve_stage_effect_reconciliation(%s)", (assertion,)
+        ).fetchone()[0]
+        assert resolved["effect_id"] == "effect:a"
+        assert resolved["status"] == "succeeded"
+        assert resolved["resolved_by"] == "https://identity.example.test|analyst-17"
+        assert resolved["reconciliation_evidence"]["artifact_id"] == "artifact:proof"
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            app.execute(
+                "SELECT foundry_resolve_stage_effect_reconciliation(%s)", (assertion,)
+            )
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            app.execute(
+                "UPDATE foundry_stage_effects SET status='succeeded' WHERE effect_id='effect:b'"
+            )
+    with psycopg.connect(owner_dsn) as owner:
+        event = owner.execute(
+            "SELECT event_type, detail->>'actor_subject', detail->'evidence' "
+            "FROM foundry_job_events WHERE job_id='job:a' AND event_type='stage_effect_reconciled'"
+        ).fetchone()
+        assert event[0] == "stage_effect_reconciled"
+        assert event[1] == "analyst-17"
+        assert event[2]["artifact_id"] == "artifact:proof"
+
+
+def test_analyst_reconciliation_rejects_forged_and_cross_tenant_assertions(restricted_runtime):
+    _, schema, _, app_dsn, _ = restricted_runtime
+    owner_dsn = make_conninfo(_DSN, options=f"-c search_path={schema},public")
+    with psycopg.connect(owner_dsn) as owner:
+        owner.execute(
+            """
+            UPDATE foundry_stage_effects
+            SET status='reconciliation_required', execution_token=NULL,
+                lease_expires_at=NULL, reconciliation_reason='provider_response_lost'
+            WHERE effect_id IN ('effect:a','effect:b')
+            """
+        )
+    valid = _reconciliation_assertion()
+    forged = valid[:-1] + ("A" if valid[-1] != "A" else "B")
+    with psycopg.connect(app_dsn) as app:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            app.execute("SELECT foundry_resolve_stage_effect_reconciliation(%s)", (forged,))
+        cross_scope = _reconciliation_assertion(effect_id="effect:b")
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            app.execute(
+                "SELECT foundry_resolve_stage_effect_reconciliation(%s)", (cross_scope,)
+            )
+
+
+def test_worker_and_maintenance_cannot_invoke_analyst_reconciliation(restricted_runtime):
+    worker_dsn, _, _, _, maintenance_dsn = restricted_runtime
+    for dsn in (worker_dsn, maintenance_dsn):
+        with psycopg.connect(dsn) as conn:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(
+                    "SELECT foundry_resolve_stage_effect_reconciliation(%s)",
+                    ("forged.assertion.value.signature",),
+                )
