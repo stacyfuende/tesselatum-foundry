@@ -100,7 +100,8 @@ def persist_source_reconciliation(
         raise SourceReconciliationError("reconciliation.sources must identify its contributing source Artifacts.")
     model_source_refs = set()
     for item in model_sources:
-        if (not isinstance(item, dict) or set(item) != {"artifact_id", "version"}
+        if (not isinstance(item, dict) or not {"artifact_id", "version"} <= set(item)
+                or set(item) - {"artifact_id", "version", "source_id", "file_name", "media_type"}
                 or not all(isinstance(item[key], str) and item[key].strip()
                            for key in ("artifact_id", "version"))):
             raise SourceReconciliationError("Each reconciliation source must contain artifact_id and version only.")
