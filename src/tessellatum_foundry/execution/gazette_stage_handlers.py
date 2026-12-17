@@ -131,6 +131,53 @@ def _validate_route_request(request: dict[str, Any]) -> tuple[dict[str, Any], di
         raise GazetteStageInputError(str(error)) from error
     return _validate_parsed_route(parsed, request.get("route_id"), request.get("direction"))
 
+
+def validate_gazette_route_job_request(
+    request: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Validate all source and stop inputs before a durable Gazette Job is created.
+
+    This is a pure preflight: it parses the supplied text and checks WGS84 stop
+    geometry without acquiring providers, writing Artifacts, or creating Runs.
+    """
+    if not isinstance(request, dict):
+        raise GazetteStageInputError("Gazette Job request must be an object.")
+    parsed, direction = _validate_route_request(request)
+    stops = request.get("stops")
+    features = stops.get("features") if isinstance(stops, dict) else None
+    if (
+        not isinstance(stops, dict) or stops.get("type") != "FeatureCollection"
+        or not isinstance(features, list) or not 2 <= len(features) <= 50
+    ):
+        raise GazetteStageInputError(
+            "Stops must be a Point FeatureCollection with 2–50 ordered stops."
+        )
+    stop_ids = []
+    for index, feature in enumerate(features):
+        geometry = feature.get("geometry") if isinstance(feature, dict) else None
+        coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+        stop_id = feature.get("id") if isinstance(feature, dict) else None
+        if (
+            not isinstance(stop_id, str) or not stop_id.strip()
+            or not isinstance(geometry, dict) or geometry.get("type") != "Point"
+            or not isinstance(coordinates, (list, tuple)) or len(coordinates) != 2
+            or any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                for value in coordinates
+            )
+            or not -180 <= coordinates[0] <= 180
+            or not -90 <= coordinates[1] <= 90
+        ):
+            raise GazetteStageInputError(
+                f"Stop {index} must have a stable ID and a finite 2D WGS84 Point."
+            )
+        stop_ids.append(stop_id)
+    if len(set(stop_ids)) != len(stop_ids):
+        raise GazetteStageInputError("Stop identifiers must be unique.")
+    return parsed, direction
+
+
 def create_gazette_core_stage_handlers() -> dict[str, Any]:
     """Return concrete route-input, road-review and place-review handlers.
 
@@ -140,37 +187,8 @@ def create_gazette_core_stage_handlers() -> dict[str, Any]:
     """
     def route_candidate(*, foundry: Any, scope: WorkerJobScope, artifacts: Any,
                         request: dict[str, Any], checkpoint: dict[str, Any]) -> dict[str, Any]:
-        parsed, direction = _validate_route_request(request)
-        stops = request.get("stops")
-        features = stops.get("features") if isinstance(stops, dict) else None
-        if (
-            not isinstance(stops, dict) or stops.get("type") != "FeatureCollection"
-            or not isinstance(features, list) or not 2 <= len(features) <= 50
-        ):
-            raise GazetteStageInputError("Stops must be a Point FeatureCollection with 2–50 ordered stops.")
-        stop_ids = []
-        for index, feature in enumerate(features):
-            geometry = feature.get("geometry") if isinstance(feature, dict) else None
-            coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
-            stop_id = feature.get("id") if isinstance(feature, dict) else None
-            if (
-                not isinstance(stop_id, str) or not stop_id.strip()
-                or not isinstance(geometry, dict) or geometry.get("type") != "Point"
-                or not isinstance(coordinates, (list, tuple)) or len(coordinates) != 2
-                or any(
-                    isinstance(value, bool) or not isinstance(value, (int, float))
-                    or not math.isfinite(value)
-                    for value in coordinates
-                )
-                or not -180 <= coordinates[0] <= 180
-                or not -90 <= coordinates[1] <= 90
-            ):
-                raise GazetteStageInputError(
-                    f"Stop {index} must have a stable ID and a finite 2D WGS84 Point."
-                )
-            stop_ids.append(stop_id)
-        if len(set(stop_ids)) != len(stop_ids):
-            raise GazetteStageInputError("Stop identifiers must be unique.")
+        parsed, direction = validate_gazette_route_job_request(request)
+        stops = request["stops"]
         route_document = {
             "route_id": request["route_id"],
             "direction": request["direction"],

@@ -16,7 +16,7 @@ from urllib.parse import unquote, urlsplit
 from tessellatum_foundry.api.identity import AuthenticationError, AuthorizationError
 from tessellatum_foundry.api.worker_identity import WorkerPrincipalResolver, WorkerStageAuthorizer
 from tessellatum_foundry.execution.stage_effects import (
-    PostgresStageEffectLedger,
+    WorkerStageEffectLedger,
     StageEffectConflict,
     StageEffectInProgress,
     StageEffectReconciliationRequired,
@@ -37,7 +37,7 @@ def create_worker_gateway_server(
     job_repository: Any,
     artifact_catalog: PostgresArtifactCatalog,
     stage_executor: Callable[..., dict[str, Any]],
-    stage_effect_ledger: PostgresStageEffectLedger,
+    stage_effect_ledger: WorkerStageEffectLedger,
     host: str = "127.0.0.1",
     port: int = 8081,
     max_body_bytes: int = _MAX_BODY_BYTES,
@@ -150,6 +150,8 @@ def create_worker_gateway_server(
                 intent = stage_effect_ledger.begin(
                     tenant_id=authorized.scope.tenant_id,
                     project_id=authorized.scope.project_id,
+                    job_id=authorized.scope.job_id,
+                    worker_id=authorized.scope.worker_id,
                     operation="gazette.route.reconstruct.gateway",
                     stage=stage,
                     idempotency_key=authorized.scope.idempotency_key,
@@ -180,7 +182,9 @@ def create_worker_gateway_server(
                     if len(encoded) > max_body_bytes:
                         raise ValueError("stage_result_too_large")
                     stage_effect_ledger.complete(
-                        effect_id=effect_id, execution_token=execution_token, result=result,
+                        effect_id=effect_id, execution_token=execution_token,
+                        job_id=authorized.scope.job_id, worker_id=authorized.scope.worker_id,
+                        operation="gazette.route.reconstruct.gateway", result=result,
                     )
                 except Exception:
                     # The handler may already have persisted Artifacts or Runs.
@@ -189,6 +193,9 @@ def create_worker_gateway_server(
                         stage_effect_ledger.require_reconciliation(
                             effect_id=effect_id,
                             execution_token=execution_token,
+                            job_id=authorized.scope.job_id,
+                            worker_id=authorized.scope.worker_id,
+                            operation="gazette.route.reconstruct.gateway",
                             reason="gateway_stage_outcome_uncertain",
                         )
                     except Exception:

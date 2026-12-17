@@ -6,11 +6,14 @@ bounded bodies/responses, no CORS, and no credential or body logging.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _MAX_REQUEST_BYTES = 256 * 1024
@@ -30,7 +33,12 @@ def _upstream_for(method: str, path: str) -> str | None:
     """Return one fixed internal upstream for an exact method/path family."""
     parsed = urlsplit(path)
     pathname = parsed.path
-    parts = pathname.split("/")
+    # Browser clients encode reserved characters such as the colon in
+    # durable Job IDs. Decode each segment once before applying the allowlist,
+    # while rejecting encoded path separators so an ID cannot escape its slot.
+    parts = [unquote(part) for part in pathname.split("/")]
+    if any("/" in part or "\\" in part for part in parts):
+        return None
     if method == "GET":
         if pathname == "/v1/jobs":
             return "jobs"
@@ -56,6 +64,11 @@ def _upstream_for(method: str, path: str) -> str | None:
         if (
             len(parts) == 5 and parts[1:3] == ["v1", "jobs"]
             and _SAFE_ID.fullmatch(parts[3]) and parts[4] == "review"
+        ):
+            return "jobs"
+        if (
+            len(parts) == 5 and parts[1:3] == ["v1", "stage-effects"]
+            and _SAFE_ID.fullmatch(parts[3]) and parts[4] == "reconciliation"
         ):
             return "jobs"
         if pathname == "/v1/reviews/decisions":
@@ -102,9 +115,74 @@ def create_operator_gateway_server(
             self.end_headers()
             self.wfile.write(payload)
 
+        def _static(self, filename: str, content_type: str) -> None:
+            root = Path(os.environ.get("FOUNDRY_OPERATOR_UI_ROOT", str(Path.cwd() / "viewer" / "operator-console"))).resolve()
+            try:
+                payload = (root / filename).read_bytes()
+            except OSError:
+                self._json(404, b'{"error":{"code":"not_found"}}')
+                return
+            supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+            parsed = urlsplit(supabase_url)
+            connect_origin = (
+                parsed.scheme + "://" + parsed.netloc
+                if parsed.scheme == "https" and parsed.hostname and not parsed.username
+                and not parsed.password and not parsed.query and not parsed.fragment
+                else "'none'"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'self' https://esm.sh; "
+                "style-src 'self'; connect-src 'self' " + connect_origin + "; "
+                "img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; "
+                "form-action 'self'; object-src 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def _public_operator_config(self) -> None:
+            # These two values are public browser configuration, not server secrets.
+            # Never include database URLs, service-role keys or owner identifiers.
+            supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+            publishable_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip()
+            parsed = urlsplit(supabase_url)
+            if (
+                parsed.scheme != "https" or not parsed.hostname
+                or parsed.username or parsed.password or parsed.path not in {"", "/"}
+                or parsed.query or parsed.fragment or len(publishable_key) < 16
+            ):
+                self._json(503, b'{"error":{"code":"operator_auth_configuration_unavailable"}}')
+                return
+            payload = json.dumps({
+                "supabase_url": supabase_url,
+                "publishable_key": publishable_key,
+            }, separators=(",", ":")).encode("utf-8")
+            self._json(200, payload)
+
         def _handle(self, method: str) -> None:
-            if urlsplit(self.path).path == "/healthz" and method == "GET":
+            pathname = urlsplit(self.path).path
+            if pathname == "/healthz" and method == "GET":
                 self._json(200, b'{"status":"ok"}')
+                return
+            if method == "GET" and pathname in {"/operator", "/operator/"}:
+                self._static("index.html", "text/html; charset=utf-8")
+                return
+            if method == "GET" and pathname == "/operator/operator.css":
+                self._static("operator.css", "text/css; charset=utf-8")
+                return
+            if method == "GET" and pathname == "/operator/operator.js":
+                self._static("operator.js", "text/javascript; charset=utf-8")
+                return
+            if method == "GET" and pathname == "/operator-config":
+                self._public_operator_config()
                 return
             upstream_name = _upstream_for(method, self.path)
             if upstream_name is None:

@@ -23,9 +23,15 @@ from tessellatum_foundry.execution.stage_effects import (
 class StageEffectLedger:
     def __init__(self):
         self.effects = {}
+        self.begin_calls = []
+        self.complete_calls = []
 
-    def begin(self, *, tenant_id, project_id, operation, stage, idempotency_key,
-              request, lease_seconds):
+    def begin(self, *, tenant_id, project_id, job_id, worker_id, operation, stage,
+              idempotency_key, request, lease_seconds):
+        self.begin_calls.append({
+            "tenant_id": tenant_id, "project_id": project_id, "job_id": job_id,
+            "worker_id": worker_id, "operation": operation, "stage": stage,
+        })
         key = (tenant_id, project_id, operation, stage, idempotency_key)
         existing = self.effects.get(key)
         if existing:
@@ -42,7 +48,10 @@ class StageEffectLedger:
         return {"replayed": False, "effect_id": effect["effect_id"],
                 "execution_token": effect["execution_token"]}
 
-    def complete(self, *, effect_id, execution_token, result):
+    def complete(self, *, effect_id, execution_token, job_id, worker_id, operation, result):
+        self.complete_calls.append({
+            "job_id": job_id, "worker_id": worker_id, "operation": operation,
+        })
         for effect in self.effects.values():
             if effect["effect_id"] == effect_id and effect["execution_token"] == execution_token:
                 effect["status"] = "succeeded"
@@ -50,7 +59,7 @@ class StageEffectLedger:
                 return effect
         raise RuntimeError("effect not owned")
 
-    def require_reconciliation(self, *, effect_id, execution_token, reason):
+    def require_reconciliation(self, *, effect_id, execution_token, job_id, worker_id, operation, reason):
         for effect in self.effects.values():
             if effect["effect_id"] == effect_id and effect["execution_token"] == execution_token:
                 effect["status"] = "reconciliation_required"
@@ -108,11 +117,13 @@ def gateway():
     def execute(*, scope, artifacts, payload):
         calls.append((scope, artifacts, payload))
         return {"stage": scope.stage, "accepted": True}
+    ledger = StageEffectLedger()
     server = create_worker_gateway_server(
         resolver=Resolver(), job_repository=JobRepository(),
         artifact_catalog=ArtifactCatalog(), stage_executor=execute,
-        stage_effect_ledger=StageEffectLedger(),
+        stage_effect_ledger=ledger,
     )
+    server.stage_effect_ledger = ledger
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -154,6 +165,16 @@ def test_authorized_worker_stage_receives_job_derived_scope_and_artifact_store(g
     assert (artifacts.tenant_id, artifacts.project_id) == ("tenant-1", "project-1")
     assert scope.idempotency_key == "job-123:route_candidate"
     assert payload["route_id"] == "GN16879-01"
+    assert server.stage_effect_ledger.begin_calls == [{
+        "tenant_id": "tenant-1", "project_id": "project-1",
+        "job_id": "job-123", "worker_id": "worker-01",
+        "operation": "gazette.route.reconstruct.gateway",
+        "stage": "route_candidate",
+    }]
+    assert server.stage_effect_ledger.complete_calls == [{
+        "job_id": "job-123", "worker_id": "worker-01",
+        "operation": "gazette.route.reconstruct.gateway",
+    }]
 
 
 

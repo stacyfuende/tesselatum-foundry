@@ -45,6 +45,7 @@ class SupabaseAuthPrincipalResolver:
         "jobs:read",
         "artifacts:read",
         "gazette.review.submit",
+        "gazette.reconciliation.resolve",
     })
 
     def __init__(

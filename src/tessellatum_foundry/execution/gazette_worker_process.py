@@ -10,10 +10,10 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import signal
 import tempfile
 import threading
-import time
 from urllib.parse import urlsplit
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +23,9 @@ from tessellatum_foundry.api.artifacts_http import create_artifact_content_serve
 from tessellatum_foundry.api.jobs_http import create_jobs_server
 from tessellatum_foundry.api.operator_gateway import create_operator_gateway_server
 from tessellatum_foundry.api.review_decisions_http import create_review_decisions_server
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
+from tessellatum_foundry.api.reconciliation_assertion import ReconciliationAssertionSigner
+from tessellatum_foundry.execution.stage_effect_reconciliation import PostgresStageEffectReconciliationEvidenceVerifier
 from tessellatum_foundry.api.supabase_identity import SupabaseAuthPrincipalResolver
 from tessellatum_foundry.api.worker_gateway import create_worker_gateway_server
 from tessellatum_foundry.api.worker_identity import AuthenticatedWorker
@@ -30,7 +33,9 @@ from tessellatum_foundry.api.worker_runtime import create_tenant_scoped_gazette_
 from tessellatum_foundry.execution import (
     PostgresGazetteReviewArtifactVerifier,
     PostgresJobRepository,
+    WorkerJobRepository,
     PostgresStageEffectLedger,
+    WorkerStageEffectLedger,
     create_gazette_gateway_job_worker,
     create_gazette_stage_handlers,
 )
@@ -44,6 +49,9 @@ _LOG = logging.getLogger("tessellatum.foundry.gazette_worker")
 @dataclass(frozen=True, slots=True)
 class WorkerSettings:
     database_url: str
+    worker_database_url: str
+    application_database_role: str
+    worker_database_role: str
     supabase_url: str
     storage_key: str
     artifact_bucket: str
@@ -57,6 +65,10 @@ class WorkerSettings:
     overpass_endpoint: str
     publishable_key: str | None = None
     operator_user_id: str | None = None
+    reviewer_assertion_secret: bytes | None = None
+    reviewer_assertion_key_id: str = "review-v1"
+    reconciliation_assertion_secret: bytes | None = None
+    reconciliation_assertion_key_id: str = "reconciliation-v1"
     tenant_id: str | None = None
     project_id: str | None = None
     public_port: int | None = None
@@ -122,9 +134,25 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_operator: boo
             raise ValueError("Operator API ports are outside the permitted range.")
         if len(set(ports)) != len(ports) or public_port in ports:
             raise ValueError("Public and loopback operator ports must be distinct.")
+        reviewer_secret_text = values.get("FOUNDRY_REVIEW_ASSERTION_SECRET", "").strip()
+        if reviewer_secret_text and len(reviewer_secret_text.encode("utf-8")) < 32:
+            raise ValueError("FOUNDRY_REVIEW_ASSERTION_SECRET must contain at least 32 bytes.")
+        reviewer_key_id = values.get("FOUNDRY_REVIEW_ASSERTION_KEY_ID", "review-v1").strip()
+        if not reviewer_key_id or "." in reviewer_key_id:
+            raise ValueError("FOUNDRY_REVIEW_ASSERTION_KEY_ID must be non-empty and contain no periods.")
+        reconciliation_secret_text = values.get("FOUNDRY_RECONCILIATION_ASSERTION_SECRET", "").strip()
+        if reconciliation_secret_text and len(reconciliation_secret_text.encode("utf-8")) < 32:
+            raise ValueError("FOUNDRY_RECONCILIATION_ASSERTION_SECRET must contain at least 32 bytes.")
+        reconciliation_key_id = values.get("FOUNDRY_RECONCILIATION_ASSERTION_KEY_ID", "reconciliation-v1").strip()
+        if not reconciliation_key_id or "." in reconciliation_key_id:
+            raise ValueError("FOUNDRY_RECONCILIATION_ASSERTION_KEY_ID must be non-empty and contain no periods.")
         operator = {
             "publishable_key": required("SUPABASE_PUBLISHABLE_KEY", 16),
             "operator_user_id": required("FOUNDRY_OPERATOR_USER_ID", 36),
+            "reviewer_assertion_secret": reviewer_secret_text.encode("utf-8") if reviewer_secret_text else None,
+            "reviewer_assertion_key_id": reviewer_key_id,
+            "reconciliation_assertion_secret": reconciliation_secret_text.encode("utf-8") if reconciliation_secret_text else None,
+            "reconciliation_assertion_key_id": reconciliation_key_id,
             "tenant_id": required("FOUNDRY_TENANT_ID", 1),
             "project_id": required("FOUNDRY_PROJECT_ID", 1),
             "public_port": public_port,
@@ -133,8 +161,19 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_operator: boo
             "reviews_port": reviews_port,
         }
 
+    application_role = required("FOUNDRY_APPLICATION_DB_ROLE", 1)
+    worker_role = required("FOUNDRY_WORKER_DB_ROLE", 1)
+    role_pattern = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+    if not role_pattern.fullmatch(application_role) or not role_pattern.fullmatch(worker_role):
+        raise ValueError("Database role settings must be simple PostgreSQL role identifiers.")
+    if application_role == worker_role or application_role in {"postgres", "service_role"} or worker_role in {"postgres", "service_role"}:
+        raise ValueError("Application and worker database roles must be distinct restricted logins.")
+
     return WorkerSettings(
         database_url=required("FOUNDRY_DATABASE_URL", 16),
+        worker_database_url=required("FOUNDRY_WORKER_DATABASE_URL", 16),
+        application_database_role=application_role,
+        worker_database_role=worker_role,
         supabase_url=supabase_url,
         storage_key=required("SUPABASE_SERVICE_ROLE_KEY", 32),
         artifact_bucket=required("FOUNDRY_ARTIFACT_BUCKET", 1),
@@ -181,6 +220,85 @@ class StaticWorkerPrincipalResolver:
         )
 
 
+def _assert_database_login(
+    pool, expected_role: str, label: str, *,
+    expected_principal_type: str, expected_worker_id: str | None = None,
+    expected_reviewer_member: bool | None = None,
+    expected_reconciliation_member: bool | None = None,
+) -> None:
+    """Fail closed unless the live PostgreSQL login is the configured restricted principal."""
+    with pool.connection() as conn:
+        row = conn.execute(
+            """
+            SELECT role.rolname::text AS session_user, role.rolcanlogin,
+                   role.rolinherit, role.rolsuper, role.rolbypassrls, role.rolcreaterole,
+                   role.rolcreatedb, role.rolreplication,
+                   foundry_security.current_principal_type() AS principal_type,
+                   foundry_security.current_worker_id() AS worker_id,
+                   pg_has_role(session_user, 'foundry_runtime', 'MEMBER') AS runtime_member,
+                   pg_has_role(session_user, 'foundry_reviewer_runtime', 'MEMBER') AS reviewer_member,
+                   pg_has_role(session_user, 'foundry_reconciliation_runtime', 'MEMBER') AS reconciliation_member,
+                   EXISTS (
+                       SELECT 1 FROM pg_roles AS privileged_role
+                       WHERE privileged_role.rolname IN
+                           ('postgres', 'service_role', 'foundry_function_owner', 'foundry_security_owner', 'foundry_worker_function_owner', 'foundry_reviewer_function_owner', 'foundry_reconciliation_function_owner')
+                         AND pg_has_role(session_user, privileged_role.oid, 'MEMBER')
+                   ) AS privileged_membership
+            FROM pg_roles AS role
+            WHERE role.rolname = session_user
+            """
+        ).fetchone()
+    identity = dict(row) if isinstance(row, Mapping) else dict(zip(
+        ("session_user", "rolcanlogin", "rolinherit", "rolsuper", "rolbypassrls",
+         "rolcreaterole", "rolcreatedb", "rolreplication",
+         "principal_type", "worker_id", "runtime_member", "reviewer_member", "reconciliation_member", "privileged_membership"), row
+    ))
+    if identity.get("session_user") != expected_role:
+        raise RuntimeError(
+            f"Configured {label} database role does not match the authenticated PostgreSQL login."
+        )
+    if (
+        identity.get("rolcanlogin") is not True
+        or identity.get("rolinherit") is not True
+        or any(identity.get(flag) is not False for flag in (
+            "rolsuper", "rolbypassrls", "rolcreaterole", "rolcreatedb", "rolreplication"
+        ))
+    ):
+        raise RuntimeError(
+            f"Configured {label} database login is not a restricted non-privileged role."
+        )
+    if identity.get("principal_type") != expected_principal_type:
+        raise RuntimeError(
+            f"Configured {label} database login has the wrong Foundry principal type."
+        )
+    if identity.get("worker_id") != expected_worker_id:
+        raise RuntimeError(
+            f"Configured {label} database login does not match its mapped worker identity."
+        )
+    if identity.get("runtime_member") is not True:
+        raise RuntimeError(
+            f"Configured {label} database login is not a member of the restricted runtime role."
+        )
+    if identity.get("privileged_membership") is not False:
+        raise RuntimeError(
+            f"Configured {label} database login inherits a privileged database role."
+        )
+    if (
+        expected_reviewer_member is not None
+        and identity.get("reviewer_member") is not expected_reviewer_member
+    ):
+        raise RuntimeError(
+            f"Configured {label} database login has an unexpected reviewer capability membership."
+        )
+    if (
+        expected_reconciliation_member is not None
+        and identity.get("reconciliation_member") is not expected_reconciliation_member
+    ):
+        raise RuntimeError(
+            f"Configured {label} database login has an unexpected reconciliation capability membership."
+        )
+
+
 def run(*, serve_operator: bool = False) -> None:
     """Start the durable worker and, optionally, its owner-authenticated operator API."""
     settings = load_settings(require_operator=serve_operator)
@@ -202,13 +320,41 @@ def run(*, serve_operator: bool = False) -> None:
             project_id=settings.project_id,
         )
 
-    pool = create_postgres_connection_pool(
+    application_pool = create_postgres_connection_pool(
         settings.database_url,
         min_size=1,
         max_size=settings.postgres_pool_max,
         timeout=10,
         max_waiting=16,
     )
+    try:
+        worker_pool = create_postgres_connection_pool(
+            settings.worker_database_url,
+            min_size=1,
+            max_size=settings.postgres_pool_max,
+            timeout=10,
+            max_waiting=16,
+        )
+    except Exception:
+        application_pool.close()
+        raise
+    try:
+        _assert_database_login(
+            application_pool, settings.application_database_role, "application",
+            expected_principal_type="application",
+            expected_reviewer_member=settings.reviewer_assertion_secret is not None,
+            expected_reconciliation_member=settings.reconciliation_assertion_secret is not None,
+        )
+        _assert_database_login(
+            worker_pool, settings.worker_database_role, "worker",
+            expected_principal_type="worker", expected_worker_id=settings.worker_id,
+            expected_reviewer_member=False,
+            expected_reconciliation_member=False,
+        )
+    except Exception:
+        worker_pool.close()
+        application_pool.close()
+        raise
     servers = []
     server_threads = []
     stop = threading.Event()
@@ -220,9 +366,23 @@ def run(*, serve_operator: bool = False) -> None:
     signal.signal(signal.SIGINT, request_stop)
 
     try:
-        catalog = PostgresArtifactCatalog(pool.connection, object_store)
-        jobs = PostgresJobRepository(pool.connection)
-        stage_effects = PostgresStageEffectLedger(pool.connection)
+        application_catalog = PostgresArtifactCatalog(application_pool.connection, object_store)
+        worker_catalog = PostgresArtifactCatalog(worker_pool.connection, object_store)
+        application_jobs = PostgresJobRepository(application_pool.connection)
+        worker_jobs = WorkerJobRepository(
+            PostgresJobRepository(worker_pool.connection),
+            worker_id=settings.worker_id,
+        )
+        stage_effect_ledger = PostgresStageEffectLedger(worker_pool.connection)
+        stage_effects = WorkerStageEffectLedger(
+            stage_effect_ledger,
+            worker_id=settings.worker_id,
+        )
+        gateway_stage_effects = WorkerStageEffectLedger(
+            stage_effect_ledger,
+            worker_id=settings.worker_id,
+            operation="gazette.route.reconstruct.gateway",
+        )
         resolver = StaticWorkerPrincipalResolver(
             token=settings.worker_token,
             worker_id=settings.worker_id,
@@ -246,40 +406,62 @@ def run(*, serve_operator: bool = False) -> None:
             return path
 
         executor = create_tenant_scoped_gazette_stage_executor(
-            connection_factory=pool.connection,
+            connection_factory=worker_pool.connection,
             runtime_root=scoped_runtime_root,
             handlers=handlers,
             network_route_worker=network_route_worker,
         )
         worker_gateway_server = create_worker_gateway_server(
             resolver=resolver,
-            job_repository=jobs,
-            artifact_catalog=catalog,
+            job_repository=worker_jobs,
+            artifact_catalog=worker_catalog,
             stage_executor=executor,
-            stage_effect_ledger=stage_effects,
+            stage_effect_ledger=gateway_stage_effects,
             host="127.0.0.1",
             port=settings.gateway_port,
         )
         servers.append(("worker-gateway", worker_gateway_server))
 
         if serve_operator:
-            review_verifier = PostgresGazetteReviewArtifactVerifier(catalog)
+            review_verifier = PostgresGazetteReviewArtifactVerifier(application_catalog)
+            reconciliation_signer = (
+                ReconciliationAssertionSigner(
+                    settings.reconciliation_assertion_secret,
+                    key_id=settings.reconciliation_assertion_key_id,
+                )
+                if settings.reconciliation_assertion_secret is not None
+                else None
+            )
+            reconciliation_repository = PostgresStageEffectLedger(application_pool.connection)
+            reconciliation_verifier = PostgresStageEffectReconciliationEvidenceVerifier(application_catalog)
+            review_signer = (
+                ReviewerAssertionSigner(
+                    settings.reviewer_assertion_secret,
+                    key_id=settings.reviewer_assertion_key_id,
+                )
+                if settings.reviewer_assertion_secret is not None
+                else None
+            )
             jobs_api = create_jobs_server(
                 principal_resolver=operator_resolver,
-                repository=jobs,
+                repository=application_jobs,
                 artifact_verifier=review_verifier,
+                reviewer_assertion_signer=review_signer,
+                stage_effect_repository=reconciliation_repository,
+                reconciliation_evidence_verifier=reconciliation_verifier,
+                reconciliation_assertion_signer=reconciliation_signer,
                 host="127.0.0.1",
                 port=settings.jobs_port,
             )
             artifacts_api = create_artifact_content_server(
                 principal_resolver=operator_resolver,
-                artifact_catalog=catalog,
+                artifact_catalog=application_catalog,
                 host="127.0.0.1",
                 port=settings.artifacts_port,
             )
             reviews_api = create_review_decisions_server(
                 principal_resolver=operator_resolver,
-                artifact_catalog=catalog,
+                artifact_catalog=application_catalog,
                 host="127.0.0.1",
                 port=settings.reviews_port,
             )
@@ -314,7 +496,7 @@ def run(*, serve_operator: bool = False) -> None:
             allow_loopback_http=True,
         )
         worker = create_gazette_gateway_job_worker(
-            repository=jobs,
+            repository=worker_jobs,
             stage_effect_ledger=stage_effects,
             worker_gateway_client=gateway_client,
             worker_id=settings.worker_id,
@@ -324,16 +506,11 @@ def run(*, serve_operator: bool = False) -> None:
         _LOG.info("Gazette worker started; internal gateway and domain APIs are loopback-only.")
         if serve_operator:
             _LOG.info("Owner-authenticated operator API is listening on the configured public port.")
-        last_lease_recovery = 0.0
-
         while not stop.is_set():
             try:
-                now = time.monotonic()
-                if now - last_lease_recovery >= 30:
-                    recovered = jobs.recover_expired_leases(limit=50)
-                    if recovered:
-                        _LOG.info("Recovered %s expired Gazette Job lease(s).", len(recovered))
-                    last_lease_recovery = now
+                # Expired-lease recovery is a maintenance capability, not a worker
+                # capability. Leave stale claims for the separately provisioned
+                # maintenance workflow; this runtime must never attempt recovery.
                 result = worker.run_once()
                 if result is None:
                     stop.wait(settings.poll_seconds)
@@ -352,7 +529,8 @@ def run(*, serve_operator: bool = False) -> None:
         for _name, server in servers:
             if not any(server is existing for existing, _thread in server_threads):
                 server.server_close()
-        pool.close()
+        worker_pool.close()
+        application_pool.close()
 
 
 def _configure_logging() -> None:

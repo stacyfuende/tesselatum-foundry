@@ -58,3 +58,4 @@ This register records decisions that constrain Foundry's architecture. Each deci
 
 A decision may be superseded only by a new decision record that explains the change. Do not silently edit an accepted decision to reverse its meaning.
 | [062](062-project-defined-workflows-and-application-boundaries.md) | Projects define workflows; applications own their experience | Proposed |
+| [063](063-maintenance-expired-lease-quarantine.md) | Quarantine expired worker leases without automatic replay | Implemented; CI verification pending |\n| [064](064-signed-analyst-stage-effect-reconciliation.md) | Resolve uncertain provider effects through signed, evidence-bound analyst decisions | Implemented; API integration and CI verification pending |

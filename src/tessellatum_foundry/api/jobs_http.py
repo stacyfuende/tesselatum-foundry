@@ -19,10 +19,19 @@ from tessellatum_foundry.api.identity import (
     reject_untrusted_scope,
     resolve_principal,
 )
+from tessellatum_foundry.api.reviewer_assertion import ReviewerAssertionSigner
+from tessellatum_foundry.api.reconciliation_assertion import ReconciliationAssertionSigner
 from tessellatum_foundry.execution.jobs import JobStateError, PostgresJobRepository
+from tessellatum_foundry.execution.stage_effect_reconciliation import (
+    StageEffectReconciliationEvidenceVerifier,
+    resolve_stage_effect_reconciliation,
+)
 from tessellatum_foundry.execution.gazette_review_resume import (
     GazetteReviewArtifactVerifier,
     resume_gazette_review_job,
+)
+from tessellatum_foundry.execution.gazette_stage_handlers import (
+    validate_gazette_route_job_request,
 )
 
 _MAX_BODY_BYTES = 256 * 1024
@@ -37,6 +46,10 @@ def create_jobs_server(
     port: int = 8081,
     max_concurrency: int = 8,
     artifact_verifier: GazetteReviewArtifactVerifier | None = None,
+    reviewer_assertion_signer: ReviewerAssertionSigner | None = None,
+    stage_effect_repository: Any | None = None,
+    reconciliation_evidence_verifier: StageEffectReconciliationEvidenceVerifier | None = None,
+    reconciliation_assertion_signer: ReconciliationAssertionSigner | None = None,
 ) -> ThreadingHTTPServer:
     """Create an independently mountable Jobs API with injected trust and storage."""
     if principal_resolver is None or repository is None:
@@ -87,6 +100,41 @@ def create_jobs_server(
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
+            reconciliation_match = re.fullmatch(r"/v1/stage-effects/([^/]+)/reconciliation", path)
+            if reconciliation_match:
+                try:
+                    self._principal("gazette.reconciliation.resolve")
+                    if stage_effect_repository is None or reconciliation_evidence_verifier is None:
+                        self._json(503, {"error": {"code": "reconciliation_verifier_unavailable"}})
+                        return
+                    if reconciliation_assertion_signer is None:
+                        self._json(503, {"error": {"code": "reconciliation_signer_unavailable"}})
+                        return
+                    effect_id = unquote(reconciliation_match.group(1))
+                    if not _JOB_ID.fullmatch(effect_id):
+                        self._json(400, {"error": {"code": "invalid_effect_id"}})
+                        return
+                    payload = self._body()
+                    if set(payload) != {"evidence"}:
+                        raise ValueError("Supply exactly the evidence Artifact reference.")
+                    result = resolve_stage_effect_reconciliation(
+                        stage_effect_repository,
+                        principal_resolver,
+                        reconciliation_evidence_verifier,
+                        reconciliation_assertion_signer,
+                        authorization=self.headers.get("Authorization"),
+                        payload={"effect_id": effect_id, **payload},
+                    )
+                    self._json(200, {"stage_effect": result})
+                except AuthenticationError as error:
+                    self._json(401, {"error": {"code": "unauthorized", "message": str(error)}})
+                except AuthorizationError as error:
+                    self._json(403, {"error": {"code": "forbidden", "message": str(error)}})
+                except (ValueError, TypeError, KeyError) as error:
+                    self._json(422, {"error": {"code": "reconciliation_rejected", "message": str(error)}})
+                except Exception:
+                    self._json(500, {"error": {"code": "internal_error", "message": "Foundry could not reconcile the stage effect."}})
+                return
             review_match = re.fullmatch(r"/v1/jobs/([^/]+)/review", path)
             if review_match:
                 try:
@@ -95,6 +143,9 @@ def create_jobs_server(
                     self._principal("gazette.review.submit")
                     if artifact_verifier is None:
                         self._json(503, {"error": {"code": "review_verifier_unavailable"}})
+                        return
+                    if reviewer_assertion_signer is None:
+                        self._json(503, {"error": {"code": "review_signer_unavailable"}})
                         return
                     job_id = unquote(review_match.group(1))
                     if not _JOB_ID.fullmatch(job_id):
@@ -109,6 +160,7 @@ def create_jobs_server(
                         artifact_verifier,
                         authorization=self.headers.get("Authorization"),
                         payload={"job_id": job_id, **payload},
+                        assertion_signer=reviewer_assertion_signer,
                     )
                     self._json(200, {"job": result})
                 except AuthenticationError as error:
@@ -139,10 +191,17 @@ def create_jobs_server(
                     raise ValueError("operation must be a non-empty string.")
                 if not isinstance(request, dict):
                     raise ValueError("request must be a JSON object.")
+                if operation == "gazette.route.reconstruct":
+                    # Fail before persistence when source text or stop geometry
+                    # is incomplete. This preflight makes no provider calls.
+                    validate_gazette_route_job_request(request)
                 idempotency_key = self.headers.get("Idempotency-Key", "")
                 if not idempotency_key or len(idempotency_key) > 255:
                     raise ValueError("A 1–255 character Idempotency-Key header is required.")
-                job, created = repository.create(
+                create_authenticated = getattr(repository, "create_authenticated", None)
+                if create_authenticated is None:
+                    raise RuntimeError("Jobs repository lacks the database-authenticated application create capability.")
+                job, created = create_authenticated(
                     tenant_id=principal.tenant_id,
                     project_id=principal.project_id,
                     operation=operation,
@@ -236,7 +295,8 @@ def create_jobs_server(
                 try:
                     request.sendall(
                         b"HTTP/1.1 503 Service Unavailable\r\n"
-                        b"Connection: close\r\nRetry-After: 2\r\n"
+                        b"Connection: close\r\n"
+                        b"Retry-After: 2\r\n"
                         b"Content-Length: 0\r\n\r\n"
                     )
                 except OSError:

@@ -38,6 +38,7 @@ class FakeLedger:
 
 class FakeContext:
     job = {"tenant_id": "tenant-a", "project_id": "project-a", "job_id": "job-a"}
+    worker_id = "worker-a"
 
     def __init__(self):
         self.heartbeats = 0
@@ -75,6 +76,8 @@ def test_stage_effect_scope_comes_from_trusted_job_and_result_is_persisted():
     assert result == driver.result
     assert ledger.begin_args["tenant_id"] == "tenant-a"
     assert ledger.begin_args["project_id"] == "project-a"
+    assert ledger.begin_args["job_id"] == "job-a"
+    assert ledger.begin_args["worker_id"] == "worker-a"
     assert ledger.begin_args["idempotency_key"] == "job-a:source_acquisition"
     assert ledger.completed["result"]["checkpoint_updates"] == {"artifact": "artifact:1"}
     assert ledger.heartbeats == 1

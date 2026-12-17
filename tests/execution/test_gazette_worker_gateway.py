@@ -10,6 +10,7 @@ from tessellatum_foundry.execution.gazette_worker_gateway import (
 class FakeWorkerContext:
     def __init__(self, job):
         self.job = job
+        self.worker_id = "worker-a"
         self.heartbeats = 0
 
     def heartbeat(self):

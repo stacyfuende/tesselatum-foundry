@@ -11,6 +11,31 @@ from tessellatum_foundry.api.identity import AuthenticatedPrincipal
 from tessellatum_foundry.api.jobs_http import create_jobs_server
 
 
+def valid_gazette_request(route_id="GN-1"):
+    return {
+        "route_id": route_id,
+        "direction": "outbound",
+        "source": {
+            "publication": "Kenya Gazette",
+            "notice_number": "16879",
+            "publication_date": "2024-12-20",
+        },
+        "route": {
+            "route_id": route_id,
+            "origin": "Kikuyu Town",
+            "destination": "Eastleigh Section 3",
+        },
+        "outbound_text": "Kikuyu Road, Waiyaki Way",
+        "stops": {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "id": "origin", "geometry": {"type": "Point", "coordinates": [36.7, -1.2]}, "properties": {}},
+                {"type": "Feature", "id": "destination", "geometry": {"type": "Point", "coordinates": [36.8, -1.3]}, "properties": {}},
+            ],
+        },
+    }
+
+
 class Resolver:
     def __init__(self):
         self.principals = {
@@ -20,7 +45,7 @@ class Resolver:
                 audience="foundry-api",
                 tenant_id="tenant-a",
                 project_id="project-a",
-                actions=frozenset({"jobs:create", "jobs:read", "gazette.review.submit"}),
+                actions=frozenset({"jobs:create", "jobs:read", "gazette.review.submit", "gazette.reconciliation.resolve"}),
             ),
             "other-project": AuthenticatedPrincipal(
                 issuer="https://identity.example.test/",
@@ -64,6 +89,17 @@ class MemoryJobs:
         }
         self.rows[job["job_id"]] = job
         return job, True
+
+    def create_authenticated(self, *, tenant_id, project_id, operation, idempotency_key, request):
+        # Test double models the DB check: the supplied scope is accepted only
+        # because this fixture's authenticated application identity matches it.
+        return self.create(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            operation=operation,
+            idempotency_key=idempotency_key,
+            request=request,
+        )
 
     def list_recent(self, *, tenant_id, project_id, limit=50):
         self.scopes.append((tenant_id, project_id))
@@ -119,13 +155,26 @@ def test_job_creation_uses_only_trusted_principal_scope(api):
         api,
         "POST",
         "/v1/jobs",
-        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}},
+        payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request("GN-1")},
     )
 
     assert status == 201
     assert result["job"]["tenant_id"] == "tenant-a"
     assert result["job"]["project_id"] == "project-a"
     assert api[1].scopes == [("tenant-a", "project-a")]
+
+
+def test_job_creation_rejects_incomplete_gazette_request_before_persisting(api):
+    status, result = request(
+        api,
+        "POST",
+        "/v1/jobs",
+        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}},
+    )
+    assert status == 400
+    assert result["error"]["code"] == "invalid_request"
+    assert api[1].rows == {}
+    assert api[1].scopes == []
 
 
 @pytest.mark.parametrize(
@@ -156,7 +205,7 @@ def test_job_creation_rejects_invalid_credentials_and_missing_action(api):
 
 
 def test_recent_job_list_is_authenticated_and_project_scoped(api):
-    request(api, "POST", "/v1/jobs", payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "GN-1"}})
+    request(api, "POST", "/v1/jobs", payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request("GN-1")})
     status, result = request(api, "GET", "/v1/jobs?limit=10")
     assert status == 200 and len(result["jobs"]) == 1
     assert result["jobs"][0]["project_id"] == "project-a"
@@ -171,7 +220,7 @@ def test_recent_job_list_does_not_leak_jobs_between_projects(api):
         api,
         "POST",
         "/v1/jobs",
-        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "PROJECT-A"}},
+        payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request("PROJECT-A")},
         idempotency="project-a",
     )
     request(
@@ -179,7 +228,7 @@ def test_recent_job_list_does_not_leak_jobs_between_projects(api):
         "POST",
         "/v1/jobs",
         token="other-project",
-        payload={"operation": "gazette.route.reconstruct", "request": {"route_id": "PROJECT-B"}},
+        payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request("PROJECT-B")},
         idempotency="project-b",
     )
 
@@ -196,7 +245,7 @@ def test_job_and_event_reads_are_project_scoped(api):
         api,
         "POST",
         "/v1/jobs",
-        payload={"operation": "gazette.route.reconstruct", "request": {}},
+        payload={"operation": "gazette.route.reconstruct", "request": valid_gazette_request()},
     )
     assert created == 201
     job_id = result["job"]["job_id"]
@@ -240,6 +289,47 @@ def test_review_resume_endpoint_fails_closed_without_artifact_verifier(api):
     assert result["error"]["code"] == "review_verifier_unavailable"
 
 
+
+def test_review_resume_fails_closed_without_database_assertion_signer():
+    class Verifier:
+        def verify_reference(self, *args, **kwargs):
+            raise AssertionError("Artifact verification must not run without a signer.")
+
+    resolver = Resolver()
+    repository = MemoryJobs()
+    server = create_jobs_server(
+        principal_resolver=resolver,
+        repository=repository,
+        artifact_verifier=Verifier(),
+        reviewer_assertion_signer=None,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    api = (f"http://127.0.0.1:{server.server_address[1]}", repository)
+    try:
+        status, result = request(
+            api,
+            "POST",
+            "/v1/jobs/job:review/review",
+            payload={
+                "queue_artifact": {
+                    "artifact_id": "queue-1", "version": "1.0.0", "checksum": "a" * 64
+                },
+                "decision_artifact": {
+                    "artifact_id": "decision-1", "version": "1.0.0", "checksum": "b" * 64
+                },
+            },
+        )
+        assert status == 503
+        assert result["error"]["code"] == "review_signer_unavailable"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_review_resume_checks_authorization_before_verifier_configuration(api):
     payload = {
         "queue_artifact": {"artifact_id": "queue-1", "version": "1.0.0", "checksum": "a" * 64},
@@ -257,3 +347,61 @@ def test_review_resume_checks_authorization_before_verifier_configuration(api):
     )
     assert status == 403
     assert result["error"]["code"] == "forbidden"
+
+
+
+def test_stage_effect_reconciliation_fails_closed_without_evidence_verifier(api):
+    status, result = request(
+        api,
+        "POST",
+        "/v1/stage-effects/effect:test/reconciliation",
+        payload={"evidence": {
+            "method": "provider_receipt",
+            "reference": "provider-123",
+            "artifact_id": "artifact:proof",
+            "version": "1.0.0",
+            "checksum": "a" * 64,
+        }},
+    )
+    assert status == 503
+    assert result["error"]["code"] == "reconciliation_verifier_unavailable"
+
+
+def test_stage_effect_reconciliation_fails_closed_without_assertion_signer():
+    class Verifier:
+        def verify_and_extract(self, *args, **kwargs):
+            raise AssertionError("Evidence verification must not run without a signer.")
+
+    resolver = Resolver()
+    repository = MemoryJobs()
+    server = create_jobs_server(
+        principal_resolver=resolver,
+        repository=repository,
+        stage_effect_repository=object(),
+        reconciliation_evidence_verifier=Verifier(),
+        reconciliation_assertion_signer=None,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    api = (f"http://127.0.0.1:{server.server_address[1]}", repository)
+    try:
+        status, result = request(
+            api,
+            "POST",
+            "/v1/stage-effects/effect:test/reconciliation",
+            payload={"evidence": {
+                "method": "provider_receipt",
+                "reference": "provider-123",
+                "artifact_id": "artifact:proof",
+                "version": "1.0.0",
+                "checksum": "a" * 64,
+            }},
+        )
+        assert status == 503
+        assert result["error"]["code"] == "reconciliation_signer_unavailable"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

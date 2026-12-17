@@ -59,6 +59,7 @@ def test_verified_owner_resolves_to_server_configured_scope_and_actions():
     assert principal.project_id == "nairobi-gazette-pilot"
     assert principal.actions == frozenset({
         "jobs:create", "jobs:read", "artifacts:read", "gazette.review.submit",
+        "gazette.reconciliation.resolve",
     })
     request = open_request.call_args.args[0]
     assert request.full_url == "https://project.supabase.co/auth/v1/user"

@@ -2,12 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [test/gazette-route-render-ci]
+    branches: [test/gazette-route-render-ci, feat/foundry-owner-operator-console]
   # Validate proposed changes before merge. The full integration suite is not
   # repeated on the merge commit: that would run the same Docker/PostGIS suite
   # twice for a normal pull-request merge.
   pull_request:
-    branches: [main, test/gazette-route-render-ci, feat/trusted-gazette-runtime-composition]
+    branches: [main, test/gazette-route-render-ci, feat/trusted-gazette-runtime-composition, feat/supabase-immutable-artifact-storage, fix/tenant-safe-durable-job-queue]
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**/*.md"
@@ -29,21 +29,7 @@ permissions:
 
 jobs:
   contracts-and-conformance:
-    runs-on: ubuntu-latest
-    services:
-      postgis:
-        image: postgis/postgis:16-3.7
-        env:
-          POSTGRES_DB: foundry
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d foundry"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
+    runs-on: ubuntu-26.04
     env:
       FOUNDRY_POSTGIS_DSN: postgresql://postgres:postgres@localhost:5432/foundry
       FOUNDRY_VECTOR_BUFFER_IMAGE: tessellatum-foundry/vector-buffer-shapely:ci
@@ -64,6 +50,8 @@ jobs:
           python -m venv --system-site-packages /tmp/foundry-wheel-env
           /tmp/foundry-wheel-env/bin/pip install --no-deps .
           (cd /tmp && /tmp/foundry-wheel-env/bin/python "$GITHUB_WORKSPACE/scripts/check_installed_data.py")
+      - name: Check owner console JavaScript module syntax
+        run: node --input-type=module --check < viewer/operator-console/operator.js
       - name: Lint
         run: ruff check .
       - name: Validate schemas and fixtures
@@ -71,6 +59,13 @@ jobs:
       - name: Validate Render smoke-test Blueprint
         run: |
           ruby -e 'require "yaml"; config = YAML.load_file("render.yaml"); service = config.fetch("services").fetch(0); abort "unexpected Render service type" unless service["type"] == "web"; abort "unexpected runtime" unless service["runtime"] == "docker"; abort "smoke test must remain free-tier" unless service["plan"] == "free"; abort "health check missing" unless service["healthCheckPath"] == "/healthz"; keys = service.fetch("envVars").map { |entry| entry["key"] }; abort "required secret placeholders missing" unless %w[FOUNDRY_API_TOKEN OPENROUTESERVICE_API_KEY].all? { |key| keys.include?(key) }; puts "Render smoke-test Blueprint structure valid"'
+      - name: Install and start PostgreSQL 18 with PostGIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-18 postgresql-18-postgis-3
+          sudo pg_ctlcluster 18 main status || sudo pg_ctlcluster 18 main start
+          sudo -u postgres psql -c "ALTER ROLE postgres WITH PASSWORD 'postgres';"
+          sudo -u postgres createdb foundry
       - name: Enable PostGIS extension
         run: psql "$FOUNDRY_POSTGIS_DSN" -c "CREATE EXTENSION IF NOT EXISTS postgis;"
       - name: Build isolated Shapely worker image

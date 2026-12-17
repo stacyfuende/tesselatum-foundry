@@ -37,7 +37,8 @@ Configure these as server-side secrets or protected environment values:
 
 | Setting | Purpose |
 | --- | --- |
-| `FOUNDRY_DATABASE_URL` | PostgreSQL conninfo for the restricted Foundry runtime role |
+| `FOUNDRY_DATABASE_URL` | PostgreSQL conninfo for the restricted application/control-plane login (member of `foundry_runtime`) |
+| `FOUNDRY_WORKER_DATABASE_URL` | Separate PostgreSQL conninfo for the dedicated worker login (member of `foundry_runtime`, mapped to one worker identity) |
 | `SUPABASE_URL` | Supabase project origin |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only Storage credential |
 | `FOUNDRY_ARTIFACT_BUCKET` | Existing private Storage bucket |
@@ -66,10 +67,14 @@ Operator mode additionally requires:
 | `FOUNDRY_JOBS_API_PORT` | Private Jobs API port (default 8766) |
 | `FOUNDRY_ARTIFACTS_API_PORT` | Private Artifact API port (default 8767) |
 | `FOUNDRY_REVIEWS_API_PORT` | Private review API port (default 8768) |
+| `FOUNDRY_REVIEW_ASSERTION_SECRET` | Optional high-entropy HMAC key (at least 32 bytes); enables signed human review resume only after the matching key is provisioned in the protected database table |
+| `FOUNDRY_REVIEW_ASSERTION_KEY_ID` | Optional active verifier key ID (default `review-v1`) |
+| `FOUNDRY_RECONCILIATION_ASSERTION_SECRET` | Optional high-entropy HMAC key (at least 32 bytes); enables signed analyst stage-effect reconciliation only after the matching key is provisioned in the protected database table and the application login receives the restricted capability membership |
+| `FOUNDRY_RECONCILIATION_ASSERTION_KEY_ID` | Optional active reconciliation verifier key ID (default `reconciliation-v1`) |
 
 The public API exposes only `GET /v1/jobs`, `GET /v1/jobs/{id}`,
 `GET /v1/jobs/{id}/events`, `POST /v1/jobs`,
-`POST /v1/jobs/{id}/review`, `GET /v1/artifacts/{id}/{version}/content`,
+`POST /v1/jobs/{id}/review`, `POST /v1/stage-effects/{id}/reconciliation`, `GET /v1/artifacts/{id}/{version}/content`,
 `POST /v1/reviews/decisions`, and `GET /healthz`. All user operations
 validate the Supabase access token against the configured Auth project and
 then require the exact configured owner UUID. Tenant, project and actions are
@@ -78,6 +83,28 @@ fixed server-side. `user_metadata` is never used for authorization.
 The process fails closed when required settings are absent or invalid. It
 does not run schema migrations, create a bucket, change Storage policies, or
 provision database roles.
+
+Human review remains unavailable unless the optional signing secret is configured
+and its matching key ID/secret has been provisioned in
+`foundry_security.reviewer_assertion_keys`. The application database login
+must be a member of both `foundry_runtime` and `foundry_reviewer_runtime`
+when review signing is enabled. The worker login must not be a member of
+`foundry_reviewer_runtime`. The database key is readable only by the dedicated
+non-login reviewer function owner; never grant table access to either runtime
+login. Provision and rotate the database and Render secrets through an
+owner-controlled secret procedure. Do not put key material in migrations,
+Git, SQL logs, or browser configuration. If either side is missing or
+mismatched, review resume fails closed.
+
+Analyst reconciliation is independently disabled unless its optional signer secret,
+matching entry in `foundry_security.reconciliation_assertion_keys`, and
+`foundry_reconciliation_runtime` membership for the application database login
+are provisioned. The worker and maintenance logins must not receive that
+membership. The endpoint accepts only an immutable evidence Artifact reference;
+the API verifies its tenant/project scope, evidence role and checksum, extracts
+the recorded provider outcome, and signs that result. Never accept a browser-
+supplied result or expose the signing key. Without all dependencies, the endpoint
+returns a fail-closed unavailable response.
 
 ## Database and bucket prerequisites
 

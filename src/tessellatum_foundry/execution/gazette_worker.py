@@ -22,13 +22,13 @@ from tessellatum_foundry.execution.job_worker import (
     JobRepository,
     JobWorker,
 )
-from tessellatum_foundry.execution.stage_effects import PostgresStageEffectLedger
+from tessellatum_foundry.execution.stage_effects import WorkerStageEffectLedger
 
 
 def create_gazette_job_worker(
     *,
     repository: JobRepository,
-    stage_effect_ledger: PostgresStageEffectLedger,
+    stage_effect_ledger: WorkerStageEffectLedger,
     route_api_client: FoundryRouteApiClient,
     worker_id: str,
     lease_seconds: int = 300,
@@ -67,7 +67,7 @@ def create_gazette_job_worker(
 def create_gazette_gateway_job_worker(
     *,
     repository: JobRepository,
-    stage_effect_ledger: PostgresStageEffectLedger,
+    stage_effect_ledger: WorkerStageEffectLedger,
     worker_gateway_client: FoundryRouteApiClient,
     worker_id: str,
     lease_seconds: int = 300,
