@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tessellatum_foundry import LocalFoundry
+from tessellatum_foundry.sources.source_schematic import (
+    SourceSchematicError,
+    persist_source_schematic,
+)
+from tessellatum_foundry.storage.evidence import EvidenceRecordStore
+
+
+def bundle():
+    text = (
+        "TRANSPORT ROUTE REVIEW\n"
+        "The service runs from Kikuyu Town to Eastleigh Section 3.\n"
+        "Coordinates noted: -1.2345, 36.8219.\n"
+    )
+    start_a = text.index("Kikuyu Town")
+    start_b = text.index("Eastleigh Section 3")
+    start_c = text.index("-1.2345, 36.8219")
+    line_2_end = text.index("\n", start_a)
+    line_3_end = text.index("\n", start_c)
+    schematic = {
+        "schema": "tessellatum.spatial-source-schematic",
+        "schema_version": "0.1.0",
+        "interpretation_status": "draft_candidates_only",
+        "source": {
+            "file_name": "route-notes.txt",
+            "media_type": "text/plain",
+            "character_count": len(text),
+            "text_retained": True,
+        },
+        "blocks": [
+            {"block_id": "block-1", "kind": "heading", "text": "TRANSPORT ROUTE REVIEW",
+             "line_start": 1, "line_end": 1},
+        ],
+        "observations": [
+            {
+                "observation_id": "obs-1", "type": "place_mention", "value": "Kikuyu Town",
+                "evidence": {"line_start": 2, "line_end": 2, "char_start": start_a,
+                             "char_end": line_2_end, "quote": text[start_a:line_2_end]},
+                "extraction_method": "deterministic_pattern_v1", "status": "candidate",
+                "entity_id": "entity-1",
+            },
+            {
+                "observation_id": "obs-2", "type": "place_mention", "value": "Eastleigh Section 3",
+                "evidence": {"line_start": 2, "line_end": 2, "char_start": start_b,
+                             "char_end": line_2_end, "quote": text[start_b:line_2_end]},
+                "extraction_method": "deterministic_pattern_v1", "status": "candidate",
+                "entity_id": "entity-2",
+            },
+            {
+                "observation_id": "obs-3", "type": "coordinate_pair", "value": "-1.2345, 36.8219",
+                "evidence": {"line_start": 3, "line_end": 3, "char_start": start_c,
+                             "char_end": line_3_end, "quote": text[start_c:line_3_end]},
+                "extraction_method": "deterministic_pattern_v1", "status": "candidate",
+                "axis_order": "unresolved",
+            },
+        ],
+        "entities": [
+            {"entity_id": "entity-1", "entity_type": "place", "label": "Kikuyu Town",
+             "observation_ids": ["obs-1"]},
+            {"entity_id": "entity-2", "entity_type": "place", "label": "Eastleigh Section 3",
+             "observation_ids": ["obs-2"]},
+        ],
+        "relationships": [
+            {"relationship_id": "rel-1", "predicate": "routes_to",
+             "source_entity_id": "entity-1", "target_entity_id": "entity-2",
+             "evidence": {"line_start": 2, "line_end": 2, "char_start": start_a,
+                          "char_end": line_2_end}, "status": "candidate"},
+        ],
+        "spatial_references": [
+            {"observation_id": "obs-3", "raw_value": "-1.2345, 36.8219",
+             "axis_order": "unresolved", "crs": "unknown", "geometry_status": "not_constructed"},
+        ],
+        "conflicts": [],
+        "gaps": [],
+        "limitations": ["Candidate extraction only."],
+    }
+    return {
+        "file_name": "route-notes.txt",
+        "media_type": "text/plain",
+        "extracted_text": text,
+        "schematic": schematic,
+    }
+
+
+def test_source_schematic_persists_artifacts_and_typed_evidence_lineage(tmp_path: Path):
+    foundry = LocalFoundry(tmp_path / "foundry")
+    result = persist_source_schematic(foundry, bundle())
+    store = EvidenceRecordStore(foundry.artifacts.root / "evidence", foundry.contracts)
+
+    source = store.get_record("source", result["source"]["record_id"], "1.0.0")
+    acquisition = store.get_record("acquisition", result["acquisition"]["record_id"], "1.0.0")
+    observation = store.get_record(
+        "observation", result["evidence"]["observations"][2]["record_id"], "1.0.0"
+    )
+    claim = store.get_record("claim", result["evidence"]["claims"][0]["record_id"], "1.0.0")
+    text_artifact = foundry.get_artifact(
+        result["artifacts"]["extracted_text"]["artifact_id"], "1.0.0"
+    )
+    schematic_artifact = foundry.get_artifact(
+        result["artifacts"]["schematic"]["artifact_id"], "1.0.0"
+    )
+
+    assert result["status"] == "stored_for_review"
+    assert result["counts"] == {
+        "observations": 3, "entities": 2, "relationships": 1, "conflicts": 0
+    }
+    assert source["payload"]["licence"] == "not_declared"
+    assert acquisition["source_ref"] == result["source"]
+    assert len(acquisition["payload"]["artifact_refs"]) == 2
+    assert observation["payload"]["locator"] == "line:3;characters:"
+        + str(bundle()["extracted_text"].index("-1.2345"))
+        + "-"
+        + str(bundle()["extracted_text"].index("\n", bundle()["extracted_text"].index("-1.2345")))
+    assert observation["payload"]["spatial_interpretation"]["crs"] == "unknown"
+    assert claim["payload"]["proposition"] == (
+        "Source text describes Kikuyu Town routes_to Eastleigh Section 3."
+    )
+    assert claim["payload"]["supporting_observation_refs"] == result["evidence"]["observations"][:2]
+    assert foundry.read_artifact(text_artifact).decode("utf-8") == bundle()["extracted_text"]
+    assert json.loads(foundry.read_artifact(schematic_artifact))["schema_version"] == "0.1.0"
+
+
+def test_source_schematic_rejects_forged_character_locator(tmp_path: Path):
+    request = bundle()
+    request["schematic"]["observations"][0]["evidence"]["char_start"] += 1
+    with pytest.raises(SourceSchematicError, match="does not match its cited source line"):
+        persist_source_schematic(LocalFoundry(tmp_path / "foundry"), request)
+
+
+def test_source_schematic_rejects_approved_or_unknown_schema_payload(tmp_path: Path):
+    request = bundle()
+    request["schematic"]["interpretation_status"] = "approved"
+    with pytest.raises(SourceSchematicError, match="Only unapproved draft"):
+        persist_source_schematic(LocalFoundry(tmp_path / "foundry"), request)
