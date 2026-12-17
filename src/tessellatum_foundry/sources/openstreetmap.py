@@ -442,6 +442,125 @@ def acquire_current_ways(
     )
 
 
+
+def build_named_road_query(road_names: list[str], bbox: BoundingBox) -> str:
+    """Build a bounded exact-name query for Gazette-referenced OSM highway ways."""
+    bbox.validate()
+    if not isinstance(road_names, list) or not 1 <= len(road_names) <= 30:
+        raise ValueError("road_names must contain between 1 and 30 names.")
+    names = []
+    seen = set()
+    for value in road_names:
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 160:
+            raise ValueError("Every road name must be a non-empty string of at most 160 characters.")
+        name = " ".join(value.split())
+        if any(ord(character) < 32 for character in name):
+            raise ValueError("Road names cannot contain control characters.")
+        key = name.casefold()
+        if key not in seen:
+            names.append(name)
+            seen.add(key)
+    escaped = [re.escape(name).replace('"', r'\\"') for name in names]
+    expression = "^(?:" + "|".join(escaped) + ")$"
+    keys = "^(?:name|name:en|official_name|alt_name|ref)$"
+    area = bbox.overpass_tuple()
+    return (
+        "[out:json][timeout:30];\\n"
+        f'way["highway"][~"{keys}"~"{expression}",i]({area});\\n'
+        "out geom meta;"
+    )
+
+
+def acquire_named_road_candidates(
+    road_names: list[str],
+    bbox: BoundingBox,
+    *,
+    endpoint: str = DEFAULT_OVERPASS_ENDPOINT,
+    timeout: float = 30.0,
+    user_agent: str = DEFAULT_USER_AGENT,
+    retrieved_at: datetime | None = None,
+    transport: Transport | None = None,
+) -> OSMExtract:
+    """Acquire only exact Gazette-named highway ways inside a bounded AOI."""
+    query = build_named_road_query(road_names, bbox)
+    if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+        raise ValueError("Overpass endpoint must use HTTPS.")
+    if not isinstance(user_agent, str) or "TessellatumFoundry" not in user_agent:
+        raise ValueError("A descriptive TessellatumFoundry User-Agent is required.")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 60:
+        raise ValueError("Overpass timeout must be between 1 and 60 seconds.")
+    payload = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    requester = transport or _http_transport
+    try:
+        raw = requester(endpoint, payload, float(timeout), user_agent)
+    except Exception as error:
+        raise OpenStreetMapAcquisitionError("Overpass named-road acquisition request failed.") from error
+    if not isinstance(raw, bytes) or len(raw) > MAX_RESPONSE_BYTES:
+        raise OpenStreetMapAcquisitionError("Overpass named-road response is invalid or exceeds the size limit.")
+    try:
+        document = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise OpenStreetMapAcquisitionError("Overpass returned invalid named-road JSON.") from error
+    if not isinstance(document, dict) or not isinstance(document.get("elements"), list) or document.get("remark"):
+        raise OpenStreetMapAcquisitionError("Overpass named-road response is incomplete or invalid.")
+    requested = { " ".join(name.casefold().split()) for name in road_names }
+    features = []
+    seen = set()
+    for element in document["elements"]:
+        if not isinstance(element, dict):
+            continue
+        feature = _as_feature(element)
+        if feature is None:
+            continue
+        props = feature["properties"]
+        aliases = []
+        for key in ("name", "name:en", "official_name", "alt_name", "ref"):
+            value = props.get(key)
+            if isinstance(value, str):
+                aliases.extend(part.strip() for part in re.split(r"[;|]", value) if part.strip())
+            elif isinstance(value, list):
+                aliases.extend(part.strip() for part in value if isinstance(part, str) and part.strip())
+        if not any(" ".join(name.casefold().split()) in requested for name in aliases):
+            continue
+        osm_id = props["osm_id"]
+        if osm_id in seen:
+            continue
+        seen.add(osm_id)
+        props["gazette_name_candidate"] = True
+        props["gazette_name_candidate_status"] = "unreviewed"
+        features.append(feature)
+    retrieved = retrieved_at or datetime.now(UTC)
+    if retrieved.tzinfo is None:
+        raise ValueError("retrieved_at must be timezone-aware.")
+    retrieved_iso = retrieved.astimezone(UTC).isoformat()
+    osm3s = document.get("osm3s") if isinstance(document.get("osm3s"), dict) else {}
+    raw_hash = hashlib.sha256(raw).hexdigest()
+    acquisition = {
+        "acquisition_id": f"osm-overpass-named-roads-{retrieved.strftime('%Y%m%dT%H%M%SZ')}-{raw_hash[:12]}",
+        "source": "OpenStreetMap", "provider": "Overpass API", "endpoint": endpoint,
+        "retrieved_at": retrieved_iso, "source_timestamp": osm3s.get("timestamp_osm_base"),
+        "query": query, "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+        "area_of_interest_wgs84": bbox.as_dict(), "requested_road_names": list(road_names),
+        "candidate_osm_way_ids": sorted(seen), "road_feature_count": len(features),
+        "raw_response_sha256": raw_hash, "raw_response_bytes": len(raw),
+        "licence": "Open Database License (ODbL) 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "attribution_url": "https://www.openstreetmap.org/copyright",
+        "coverage_notes": [
+            "Only exact Gazette road-name matches tagged as highway ways inside the bounded AOI are returned.",
+            "Candidates are not automatically selected; missing names may reflect OSM coverage or naming differences.",
+            "OSM geometry and tags do not establish legal bus access or current operational status.",
+        ],
+    }
+    collection = {
+        "type": "FeatureCollection", "name": "osm_gazette_named_road_candidates",
+        "features": features,
+        "source": {"acquisition_id": acquisition["acquisition_id"], "source": "OpenStreetMap",
+                   "retrieved_at": retrieved_iso, "coordinate_reference_system": "EPSG:4326"},
+    }
+    return OSMExtract(acquisition, collection, [], raw)
+
+
 def build_named_place_query(place_names: list[str], bbox: BoundingBox) -> str:
     """Build a selective Overpass query for exact Gazette place references."""
     bbox.validate()
