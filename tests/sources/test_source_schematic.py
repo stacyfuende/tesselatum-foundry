@@ -123,7 +123,7 @@ def test_source_schematic_persists_artifacts_and_typed_evidence_lineage(tmp_path
     coordinate_start = bundle()["extracted_text"].index("-1.2345")
     coordinate_end = bundle()["extracted_text"].index("\n", coordinate_start)
     assert observation["payload"]["locator"] == (
-        f"line:3;characters:{coordinate_start}-{coordinate_end}"
+        f"line:3;utf16-code-units:{coordinate_start}-{coordinate_end}"
     )
     assert observation["payload"]["spatial_interpretation"]["crs"] == "unknown"
     assert claim["payload"]["proposition"] == (
