@@ -17,7 +17,7 @@ def _bundle(file_name: str, predicate: str = "connects_to"):
     line_end = text.index("\n", line_start)
     first_start = text.index("Kikuyu Town")
     second_start = text.index("Eastleigh Section 3")
-    relationship_start = text.index("Kikuyu Town connects")
+    relationship_start = text.index("Kikuyu Town")
     observations = []
     for observation_id, value, start in (
         ("obs-1", "Kikuyu Town", first_start),
@@ -98,23 +98,28 @@ def _model(first, second, second_predicate: str = "connects_to"):
             ],
         },
     ]
-    source_text = "ROUTE NOTES\\nKikuyu Town connects to Eastleigh Section 3.\\n"
-    relationship_start = source_text.index("Kikuyu Town connects")
-    relationship_end = source_text.index("\\n", relationship_start)
-    evidence = {
-        "line_start": 2, "line_end": 2,
-        "char_start": relationship_start, "char_end": relationship_end,
-    }
+    def relationship_evidence(sentence):
+        source_text = "ROUTE NOTES\\n" + sentence + "\\n"
+        relationship_start = source_text.index("Kikuyu Town")
+        relationship_end = source_text.index("\\n", relationship_start)
+        return {
+            "line_start": 2, "line_end": 2,
+            "char_start": relationship_start, "char_end": relationship_end,
+        }
+
     relationships = [
         {
             "relationship_id": "reconciled-rel-1", "predicate": "connects_to",
-            "evidence": evidence,
+            "evidence": relationship_evidence("Kikuyu Town connects to Eastleigh Section 3."),
             "source_entity_id": "reconciled-entity-1", "target_entity_id": "reconciled-entity-2",
             "source_id": "source-1", "source_relationship_id": "rel-1",
         },
         {
             "relationship_id": "reconciled-rel-2", "predicate": second_predicate,
-            "evidence": evidence,
+            "evidence": relationship_evidence(
+                "Kikuyu Town connects to Eastleigh Section 3." if second_predicate == "connects_to"
+                else "Kikuyu Town is adjacent to Eastleigh Section 3."
+            ),
             "source_entity_id": "reconciled-entity-1", "target_entity_id": "reconciled-entity-2",
             "source_id": "source-2", "source_relationship_id": "rel-1",
         },
