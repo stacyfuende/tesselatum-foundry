@@ -56,41 +56,22 @@ const notify = (message, error = false) => {
 
 function showLogin(message = "", isError = false) {
   app.innerHTML = `
-    <main class="auth-screen">
-      <section class="auth-panel">
-        <a class="auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a>
-        <div class="auth-main">
-          <div class="eyebrow">SPATIAL DEVELOPER PLATFORM</div>
-          <h1>Welcome back.</h1>
-          <p class="auth-subtitle">Sign in to your Tessellatum workspace.</p>
-          <button id="google" type="button" class="auth-google"><span class="google-g">G</span>Continue with Google</button>
-          <div class="auth-or"><span>OR CONTINUE WITH EMAIL</span></div>
-          <form id="login-form">
-            <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required placeholder="name@company.com"></div>
-            <div class="field"><div class="field-label-row"><label for="password">Password</label><button id="forgot" type="button" class="text-link">Forgot password?</button></div><input id="password" type="password" autocomplete="current-password" required placeholder="Enter your password"></div>
-            <button class="btn block auth-submit" type="submit">Sign in <span>↗</span></button>
-          </form>
-          <button id="email-link" type="button" class="auth-magic">Email me a sign-in link instead</button>
-          <div id="login-message" class="notice auth-message ${message ? (isError ? "" : "ok") : "hidden"}">${esc(message)}</div>
-          <p class="auth-access-note">Access is restricted to the authorised Tessellatum owner account. New account registration and team invitations are disabled.</p>
-        </div>
-        <footer class="auth-footer"><span>© TESSELLATUM</span><span>CORE IDENTITY · PRIVATE WORKSPACE</span></footer>
+    <main class="vercel-auth-screen">
+      <section class="vercel-auth-card">
+        <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
+        <h1>Log in to Tessellatum</h1>
+        <p>Continue to your workspace.</p>
+        <button id="google" type="button" class="vercel-auth-provider"><span class="google-g">G</span>Continue with Google</button>
+        <div class="vercel-auth-divider"><span>OR</span></div>
+        <form id="login-form">
+          <div class="vercel-auth-field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required placeholder="Email address"></div>
+          <div class="vercel-auth-field"><div class="field-label-row"><label for="password">Password</label><button id="forgot" type="button" class="text-link">Forgot password?</button></div><input id="password" type="password" autocomplete="current-password" required placeholder="Password"></div>
+          <button class="vercel-auth-submit" type="submit">Continue</button>
+        </form>
+        <button id="email-link" type="button" class="vercel-auth-magic">Email me a sign-in link</button>
+        <div id="login-message" class="notice auth-message ${message ? (isError ? "" : "ok") : "hidden"}">${esc(message)}</div>
       </section>
-      <aside class="auth-aside">
-        <div class="auth-aside-top"><span class="auth-aside-mark">◈</span><span>TESSELLATUM / FOUNDRY</span></div>
-        <div class="auth-aside-content">
-          <div class="auth-aside-kicker">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</div>
-          <h2>Build with spatial data.<br><span>Ship what matters.</span></h2>
-          <p>One environment for spatial artifacts, computation, workflows and operational intelligence.</p>
-          <div class="auth-product-preview">
-            <div class="preview-topline"><span>FOUNDRY / WORKSPACE</span><span class="preview-status"><i></i> PRIVATE</span></div>
-            <div class="preview-project"><span class="preview-project-icon">◈</span><span><b>Route Intelligence</b><small>Spatial project · Network analysis</small></span><span class="preview-arrow">↗</span></div>
-            <div class="preview-grid"><div><small>ARTIFACTS</small><b>Source → Result</b></div><div><small>COMPUTE</small><b>Spatial engines</b></div><div><small>WORKFLOWS</small><b>Reusable recipes</b></div></div>
-          </div>
-        </div>
-        <div class="auth-aside-bottom"><span>01 / SPATIAL COMPUTATION</span><span>02 / REPRODUCIBLE WORKFLOWS</span><span>03 / PRIVATE BY DESIGN</span></div>
-      </aside>
-    </main>`;
+    </main>`
 
   const emailValue = () => document.getElementById("email").value.trim();
   document.getElementById("login-form").onsubmit = async (event) => {
