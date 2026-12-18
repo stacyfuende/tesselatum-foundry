@@ -56,23 +56,40 @@ const notify = (message, error = false) => {
 
 function showLogin(message = "", isError = false) {
   app.innerHTML = `
-    <main class="login-screen">
-      <section class="login-card">
-        <div class="brand"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / PRIVATE ACCESS</small></span></div>
-        <p class="eyebrow login-kicker">SPATIAL INTELLIGENCE / AUTHORISED ACCESS</p>
-        <h1>Make spatial<br>work reusable.</h1>
-        <p class="subtitle">Sign in with the Tessellatum owner account. Foundry does not offer public registration or team invitations.</p>
-        <form id="login-form">
-          <div class="field"><label for="email">Email address</label><input id="email" type="email" autocomplete="username" required placeholder="Your account email"></div>
-          <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required placeholder="Your password"></div>
-          <button class="btn block" type="submit">Sign in securely ↗</button>
-        </form>
-        <div class="auth-links"><button id="forgot" type="button" class="text-link">Forgot password?</button><button id="email-link" type="button" class="text-link">Use a one-time email link</button></div>
-        <div class="auth-divider"><span>OR</span></div>
-        <button id="google" type="button" class="btn secondary block">Continue with Google</button>
-        <div id="login-message" class="notice ${message ? (isError ? "" : "ok") : "hidden"}">${esc(message)}</div>
-        <p class="mono login-foot">CORE IDENTITY / OWNER AUTHORISATION / PRIVATE DATA</p>
+    <main class="auth-screen">
+      <section class="auth-panel">
+        <a class="auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a>
+        <div class="auth-main">
+          <div class="eyebrow">SPATIAL DEVELOPER PLATFORM</div>
+          <h1>Welcome back.</h1>
+          <p class="auth-subtitle">Sign in to your Tessellatum workspace.</p>
+          <button id="google" type="button" class="auth-google"><span class="google-g">G</span>Continue with Google</button>
+          <div class="auth-or"><span>OR CONTINUE WITH EMAIL</span></div>
+          <form id="login-form">
+            <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required placeholder="name@company.com"></div>
+            <div class="field"><div class="field-label-row"><label for="password">Password</label><button id="forgot" type="button" class="text-link">Forgot password?</button></div><input id="password" type="password" autocomplete="current-password" required placeholder="Enter your password"></div>
+            <button class="btn block auth-submit" type="submit">Sign in <span>↗</span></button>
+          </form>
+          <button id="email-link" type="button" class="auth-magic">Email me a sign-in link instead</button>
+          <div id="login-message" class="notice auth-message ${message ? (isError ? "" : "ok") : "hidden"}">${esc(message)}</div>
+          <p class="auth-access-note">Access is restricted to the authorised Tessellatum owner account. New account registration and team invitations are disabled.</p>
+        </div>
+        <footer class="auth-footer"><span>© TESSELLATUM</span><span>CORE IDENTITY · PRIVATE WORKSPACE</span></footer>
       </section>
+      <aside class="auth-aside">
+        <div class="auth-aside-top"><span class="auth-aside-mark">◈</span><span>TESSELLATUM / FOUNDRY</span></div>
+        <div class="auth-aside-content">
+          <div class="auth-aside-kicker">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</div>
+          <h2>Build with spatial data.<br><span>Ship what matters.</span></h2>
+          <p>One environment for spatial artifacts, computation, workflows and operational intelligence.</p>
+          <div class="auth-product-preview">
+            <div class="preview-topline"><span>FOUNDRY / WORKSPACE</span><span class="preview-status"><i></i> PRIVATE</span></div>
+            <div class="preview-project"><span class="preview-project-icon">◈</span><span><b>Route Intelligence</b><small>Spatial project · Network analysis</small></span><span class="preview-arrow">↗</span></div>
+            <div class="preview-grid"><div><small>ARTIFACTS</small><b>Source → Result</b></div><div><small>COMPUTE</small><b>Spatial engines</b></div><div><small>WORKFLOWS</small><b>Reusable recipes</b></div></div>
+          </div>
+        </div>
+        <div class="auth-aside-bottom"><span>01 / SPATIAL COMPUTATION</span><span>02 / REPRODUCIBLE WORKFLOWS</span><span>03 / PRIVATE BY DESIGN</span></div>
+      </aside>
     </main>`;
 
   const emailValue = () => document.getElementById("email").value.trim();
@@ -80,14 +97,14 @@ function showLogin(message = "", isError = false) {
     event.preventDefault();
     const button = event.currentTarget.querySelector('[type="submit"]');
     button.disabled = true;
-    button.textContent = "Signing in…";
+    button.innerHTML = 'Signing in…';
     const { error } = await sb.auth.signInWithPassword({
       email: emailValue(),
       password: document.getElementById("password").value
     });
     if (error) {
       button.disabled = false;
-      button.textContent = "Sign in securely ↗";
+      button.innerHTML = 'Sign in <span>↗</span>';
       showLogin(error.message, true);
     }
   };
@@ -114,7 +131,6 @@ function showLogin(message = "", isError = false) {
     if (error) showLogin(error.message, true);
   };
 }
-
 function showPasswordRecovery() {
   app.innerHTML = '<main class=login-screen><section class=login-card><div class=brand><span class=brand-mark></span><span>TESSELLATUM<small>FOUNDRY / ACCOUNT SECURITY</small></span></div><p class=eyebrow>ACCOUNT SECURITY</p><h1>Set a new<br>password.</h1><p class=subtitle>Choose a strong password for the Tessellatum owner account.</p><form id=recovery-form><div class=field><label for=new-password>New password</label><input id=new-password type=password minlength=10 autocomplete=new-password required></div><div class=field><label for=confirm-password>Confirm password</label><input id=confirm-password type=password minlength=10 autocomplete=new-password required></div><button class="btn block" type=submit>Update password ↗</button></form><div id=recovery-message></div></section></main>';
   document.getElementById('recovery-form').onsubmit = async (event) => {
@@ -261,7 +277,7 @@ async function loadReports() {
   return reports;
 }
 
-async async function renderOverview(view) {
+async function renderOverview(view) {
   const reports = await loadReports();
   view.innerHTML = `
     <div class="dashboard-heading"><div><div class="eyebrow">WORKSPACE / OVERVIEW</div><h1>Overview</h1><p class="subtitle">Your spatial projects, recent execution activity and platform resources.</p></div><a class="btn secondary" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer">Documentation ↗</a></div>
