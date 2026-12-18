@@ -130,3 +130,15 @@ Until the monthly allowance resets:
 - Before any deliberate hosted run, inspect the current PR head and existing checks to avoid duplicating a run already in progress or completed.
 
 This is an operational budget constraint, not a change to the quality gate: required verification must still be completed before merge or release. If the remaining allowance becomes insufficient, defer non-critical merges rather than treating missing CI as a pass.
+
+
+## Foundry application and Route Intelligence delivery — 18 December 2026
+
+- Application source: `viewer/product/`; intended Vercel project: `foundry-product-viewer`; project root is `viewer/product`.
+- Owner authentication uses the existing Core Supabase identity and requires `staff_memberships.role = owner` and `is_active = true`. No public registration, team access or service-role key is used.
+- Source and result Artifacts use the existing private Core Storage bucket under `foundry/{owner_id}/inputs/` and `foundry/{owner_id}/runs/`. This path is permitted by the existing owner-only private Storage policy. No database migration was introduced.
+- Each execution creates a fresh Vercel Sandbox from a versioned runtime snapshot with outbound networking denied. Only JSON route data is passed into the isolated runtime; no user-supplied code or package installation is accepted.
+- Implemented `route-intelligence.network-baseline@1.0.0`: WGS84 geodesic route lengths, local azimuthal-equidistant metric analysis, stop-to-route alignment, pairwise corridor proximity, stop proximity candidates, input hash, validation findings and explicit unassessed dimensions.
+- Route Intelligence module tests pass; full repository suite at the last sandbox verification: 189 passed, 24 skipped (PostGIS/Docker-dependent conformance cases), 12 warnings. The browser and API modules pass Node syntax checks. The pinned Vercel Sandbox SDK 3.6.1 dependency audit reports zero vulnerabilities.
+- The workflow was executed in an isolated engineering sandbox against the five existing RouteTool staging route records: 5 routes, 15 stop observations, 10 pairwise route comparisons. This is a bounded analysis result, not a claim that service frequency, timetable, passenger demand, transfer service, route authority or source licensing were established.
+- Release gates still open: commit the generated dependency lockfile, create the production runtime snapshot, configure `FOUNDRY_RUNTIME_SNAPSHOT_ID` on the Vercel project, obtain a READY preview, and complete authenticated browser plus end-to-end Artifact upload/run/download acceptance before production promotion.
