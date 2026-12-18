@@ -26,11 +26,11 @@ let selectedReport = null;
 let toastTimer = null;
 
 const nav = [
-  ["overview", "⌂", "Platform Home"],
-  ["routes", "⌖", "Route Project"],
-  ["artifacts", "◫", "Data / Artifacts"],
-  ["runs", "◴", "Runs"],
-  ["capabilities", "◇", "Capabilities"],
+  ["overview", "⌂", "Overview"],
+  ["routes", "▦", "Projects"],
+  ["runs", "◷", "Runs"],
+  ["artifacts", "◫", "Storage"],
+  ["capabilities", "◇", "Compute"],
   ["recipes", "▤", "Workflows"]
 ];
 
@@ -167,9 +167,20 @@ function shell() {
     <div class="app-shell">
       <aside class="sidebar">
         <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a>
-        <div class="nav-label">DEVELOPER PLATFORM</div>
+        <button class="workspace-switcher" type="button" aria-label="Current workspace">
+          <span class="workspace-avatar">T</span>
+          <span class="workspace-name"><strong>Tessellatum</strong><small>Owner workspace</small></span>
+          <span class="workspace-chevron">⌄</span>
+        </button>
+        <div class="nav-label">WORKSPACE</div>
         <nav class="nav" id="side-nav"></nav>
-        <div class="sidebar-foot">BUILD / PREVIEW / DEPLOY / OPERATE<br><span>SPATIAL SYSTEMS INFRASTRUCTURE</span></div>
+        <div class="nav-label project-nav-label">PROJECTS <span>01</span></div>
+        <button class="project-shortcut ${active === "routes" ? "selected" : ""}" id="project-shortcut" type="button">
+          <span class="project-dot"></span><span>Route Intelligence</span><span class="project-state">●</span>
+        </button>
+        <div class="sidebar-spacer"></div>
+        <a class="sidebar-docs" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer"><span>▤</span> Documentation <span>↗</span></a>
+        <div class="sidebar-foot"><span class="sidebar-foot-mark">●</span> PRIVATE OWNER WORKSPACE<br>TESSELLATUM FOUNDRY</div>
       </aside>
       <main class="main">
         <header class="topbar">
@@ -193,6 +204,7 @@ function shell() {
   side.querySelectorAll("[data-page]").forEach((button) => {
     button.onclick = () => go(button.dataset.page);
   });
+  document.getElementById("project-shortcut").onclick = () => go("routes");
 
   const mobilePages = nav;
   document.getElementById("mobile-nav").innerHTML = mobilePages.map(([key, icon, label]) =>
@@ -202,7 +214,7 @@ function shell() {
     button.onclick = () => go(button.dataset.page);
   });
   document.getElementById("signout").onclick = () => sb.auth.signOut();
-  document.getElementById("top-title").textContent = "FOUNDRY / " + (nav.find((item) => item[0] === active)?.[2] || "WORKSPACE").toUpperCase();
+  document.getElementById("top-title").innerHTML = '<span>Workspace</span><b>/</b>' + esc(nav.find((item) => item[0] === active)?.[2] || "Overview");
 }
 
 async function go(page) {
@@ -255,7 +267,7 @@ async function renderOverview(view) {
   view.innerHTML = pageHead(
     "TESSELLATUM / SPATIAL DEVELOPER PLATFORM",
     "Build spatial systems.<br>Ship them with confidence.",
-    "The platform layer for spatial data, computation and services. Develop a workflow, preview its evidence, deploy a pinned version, and operate it across compatible spatial engines.",
+    "A developer platform for spatial data and computation. Manage projects, run spatial workloads, inspect artifacts and compose reusable workflows from one workspace.",
     '<a class="btn secondary" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer">Platform specification ↗</a>'
   ) +
   '<section class="platform-release-flow">' +
