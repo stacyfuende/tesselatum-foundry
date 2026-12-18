@@ -1,6 +1,6 @@
 # Project status and collaboration guide
 
-**Last updated:** 2026-11-09  
+**Last updated:** 2026-12-18  
 **Status:** Living engineering tracker. Update this document when a capability, validation gate, PR dependency, or operational assumption changes.
 
 This page is the working hand-off for contributors and future sessions. It separates implemented behavior from work that is merely proposed, in review, or not yet verified. A checked implementation item does not imply that its current branch has passed CI or is production-ready. Read [Project vision](PROJECT_VISION.md) for the broader product ambition; this tracker remains the source of truth for implementation status.
@@ -8,6 +8,17 @@ This page is the working hand-off for contributors and future sessions. It separ
 ## Project intent
 
 Tessellatum Foundry is contracts-first infrastructure for describing, composing, executing, validating, and reproducing spatial computations across engines and execution environments. Its core records are versioned Capabilities, Geo-Cells, Recipes, Runs, Artifacts, and separate Validation Reports.
+
+## Current product direction — Route Intelligence (18 December 2026)
+
+Foundry is the **Tessellatum brain**: the shared spatial intelligence and computation substrate that connects observation, evidence, spatial knowledge, reasoning, planning, execution, independent critique and accumulated learning. It is not a route-reconstruction product or a general GIS application. The existing contracts-first execution foundation remains important, but it serves this wider intelligence system.
+
+The near-term applied domain is **Route Intelligence**. Focus on understanding route networks as spatial systems: topology and connectivity, route/stop/segment relationships, service patterns where evidence exists, network measures, accessibility, coverage and gaps, change over time, source quality, uncertainty and operational decision support. Build one reproducible, evidence-backed workflow that answers a real operational question and can be consumed by RouteTool.
+
+Gazette-based route reconstruction is an existing enabling ingestion capability. Its feature-development phase is closed; keep it in maintenance and do not make endpoint polishing, additional reconstruction demos or deployment troubleshooting a workstream unless a verified defect blocks Route Intelligence. Route reconstruction is one way to acquire route evidence, not the product definition.
+
+The first proof should use available or bounded rights-cleared data, explicit route/network entities and provenance, reusable Foundry capabilities/Recipes, independent validation, visible limitations and a decision-ready output. Do not start large data downloads, new paid services, broad agent work or unrelated capability families without a demonstrated need.
+
 
 Engineering principles:
 - Capability contracts are canonical and engine-independent; implementations are registered separately.
