@@ -22,6 +22,14 @@
 - [Workflow Distribution Package proposal](WORKFLOW-DISTRIBUTION-PACKAGE-PROPOSAL.md)
 - [v0.1 acceptance criteria](../tests/acceptance/README.md)
 
+## Proposed platform architecture decisions
+
+- [ADR-045 — Workspace and Project boundaries](decisions/045-workspace-and-project-boundaries.md)
+- [ADR-046 — Deployment as a versioned release](decisions/046-deployment-as-versioned-release.md)
+- [ADR-047 — Durable Run orchestration and compute adapters](decisions/047-durable-run-orchestration-and-compute-adapters.md)
+
+These ADRs are proposed, not accepted; implementation requires review and migration/security tests.
+
 ## Platform contract boundaries
 
 The platform package adds Workspace, Project, Environment, Deployment, Endpoint, Usage Record and Event concepts around the canonical execution model. It does not replace Artifact, Capability, Implementation, Geo-Cell, Recipe, Run or Validation Report, and it does not alter accepted schema contracts by implication.
