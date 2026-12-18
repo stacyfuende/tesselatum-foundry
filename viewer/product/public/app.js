@@ -470,18 +470,51 @@ async function renderRuns(view) {
 
 async function renderArtifacts(view) {
   const inputFolder = `foundry/${user.id}/inputs`;
-  const runFolder = `foundry/${user.id}/runs`;
   const [inputs, reports] = await Promise.all([listStorage(inputFolder), loadReports()]);
-  view.innerHTML = pageHead("DATA / ARTIFACT REGISTER", "Artifacts", "Private source datasets and result reports are stored in Core. Source files are preserved separately from generated interpretation.") + `
-    <div class="section-grid">
-      <section class="panel"><div class="panel-head"><div><span class="eyebrow">SOURCE ARTIFACTS</span><h2>${number(inputs.length)} inputs</h2></div></div>
-        ${inputs.length ? `<div class="artifact-list">${inputs.map((item) => `<div class="artifact-row"><span class="artifact-icon">↧</span><div><strong>${esc(item.name)}</strong><small>${date(item.created_at)} · ${number(item.metadata?.size || 0)} bytes</small></div><span class="status">Source</span></div>`).join("")}</div>` : '<div class="empty">No source Artifacts have been uploaded.</div>'}
-      </section>
-      <section class="panel"><div class="panel-head"><div><span class="eyebrow">RESULT ARTIFACTS</span><h2>${number(reports.length)} reports</h2></div></div>
-        ${reports.length ? `<div class="artifact-list">${reports.map((report) => `<div class="artifact-row"><span class="artifact-icon">◈</span><div><strong>${esc(report.run_id)}</strong><small>${date(report.created_at)} · ${number(report.summary?.route_count)} routes</small></div><span class="status ok">Result</span></div>`).join("")}</div>` : '<div class="empty">No result Artifacts have been created.</div>'}
-      </section>
-    </div>
-    <p class="micro-note">Storage namespace: ${esc(runFolder)} and ${esc(inputFolder)}. All objects remain private in Core; this application does not publish route datasets.</p>`;
+  const artifacts = [
+    ...inputs.map((item) => ({
+      type: "Source",
+      name: item.name,
+      created: item.created_at,
+      detail: `${number(item.metadata?.size || 0)} bytes`,
+      status: "Stored"
+    })),
+    ...reports.map((report) => ({
+      type: "Result",
+      name: report.workflow || "Route Intelligence report",
+      created: report.created_at,
+      detail: `${number(report.summary?.route_count)} routes · ${shortId(report.run_id)}`,
+      status: "Generated"
+    }))
+  ].sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0));
+
+  view.innerHTML = pageHead("DATA / ARTIFACTS", "Artifacts", "Files used by and produced by your workflows.") + `
+    <section class="panel artifact-register">
+      <div class="panel-head">
+        <div><span class="eyebrow">PRIVATE WORKSPACE STORAGE</span><h2>${number(artifacts.length)} artifacts</h2></div>
+        <button type="button" class="btn secondary small" id="artifact-upload">Add source data</button>
+      </div>
+      ${artifacts.length ? `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>TYPE</th><th>ARTIFACT</th><th>CREATED</th><th>DETAILS</th><th>STATE</th></tr></thead>
+            <tbody>${artifacts.map((item) => `<tr>
+              <td><span class="status">${esc(item.type)}</span></td>
+              <td><strong>${esc(item.name)}</strong></td>
+              <td>${esc(date(item.created))}</td>
+              <td>${esc(item.detail)}</td>
+              <td><span class="status ok">${esc(item.status)}</span></td>
+            </tr>`).join("")}</tbody>
+          </table>
+        </div>` : `
+        <div class="empty artifact-empty">
+          <h3>No artifacts yet</h3>
+          <p>Upload a route dataset or run a workflow to create your first artifact.</p>
+          <button type="button" class="btn" id="artifact-start">Open Route Intelligence</button>
+        </div>`}
+    </section>`;
+  view.querySelector("#artifact-upload")?.addEventListener("click", () => go("routes"));
+  view.querySelector("#artifact-start")?.addEventListener("click", () => go("routes"));
 }
 
 function renderCapabilities(view) {
