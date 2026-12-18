@@ -171,7 +171,6 @@ def analyse_route_network(document: Any, *, run_id: str | None = None, input_sha
     projected: dict[str, Any] = {}
     route_rows: list[dict[str, Any]] = []
     stop_rows: list[dict[str, Any]] = []
-    route_by_id = {route["id"]: route for route in routes}
 
     for route in routes:
         metric_line = transform(transformer.transform, route["geometry"])
