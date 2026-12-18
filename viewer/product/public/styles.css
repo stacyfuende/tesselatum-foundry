@@ -359,55 +359,29 @@ h2{font-size:17px;letter-spacing:-.035em}
 @media(max-width:1100px){.resource-grid{grid-template-columns:1fr 1fr}.project-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.project-overview-card:nth-child(2){border-right:0}.project-overview-card:nth-child(-n+2){border-bottom:1px solid #eaeaea}}
 @media(max-width:760px){.content{padding:22px 15px 42px}.dashboard-heading,.project-page-title{align-items:flex-start;flex-direction:column}.project-card{align-items:flex-start;flex-wrap:wrap}.project-card-meta{margin-left:50px}.resource-grid{grid-template-columns:1fr}.project-heading{align-items:flex-start;flex-direction:column}.project-heading-actions{align-self:flex-end}.project-workflow-panel{align-items:flex-start;flex-direction:column}.project-overview-grid{grid-template-columns:1fr 1fr}.project-overview-card:nth-child(2){border-right:0}.project-overview-card:nth-child(3){border-right:1px solid #eaeaea}.project-overview-card:nth-child(-n+2){border-bottom:1px solid #eaeaea}.project-overview-card:nth-child(3),.project-overview-card:nth-child(4){border-bottom:0}}
 
-/* Authentication: full entry experience, not a bare login card. */
-.auth-screen{min-height:100dvh;height:100dvh;display:grid;grid-template-columns:minmax(420px, .92fr) minmax(480px,1.08fr);background:#fff;overflow:auto}
-.auth-panel{min-height:100dvh;display:flex;flex-direction:column;padding:34px clamp(28px,6vw,92px) 22px}
-.auth-brand{display:flex;align-items:center;gap:11px;font-size:13px;font-weight:800;letter-spacing:-.04em}
-.auth-brand small{display:block;margin-top:4px;font:8px var(--mono);letter-spacing:.14em;color:#8b929a}
-.auth-main{width:100%;max-width:390px;margin:auto;padding:55px 0}
-.auth-main>.eyebrow{color:#888;font-size:9px}
-.auth-main h1{font-size:34px;letter-spacing:-.055em;margin:13px 0 7px;color:#111}
-.auth-subtitle{font-size:13px;color:#777;margin:0 0 30px}
-.auth-google{width:100%;height:43px;display:flex;align-items:center;justify-content:center;gap:12px;border:1px solid #dedede;background:#fff;border-radius:5px;font-size:11px;font-weight:600}
-.auth-google:hover{background:#fafafa;border-color:#bbb}
+
+/* Authentication */
+.vercel-auth-screen{min-height:100dvh;display:grid;place-items:center;padding:24px;background:#fff}
+.vercel-auth-card{width:100%;max-width:360px;margin:auto}
+.vercel-auth-brand{display:flex;align-items:center;justify-content:center;gap:9px;margin:0 auto 38px;color:#111;font-size:13px;font-weight:750;letter-spacing:-.04em;text-decoration:none}
+.vercel-auth-brand .brand-mark{width:22px;height:22px}
+.vercel-auth-card h1{margin:0 0 8px;text-align:center;font-size:22px;line-height:1.25;letter-spacing:-.04em;color:#111}
+.vercel-auth-card>p{margin:0 0 26px;text-align:center;color:#777;font-size:12px}
+.vercel-auth-provider{width:100%;height:40px;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;border:1px solid #dedede;border-radius:6px;color:#171717;font-size:12px;font-weight:550}
+.vercel-auth-provider:hover{background:#fafafa;border-color:#bdbdbd}
 .google-g{font:700 16px Arial;color:#4285f4}
-.auth-or{display:flex;align-items:center;gap:12px;margin:23px 0;color:#999;font:8px var(--mono);letter-spacing:.08em}
-.auth-or:before,.auth-or:after{content:"";height:1px;background:#eaeaea;flex:1}
-.auth-panel .field{display:grid;gap:7px;margin:15px 0}
-.auth-panel .field label{font-size:10px;font-weight:600;color:#333}
-.auth-panel .field input{width:100%;height:42px;border:1px solid #dedede;border-radius:5px;padding:0 12px;font-size:11px;outline:none;background:#fff}
-.auth-panel .field input:focus{border-color:#a5a5a5;box-shadow:0 0 0 3px rgba(214,106,69,.09)}
-.auth-panel .field input::placeholder{color:#aaa}
-.field-label-row{display:flex;align-items:center;justify-content:space-between}
-.text-link{border:0;background:none;padding:0;color:#777;font-size:9px}
-.text-link:hover,.auth-magic:hover{color:var(--rust-dark)}
-.auth-submit{width:100%;height:42px;justify-content:space-between;padding:0 14px;margin-top:8px;font-size:10px}
-.auth-magic{display:block;margin:17px auto 0;border:0;background:none;color:#666;font-size:10px}
-.auth-access-note{margin:28px 0 0;padding-top:16px;border-top:1px solid #eee;color:#929292;font-size:9px;line-height:1.7}
-.auth-message{margin-top:14px;font-size:10px}
-.auth-footer{display:flex;justify-content:space-between;gap:12px;color:#999;font:8px var(--mono);letter-spacing:.07em}
-.auth-aside{position:relative;min-height:100dvh;background:#f7f6f4;border-left:1px solid #eee;padding:35px clamp(28px,5vw,76px);display:flex;flex-direction:column;overflow:hidden}
-.auth-aside:after{content:"";position:absolute;width:560px;height:560px;right:-210px;bottom:-270px;border:1px solid #e8e2dc;border-radius:50%;box-shadow:0 0 0 45px #f7f6f4,0 0 0 46px #e8e2dc,0 0 0 105px #f7f6f4,0 0 0 106px #e8e2dc;pointer-events:none}
-.auth-aside-top{display:flex;align-items:center;gap:10px;color:#777;font:9px var(--mono);letter-spacing:.12em}
-.auth-aside-mark{display:grid;place-items:center;width:28px;height:28px;background:#f3e7e0;color:var(--rust);border-radius:4px;font-size:16px}
-.auth-aside-content{position:relative;z-index:1;width:100%;max-width:560px;margin:auto}
-.auth-aside-kicker{font:8px var(--mono);letter-spacing:.12em;color:#9a7668}
-.auth-aside-content h2{font-size:clamp(28px,3.2vw,44px);line-height:1.12;letter-spacing:-.055em;margin:17px 0 13px;color:#171717}
-.auth-aside-content h2 span{color:var(--rust)}
-.auth-aside-content>p{max-width:420px;font-size:12px;line-height:1.8;color:#777}
-.auth-product-preview{margin-top:38px;background:#fff;border:1px solid #e5e1dd;border-radius:7px;box-shadow:0 18px 50px rgba(40,30,20,.06);padding:17px}
-.preview-topline{display:flex;justify-content:space-between;align-items:center;padding-bottom:13px;border-bottom:1px solid #eee;color:#999;font:8px var(--mono);letter-spacing:.08em}
-.preview-status{display:flex;align-items:center;gap:6px;color:#777}
-.preview-status i{width:6px;height:6px;border-radius:50%;background:#4c9b73}
-.preview-project{display:flex;align-items:center;gap:12px;padding:18px 0}
-.preview-project-icon{width:34px;height:34px;display:grid;place-items:center;background:#f7eee9;color:var(--rust);border-radius:5px}
-.preview-project>span:nth-child(2){display:grid;gap:5px;flex:1}
-.preview-project b{font-size:11px}.preview-project small{font-size:9px;color:#999}
-.preview-arrow{color:#888}
-.preview-grid{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid #eee;padding-top:14px;gap:10px}
-.preview-grid div{display:grid;gap:6px}
-.preview-grid small{font:7px var(--mono);letter-spacing:.07em;color:#999}
-.preview-grid b{font-size:9px;font-weight:600;color:#444}
-.auth-aside-bottom{position:relative;z-index:1;display:flex;justify-content:space-between;gap:12px;color:#999;font:7px var(--mono);letter-spacing:.07em}
-@media(max-width:900px){.auth-screen{grid-template-columns:1fr}.auth-aside{display:none}.auth-panel{padding:26px clamp(22px,8vw,70px) 18px}.auth-main{margin:auto;max-width:410px}}
-@media(max-width:480px){.auth-panel{padding:22px 22px 16px}.auth-main{padding:40px 0}.auth-main h1{font-size:30px}.auth-footer{font-size:7px;flex-direction:column;gap:5px}}
+.vercel-auth-divider{display:flex;align-items:center;gap:12px;margin:20px 0;color:#999;font-size:10px}
+.vercel-auth-divider:before,.vercel-auth-divider:after{content:"";height:1px;background:#eaeaea;flex:1}
+.vercel-auth-field{display:grid;gap:7px;margin:14px 0}
+.vercel-auth-field label{font-size:11px;font-weight:550;color:#333}
+.vercel-auth-field input{width:100%;height:40px;padding:0 11px;border:1px solid #dedede;border-radius:6px;background:#fff;color:#171717;font-size:12px;outline:none}
+.vercel-auth-field input:focus{border-color:#999;box-shadow:0 0 0 2px rgba(0,0,0,.06)}
+.vercel-auth-field input::placeholder{color:#aaa}
+.vercel-auth-field .text-link{font-size:10px;text-decoration:none}
+.vercel-auth-submit{width:100%;height:40px;margin-top:8px;border:1px solid #111;border-radius:6px;background:#111;color:#fff;font-size:12px;font-weight:600}
+.vercel-auth-submit:hover{background:#333}
+.vercel-auth-submit:disabled{opacity:.6;cursor:wait}
+.vercel-auth-magic{display:block;margin:17px auto 0;padding:4px;border:0;background:none;color:#666;font-size:11px}
+.vercel-auth-magic:hover{color:#111}
+.auth-message{margin-top:14px;font-size:11px}
+@media(max-width:480px){.vercel-auth-screen{padding:22px}.vercel-auth-card{max-width:360px}.vercel-auth-brand{margin-bottom:32px}}
