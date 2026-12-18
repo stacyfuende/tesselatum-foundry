@@ -1,8 +1,8 @@
-# Route Intelligence — Product Concept
+# Route Intelligence — First Foundry Application
 
 **Product:** Tessellatum Route Intelligence  
 **Status:** Product direction; module statuses below are explicit.  
-**Purpose:** Define the application as a route-network intelligence workspace, not a generic GIS console.
+**Platform relationship:** Route Intelligence is the first domain application built on Tessellatum Foundry. Its route-specific workflows use shared Foundry artifacts, capabilities, computations, executions and workflows. It is not the definition or limit of the Foundry platform. See `FOUNDRY_PLATFORM_VISION_2027.md`.
 
 ## Product definition
 
