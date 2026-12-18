@@ -126,7 +126,7 @@ const notify = (message, error = false) => {
 
 function showLogin(message = "", isError = false) {
   app.innerHTML = `
-    <main class="vercel-auth-screen">
+    <main class="vercel-auth-screen">\n      <button type="button" class="theme-control" data-theme-control></button>
       <section class="vercel-auth-card">
         <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
         <h1>Log in to Tessellatum</h1>
@@ -184,7 +184,8 @@ function showLogin(message = "", isError = false) {
 }
 function showPasswordRecovery() {
   app.innerHTML = '<main class=login-screen><button type="button" class="theme-control" data-theme-control></button><section class=login-card><div class=brand><span class=brand-mark></span><span>TESSELLATUM<small>FOUNDRY / ACCOUNT SECURITY</small></span></div><p class=eyebrow>ACCOUNT SECURITY</p><h1>Set a new<br>password.</h1><p class=subtitle>Choose a strong password for the Tessellatum owner account.</p><form id=recovery-form><div class=field><label for=new-password>New password</label><input id=new-password type=password minlength=10 autocomplete=new-password required></div><div class=field><label for=confirm-password>Confirm password</label><input id=confirm-password type=password minlength=10 autocomplete=new-password required></div><button class="btn block" type=submit>Update password ↗</button></form><div id=recovery-message></div></section></main>';
-  bindThemeControl();\n  document.getElementById('recovery-form').onsubmit = async (event) => {
+  bindThemeControl();
+  document.getElementById('recovery-form').onsubmit = async (event) => {
     event.preventDefault();
     const password = document.getElementById('new-password').value;
     const confirmation = document.getElementById('confirm-password').value;
@@ -249,7 +250,7 @@ function shell() {
         <header class="topbar">
           <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>FOUNDRY</small></span></div>
           <div class="top-title" id="top-title">Workspace</div>
-          <div class="top-actions">
+          <div class="top-actions">\n            <button type="button" class="theme-control" data-theme-control></button>
             <button class="btn ghost small" id="signout">Sign out</button>
           </div>
         </header>
@@ -258,7 +259,8 @@ function shell() {
       </main>
     </div>`;
 
-  bindThemeControl();\n  const side = document.getElementById("side-nav");
+  bindThemeControl();
+  const side = document.getElementById("side-nav");
   side.innerHTML = nav.map(([key, icon, label]) =>
     `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span class="nav-icon">${icon}</span><span>${label}</span></button>`
   ).join("");
@@ -612,7 +614,8 @@ function showStartupError(error) {
       <p>${esc(error?.message || "Foundry could not initialize.")}</p>
       <button id="retry-startup" type="button" class="vercel-auth-submit">Retry</button>
     </section></main>`;
-  bindThemeControl();\n  document.getElementById("retry-startup").onclick = () => {
+  bindThemeControl();
+  document.getElementById("retry-startup").onclick = () => {
     initializationPromise = null;
     initializeSession(session);
   };
