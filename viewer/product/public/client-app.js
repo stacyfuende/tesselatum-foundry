@@ -134,12 +134,13 @@ const notify = (message, error = false) => {
 
 function showLogin(message = "", isError = false) {
   app.innerHTML = `
-    <main class="vercel-auth-screen">
-      <button type="button" class="theme-control" data-theme-control></button>
-      <section class="vercel-auth-card">
-        <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
-        <h1>Log in to Tessellatum</h1>
-        <p>Continue to your workspace.</p>
+    <main class="auth-shell">
+      <section class="auth-visual">
+        <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / SPATIAL PLATFORM</small></span></a>
+        <div class="auth-visual-copy"><p class="eyebrow">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</p><h1>Spatial work.<br><em>Connected.</em></h1><p>Bring data, methods and execution together. Build spatial systems on a foundation you can inspect, reproduce and extend.</p></div>
+        <div class="auth-visual-foot"><span>FOUNDRY / 01</span><span>DATA → METHODS → EXECUTION</span></div><div class="auth-grid-mark" aria-hidden="true"></div>
+      </section><section class="auth-panel"><button type="button" class="theme-control" data-theme-control></button><section class="vercel-auth-card">
+        <div class="auth-card-kicker">OWNER WORKSPACE / SECURE ACCESS</div><h2>Welcome back.</h2><p>Sign in to continue to Foundry.</p>
         <button id="google" type="button" class="vercel-auth-provider"><span class="google-g">G</span>Continue with Google</button>
         <div class="vercel-auth-divider"><span>OR</span></div>
         <form id="login-form">
@@ -149,7 +150,8 @@ function showLogin(message = "", isError = false) {
         </form>
         <button id="email-link" type="button" class="vercel-auth-magic">Email me a sign-in link</button>
         <div id="login-message" class="notice auth-message ${message ? (isError ? "" : "ok") : "hidden"}">${esc(message)}</div>
-      </section>
+        <div class="auth-card-foot">PRIVATE BY DESIGN <span>·</span> TESSELLATUM FOUNDRY</div>
+      </section></section>
     </main>`
   bindThemeControl();
 
@@ -251,13 +253,14 @@ function shell() {
   app.innerHTML = `
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>SPATIAL PLATFORM</small></span></a>
-        <nav class="nav" id="side-nav"></nav>
-        <div class="sidebar-spacer"></div>
+        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a>
+        <div class="sidebar-context"><span>SPATIAL DEVELOPER PLATFORM</span><span class="sidebar-context-rule"></span></div>
+        <nav class="nav" id="side-nav"></nav><div class="sidebar-spacer"></div>
+        <div class="sidebar-foot"><span>UNIFIED INFRASTRUCTURE</span><br>FOR SPATIAL DATA<br><small>FOUNDRY / 2027</small></div>
       </aside>
       <main class="main">
         <header class="topbar">
-          <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>SPATIAL PLATFORM</small></span></div>
+          <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>FOUNDRY</small></span></div>
           <div class="top-title" id="top-title">Workspace</div>
           <div class="top-actions">
             <button type="button" class="theme-control" data-theme-control></button>
