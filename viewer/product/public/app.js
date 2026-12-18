@@ -87,11 +87,15 @@ if (window.matchMedia) {
 
 const nav = [
   ["overview", "⌂", "Overview", "Workspace"],
-  ["routes", "▦", "Projects", "Workspace"],
-  ["runs", "↗", "Deployments", "Activity"],
-  ["artifacts", "▤", "Storage", "Resources"],
-  ["capabilities", "◇", "Compute", "Build"],
-  ["recipes", "≋", "Workflows", "Build"]
+  ["routes", "⌁", "Routes", "Network"],
+  ["stops", "◎", "Stops", "Network"],
+  ["corridors", "↔", "Corridors", "Network"],
+  ["evidence", "▤", "Evidence", "Intelligence"],
+  ["reconstruction", "⌘", "Reconstruction", "Intelligence"],
+  ["analyses", "◫", "Analyses", "Intelligence"],
+  ["scenarios", "◇", "Scenarios", "Intelligence"],
+  ["runs", "↗", "Runs", "Operations"],
+  ["artifacts", "▧", "Data", "Operations"]
 ];
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -268,13 +272,13 @@ function shell() {
   });
    const mobilePages = nav;
   document.getElementById("mobile-nav").innerHTML = mobilePages.map(([key, icon, label]) =>
-    `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span>${icon}</span><small>${label === "Route Intelligence" ? "Routes" : label}</small></button>`
+    `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span>${icon}</span><small>${label}</small></button>`
   ).join("");
   document.getElementById("mobile-nav").querySelectorAll("[data-page]").forEach((button) => {
     button.onclick = () => go(button.dataset.page);
   });
   document.getElementById("signout").onclick = () => sb.auth.signOut();
-  document.getElementById("top-title").innerHTML = '<span>Workspace</span><b>/</b>' + esc(nav.find((item) => item[0] === active)?.[2] || "Overview");
+  document.getElementById("top-title").innerHTML = '<span>Route Intelligence</span><b>/</b>' + esc(nav.find((item) => item[0] === active)?.[2] || "Overview");
 }
 
 async function go(page) {
