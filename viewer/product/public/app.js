@@ -176,7 +176,7 @@ function shell() {
           <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>FOUNDRY</small></span></div>
           <div class="top-title" id="top-title">SPATIAL INTELLIGENCE / WORKSPACE</div>
           <div class="top-actions">
-            <span class="connection ${runtime.configured ? "online" : "offline"}"><i></i>${runtime.configured ? "SANDBOX READY" : "RUNTIME NOT CONFIGURED"}</span>
+            <span class="connection ${runtime.configured ? "online" : "offline"}"><i></i>${runtime.configured ? "RUNTIME CONFIGURED" : "RUNTIME NOT CONFIGURED"}</span>
             <span class="user-email">${esc(user.email)}</span>
             <button class="btn ghost small" id="signout">Sign out ↗</button>
           </div>
