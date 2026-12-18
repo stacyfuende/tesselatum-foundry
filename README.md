@@ -28,25 +28,60 @@ The repository follows a contracts-first implementation sequence. The first mile
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
 
-## Near-term product focus — 18 December 2026
+## Foundry's role — the Tessellatum brain
 
-Foundry is the reusable spatial-computation engine behind real workflows; it is not a second end-user product or a general-purpose GIS application. The first focused vertical is **gazetted public-transport route reconstruction**: turn route descriptions and fragmented evidence into reviewable, traceable spatial outputs, then make those outputs usable by RouteTool.
+Foundry is the intelligence and computation substrate of Tessellatum. It is not merely a GIS engine, a route-reconstruction service, or a collection of spatial algorithms. Its purpose is to give Tessellatum a coherent way to **observe, understand, reason about, plan, execute, validate, and learn from spatial systems**.
 
-### The next proof sequence
+The brain is built from explicit, inspectable components rather than one opaque model:
 
-1. **Contract and service reliability:** keep the canonical parse, reconstruct and waypoint contracts stable; verify authentication, request validation, errors, provenance and reproducible outputs.
-2. **One end-to-end reconstruction:** use a bounded, permission-safe sample; preserve source text and evidence; produce candidate geometry/waypoints with explicit uncertainty and human review. Do not present reconstructed routes as authoritative until checked against independent evidence.
-3. **RouteTool integration:** pass accepted outputs through a documented interface and demonstrate the complete operator workflow. The value is a dependable route-data workflow, not another standalone demo.
-4. **Operational acceptance:** test repeatability, failure handling, performance, deployment security, logs and handover before treating the service as production-ready.
+1. **Observe:** connect to permitted data, documents, services, sensors and external evidence; retain source, time, licence and provenance.
+2. **Understand:** resolve spatial entities and their relationships across geometry, networks, time, operations and context.
+3. **Reason:** combine domain rules, statistical and computational methods, models and evidence while exposing assumptions and uncertainty.
+4. **Plan:** translate an objective into a reviewable, versioned Recipe with declared inputs, dependencies, methods and outputs.
+5. **Execute:** dispatch work to the most suitable conformance-tested capability and engine.
+6. **Critique:** independently test outputs, methodological suitability, provenance, rights and declared quality requirements.
+7. **Learn:** preserve results, decisions, feedback and reusable knowledge so later work starts from accumulated evidence rather than from zero.
+
+Language models may help interpret intent, retrieve context and propose plans. They do not replace explicit contracts, deterministic execution, independent validation or human approval where decisions carry material consequences.
+
+## Near-term product focus — Route Intelligence
+
+**The first applied intelligence domain is route intelligence.** Foundry should build a coherent understanding of route networks as living spatial systems—not simply produce lines on a map.
+
+The near-term route-intelligence layer is concerned with:
+
+- **Network understanding:** routes, stops, segments, junctions, connectivity, directionality, transfer relationships and network structure.
+- **Service understanding:** route variants, service patterns, operating context, coverage, service gaps and change over time where evidence is available.
+- **Spatial analysis:** network measures, accessibility, catchments, connectivity, proximity, constraints and scenario comparisons.
+- **Evidence and change:** source provenance, freshness, conflicting assertions, observed changes and confidence/verification state.
+- **Decision support:** explainable answers to operational and planning questions, with the underlying evidence, assumptions, methods and limitations visible.
+- **Reusable computation:** versioned capabilities and Recipes that can be composed by RouteTool and other Tessellatum applications.
+
+Route reconstruction from gazetted descriptions is one ingestion capability in this system. **The gazette reconstruction build phase is closed; it is not the near-term roadmap.** Maintain the existing capability and address it only when a specific defect blocks route intelligence. Do not spend further cycles polishing its endpoints or building another reconstruction demo.
+
+### First route-intelligence proof
+
+Build one evidence-backed route intelligence workflow that can ingest an existing route/network dataset, represent its entities and relationships, calculate useful network measures, expose data-quality and evidence limitations, and answer a defined operational question with a reproducible result. Start with data already available or a bounded, rights-cleared fixture. Do not trigger large-area downloads or paid API use without a concrete need.
+
+The first proof should demonstrate:
+1. a route/network knowledge model with explicit identifiers and provenance;
+2. a reproducible network-analysis Recipe using existing Foundry contracts and capabilities where they fit;
+3. independent validation of the analytical outputs and declared limitations;
+4. a decision-ready result that a human can inspect and use;
+5. a documented interface through which RouteTool or another application can consume the result.
+
+The immediate objective is a useful intelligence capability, not a broad agent platform, an unrelated new product, or a rewrite of the existing contracts-first foundation.
 
 ### Explicitly deferred
 
-- New raster capabilities and additional analytical operations that are not required by the route-reconstruction workflow.
-- Parallel Recipe scheduling, broad SDK expansion and general platform features without a demonstrated consumer.
-- Large-area Overpass downloads or uncontrolled routing/API consumption.
-- Rewriting the contracts-first architecture or duplicating route logic inside RouteTool.
+- General-purpose autonomous agents and opaque model-led execution.
+- Broad raster, 3D, temporal and point-cloud expansion without a route-intelligence requirement.
+- Parallel scheduling, large SDK expansion and multi-tenant federation without a demonstrated consumer.
+- New route-reconstruction features beyond maintenance.
+- Large-area Overpass downloads and uncontrolled external API consumption.
+- Rewriting working contracts, registries, execution services or conformance tests.
 
-Preserve the existing contracts, decision records, conformance tests and working implementations. Extend only where the end-to-end workflow exposes a measured gap. Foundry's progress is measured by validated, reusable outputs consumed by a real application—not by the number of capabilities or architecture documents added.
+Preserve existing contracts, implementations, decision records and tests. Grow the brain by connecting reusable capabilities to evidence and useful intelligence—not by accumulating disconnected features.
 
 ## Python SDK
 
