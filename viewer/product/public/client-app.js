@@ -339,7 +339,7 @@ function renderOverview(view) {
       </section>
       <section class="dashboard-section dashboard-activity">
         <div class="section-heading"><h2>Recent deployments</h2><button class="text-action" id="view-runs">View all</button></div>
-        <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>RUN</th><th>STATUS</th><th>CREATED</th></tr></thead><tbody id="recent-activity-body">
+        <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>DEPLOYMENT</th><th>STATUS</th><th>CREATED</th></tr></thead><tbody id="recent-activity-body">
           <tr><td colspan="3" class="table-empty">Loading recent activity…</td></tr>
         </tbody></table></div>
       </section>
@@ -374,14 +374,14 @@ function renderOverview(view) {
 function renderRouteWorkspace(view) {
   view.innerHTML = `
     <div class="project-heading"><div class="project-breadcrumb"><span class="project-avatar">◈</span><span>Projects</span><b>/</b><strong>Route Intelligence</strong></div><div class="project-heading-actions"><span class="status">Private</span></div></div>
-    <nav class="project-tabs" aria-label="Project navigation"><button class="selected" type="button">Overview</button><button type="button" id="project-runs">Runs</button><button type="button" id="project-artifacts">Artifacts</button><button type="button" id="project-settings">Settings</button></nav>
-    <div class="project-page-title"><div><h1>Route Intelligence</h1><p class="subtitle">Analyse route geometry and stop alignment.</p></div><span class="status ok">Ready</span></div>
-    <section class="project-overview-grid"><article class="project-overview-card"><span class="eyebrow">TYPE</span><strong>Spatial analysis</strong><small>Route network baseline</small></article><article class="project-overview-card"><span class="eyebrow">RUNTIME</span><strong>Isolated sandbox</strong></article><article class="project-overview-card"><span class="eyebrow">DATA</span><strong>GeoJSON / RouteTool JSON</strong><small>Private Core storage</small></article><article class="project-overview-card"><span class="eyebrow">RUNTIME</span><strong>${runtime.configured ? "Configured" : "Not configured"}</strong><small>${runtime.configured ? "Ready for analysis" : "Analysis is currently disabled"}</small></article></section>
+    <nav class="project-tabs" aria-label="Project navigation"><button class="selected" type="button">Overview</button><button type="button" id="project-runs">Deployments</button><button type="button" id="project-artifacts">Artifacts</button><button type="button" id="project-settings">Settings</button></nav>
+    <div class="project-page-title"><div><h1>Route Intelligence</h1><p class="subtitle">Analyse route geometry and stop alignment.</p></div><span class="status ${runtime.configured ? "ok" : "pending"}">${runtime.configured ? "Ready" : "Unavailable"}</span></div>
+    <section class="project-overview-grid"><article class="project-overview-card"><span class="eyebrow">TYPE</span><strong>Spatial analysis</strong></article><article class="project-overview-card"><span class="eyebrow">RUNTIME</span><strong>Isolated sandbox</strong></article><article class="project-overview-card"><span class="eyebrow">INPUT</span><strong>GeoJSON / RouteTool JSON</strong></article></section>
     <section class="project-workflow-panel"><div><div class="eyebrow">NEW DEPLOYMENT</div><h2>Run analysis</h2><p>Upload a route dataset to validate and analyse it.</p></div><button class="btn" id="scroll-to-upload">New deployment</button></section>
     <div class="project-subsection"><div class="section-heading"><div><h2>Source</h2></div></div><div class="panel project-source-panel"><div class="panel-body">
       <div class="upload-zone" id="upload-zone"><div class="upload-mark">↥</div><strong>Select a dataset</strong><p>GeoJSON or RouteTool JSON · Up to 5 MB</p><input type="file" id="route-file" accept=".json,.geojson,application/json,application/geo+json"><label class="btn secondary" for="route-file">Choose file</label><div id="file-summary" class="file-summary">No file selected</div></div>
       <div class="run-actions"><div><span class="mono">EXECUTION</span><p>Isolated run · Network access disabled</p></div><button class="btn" id="run-analysis" disabled>Run analysis</button></div>
-      ${runtime.configured ? "" : '<div class="notice">The runtime snapshot is not connected to this deployment. Analysis remains disabled until the isolated Foundry runtime is configured.</div>'}
+      ${runtime.configured ? "" : '<div class="notice">Runtime unavailable. Analysis is disabled.</div>'}
     </div></div></div><div id="report-host"></div>`;
   view.querySelector("#project-runs").onclick = () => go("runs");
   view.querySelector("#project-artifacts").onclick = () => go("artifacts");
