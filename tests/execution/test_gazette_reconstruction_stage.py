@@ -136,14 +136,24 @@ def _fixture(foundry):
         "entries": [
             {"entry_id": "terminal-origin", "role": "origin", "sequence": None,
              "status": "selected", "selected_source_id": "place/1",
-             "candidates": [{"source_id": "place/1", "coordinates": [36.8, -1.3],
+             "candidates": [{"source_id": "place/1", "name": "Kikuyu Town", "coordinates": [36.8, -1.3],
+                             "source_record": {"source": "County gazetteer", "source_version": "2026-01",
+                                               "licence": "CC-BY-4.0", "source_uri": "https://example.org/kikuyu",
+                                               "attribution": "County Government"},
+                             "gazetteer_artifact": {"artifact_id": "gazetteer", "version": "1.0.0",
+                                                    "checksum": "sha256:test"},
                              "anchor_approved": True, "max_snap_distance_m": 50,
-                             "review": {"reviewer": "reviewer-1"}}]},
+                             "review": {"reviewer": "reviewer-1", "rationale": "Verified terminal"}}]},
             {"entry_id": "terminal-destination", "role": "destination", "sequence": None,
              "status": "selected", "selected_source_id": "place/2",
-             "candidates": [{"source_id": "place/2", "coordinates": [36.9, -1.2],
+             "candidates": [{"source_id": "place/2", "name": "Eastleigh Section 3", "coordinates": [36.9, -1.2],
+                             "source_record": {"source": "County gazetteer", "source_version": "2026-01",
+                                               "licence": "CC-BY-4.0", "source_uri": "https://example.org/eastleigh",
+                                               "attribution": "County Government"},
+                             "gazetteer_artifact": {"artifact_id": "gazetteer", "version": "1.0.0",
+                                                    "checksum": "sha256:test"},
                              "anchor_approved": True, "max_snap_distance_m": 50,
-                             "review": {"reviewer": "reviewer-1"}}]},
+                             "review": {"reviewer": "reviewer-1", "rationale": "Verified terminal"}}]},
         ],
         "status": "place_anchors_approved",
         "geometry_constraint_status": "approved_terminal_only",
@@ -572,6 +582,11 @@ def test_unresolved_gazette_place_instruction_survives_reconstruction_and_final_
     candidate_ref = checkpoint["candidate_artifact"]
     candidate_record = foundry.get_artifact(candidate_ref["artifact_id"], candidate_ref["version"])
     candidate_document = json.loads(foundry.read_artifact(candidate_record))
+    place_lineage = candidate_document["metadata"]["gazette_place_anchor_lineage"]
+    assert place_lineage["gazetteer_artifact"]["artifact_id"] == "gazetteer"
+    assert place_lineage["approved_terminal_anchors"]["origin"]["name"] == "Kikuyu Town"
+    assert place_lineage["approved_terminal_anchors"]["origin"]["source_record"]["source"] == "County gazetteer"
+    assert place_lineage["approved_terminal_anchors"]["origin"]["review"]["rationale"] == "Verified terminal"
     ledger = candidate_document["metadata"]["gazette_source_instruction_ledger"]
     assert [item["source_text"] for item in ledger] == [
         instruction["source_text"]
