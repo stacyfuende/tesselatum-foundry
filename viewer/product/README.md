@@ -1,6 +1,14 @@
-# Foundry application
+# Foundry public prototype and workspace
 
-Private Tessellatum Foundry workspace. The Vercel project `foundry-product-viewer` serves this directory as its project root.
+The Vercel project `foundry-product-viewer` serves this directory as its project root. `/` is the public Foundry product surface; `/workspace.html` is the separate owner-only development workspace. The public surface includes a browser-local GeoJSON inspector and does not require Supabase authentication.
+
+## Public and private surfaces
+
+- Public landing and platform overview at `/`.
+- Browser-local GeoJSON inspector at `/` (no file upload, persistence or account required).
+- Owner-only workspace at `/workspace.html`.
+- Public account registration, multi-tenant workspaces and anonymous compute are not enabled.
+- The public inspector is not the Route Intelligence execution workflow; it performs local structural and coordinate inspection only.
 
 ## What is operational
 
@@ -64,4 +72,4 @@ The PostGIS and Docker-worker conformance tests remain conditional on their corr
 
 ## Deployment
 
-The project is `foundry-product-viewer`, with project root `viewer/product`. Configure `FOUNDRY_RUNTIME_SNAPSHOT_ID` as a server-side Production and Preview environment variable after creating and verifying the runtime snapshot. Do not expose the snapshot identifier in client-side code. The `/api/health` endpoint reports whether the server-side snapshot is configured without returning its value.
+The project is `foundry-product-viewer`, with project root `viewer/product`. The public entry point is `public/index.html`; the owner-only app is `public/workspace.html`. Configure `FOUNDRY_RUNTIME_SNAPSHOT_ID` as a server-side Production and Preview environment variable after creating and verifying the runtime snapshot. Do not expose the snapshot identifier in client-side code. The `/api/health` endpoint reports whether the server-side snapshot is configured without returning its value.

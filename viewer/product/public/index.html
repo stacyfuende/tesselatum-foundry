@@ -4,16 +4,105 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#090a09">
-  <meta name="robots" content="noindex,nofollow">
-  <meta name="description" content="Private Tessellatum Foundry spatial intelligence workspace.">
-  <title>Tessellatum / Foundry</title>
+  <meta name="description" content="Tessellatum Foundry — shared infrastructure for spatial data, reusable capabilities and reproducible spatial computation.">
+  <meta property="og:title" content="Tessellatum Foundry">
+  <meta property="og:description" content="Build spatial systems on shared infrastructure.">
+  <meta property="og:type" content="website">
+  <title>Tessellatum Foundry — Spatial infrastructure</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/landing.css">
 </head>
 <body>
-  <div id="app"><div class="initial-loader" aria-label="Loading"></div></div>
-  <script type="module" src="/app.js"></script>
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="Tessellatum Foundry home"><span class="mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="#platform">Platform</a><a href="#capabilities">Capabilities</a><a href="#applications">Applications</a><a href="#try">Try Foundry</a>
+    </nav>
+    <a class="header-action" href="/workspace.html">Workspace <span>↗</span></a>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="hero-topline"><span>SPATIAL COMPUTE PLATFORM</span><span>PROTOTYPE / 2026—2028</span></div>
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">T E S S E L L A T U M&nbsp; / &nbsp;F O U N D R Y</p>
+          <h1>Build spatial<br>systems on<br><em>shared</em> infrastructure.</h1>
+          <p class="hero-description">A platform for versioned spatial data, reusable capabilities and reproducible computation. Build once. Use across applications.</p>
+          <div class="hero-actions"><a class="button primary" href="#try">Try the GeoJSON inspector <span>↗</span></a><a class="button secondary" href="#platform">Explore the platform</a></div>
+        </div>
+        <div class="hero-graphic" aria-label="Spatial computation flow diagram">
+          <div class="graphic-caption"><span>FOUNDRY / EXECUTION MODEL</span><span>01—05</span></div>
+          <div class="flow-node"><i>01</i><span><b>ARTIFACTS</b><small>Versioned spatial data</small></span><strong>▧</strong></div>
+          <div class="flow-link"><span></span></div>
+          <div class="flow-node"><i>02</i><span><b>CAPABILITIES</b><small>Reusable operations</small></span><strong>◇</strong></div>
+          <div class="flow-link"><span></span></div>
+          <div class="flow-node"><i>03</i><span><b>COMPUTATIONS</b><small>Declared spatial work</small></span><strong>⌘</strong></div>
+          <div class="flow-link"><span></span></div>
+          <div class="flow-node"><i>04</i><span><b>WORKFLOWS</b><small>Connected processes</small></span><strong>≋</strong></div>
+          <div class="flow-link"><span></span></div>
+          <div class="flow-node active"><i>05</i><span><b>EXECUTIONS</b><small>Validated, traceable runs</small></span><strong>↗</strong></div>
+          <div class="graphic-foot"><span>INPUT → METHOD → OUTPUT</span><span>PROVENANCE THROUGHOUT</span></div>
+        </div>
+      </div>
+      <div class="hero-bottom"><span>UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</span><span>BUILT BY TESSELLATUM INC.</span></div>
+    </section>
+
+    <section class="section platform-section" id="platform">
+      <div class="section-intro"><p class="eyebrow">01 / PLATFORM</p><h2>One foundation.<br>Many spatial applications.</h2></div>
+      <div class="platform-copy"><p>Foundry separates spatial data, operation contracts and execution from the applications that use them. A route-network workflow and an Earth-observation workflow should be able to share the same underlying infrastructure without becoming the same product.</p><p>The platform is being built around explicit contracts, immutable inputs, isolated execution and outputs that can be inspected and reproduced.</p></div>
+      <div class="platform-principles">
+        <article><span>01</span><h3>Declare</h3><p>Describe data, operations, inputs and outputs before execution.</p></article>
+        <article><span>02</span><h3>Compose</h3><p>Connect versioned capabilities into repeatable workflows.</p></article>
+        <article><span>03</span><h3>Execute</h3><p>Run spatial work in controlled environments with explicit limits.</p></article>
+        <article><span>04</span><h3>Verify</h3><p>Keep validation, provenance and methodological limits visible.</p></article>
+      </div>
+    </section>
+
+    <section class="section capability-section" id="capabilities">
+      <div class="section-heading"><div><p class="eyebrow">02 / PLATFORM RESOURCES</p><h2>Core building blocks.</h2></div><span class="section-note">THE PLATFORM MODEL</span></div>
+      <div class="resource-list">
+        <article><span class="resource-no">01</span><div><h3>Artifacts</h3><p>Spatial datasets and generated outputs, identified by immutable versions, checksums, metadata and rights.</p></div><span class="resource-state implemented">CONTRACT FOUNDATION</span></article>
+        <article><span class="resource-no">02</span><div><h3>Capabilities</h3><p>Versioned operation contracts with declared inputs, parameters, outputs and validation expectations.</p></div><span class="resource-state implemented">CONTRACT FOUNDATION</span></article>
+        <article><span class="resource-no">03</span><div><h3>Computations</h3><p>Declared units of work that bind capabilities to data, parameters and output contracts.</p></div><span class="resource-state building">IN DEVELOPMENT</span></article>
+        <article><span class="resource-no">04</span><div><h3>Workflows</h3><p>Composable, versioned processes that connect computations and preserve dependency lineage.</p></div><span class="resource-state building">IN DEVELOPMENT</span></article>
+        <article><span class="resource-no">05</span><div><h3>Executions</h3><p>Isolated run attempts with resolved inputs, runtime details, validation results and output artifacts.</p></div><span class="resource-state prototype">EARLY IMPLEMENTATION</span></article>
+      </div>
+      <p class="section-footnote">Status labels describe the current prototype, not a promise of general availability.</p>
+    </section>
+
+    <section class="section applications-section" id="applications">
+      <div class="section-heading"><div><p class="eyebrow">03 / APPLICATIONS</p><h2>Domain products, on one foundation.</h2></div><span class="section-note">APPLICATION LAYER</span></div>
+      <div class="application-card">
+        <div class="application-number">APPLICATION / 01</div><div class="application-main"><h3>Route Intelligence</h3><p>Turn fragmented route information into a traceable, reviewable picture of a transport network. Import route geometry, inspect evidence and run a network baseline.</p><div class="application-tags"><span>NETWORK DATA</span><span>RECONSTRUCTION</span><span>SPATIAL ANALYSIS</span></div></div>
+        <div class="application-action"><span class="resource-state prototype">FIRST APPLICATION</span><a href="/workspace.html">Open workspace ↗</a></div>
+      </div>
+      <div class="future-apps"><span>FUTURE APPLICATION AREAS</span><p>Earth Observation <i>·</i> Environmental Intelligence <i>·</i> Infrastructure Intelligence <i>·</i> Spatial Data Operations</p><small>These are product directions, not currently shipped applications.</small></div>
+    </section>
+
+    <section class="section try-section" id="try">
+      <div class="try-heading"><p class="eyebrow">04 / PUBLIC PREVIEW</p><h2>Bring a dataset.<br>Inspect its geometry.</h2><p>Try the first public-facing Foundry utility. Select a GeoJSON file and inspect its line features, coordinates, extent and basic validity. Processing happens in this browser; your file is not uploaded.</p><div class="local-note"><span></span> LOCAL PROCESSING / NO UPLOAD / NO ACCOUNT REQUIRED</div></div>
+      <div class="inspector">
+        <div class="inspector-head"><div><span class="eyebrow">GEOJSON / INSPECTOR</span><h3>Dataset inspection</h3></div><span class="resource-state implemented">PUBLIC PREVIEW</span></div>
+        <label class="drop-zone" id="drop-zone" for="geojson-file"><span class="upload-symbol">↥</span><strong>Drop a GeoJSON file here</strong><small>or choose a file from your device · up to 5 MB</small><span class="button secondary">Choose file</span><input id="geojson-file" type="file" accept=".json,.geojson,application/geo+json,application/json"></label>
+        <div class="inspector-message" id="inspector-message" role="status">Accepts a GeoJSON FeatureCollection or Feature. LineString and MultiLineString features are inspected.</div>
+        <div class="inspection-results hidden" id="inspection-results">
+          <div class="result-top"><div><span class="eyebrow">INSPECTION RESULT</span><strong id="result-name">—</strong></div><button class="reset-button" id="reset-inspection" type="button">Clear</button></div>
+          <div class="result-metrics" id="result-metrics"></div>
+          <div class="preview-grid"><div class="geometry-preview"><div class="mini-label">GEOMETRY PREVIEW / WGS84</div><svg id="geometry-svg" viewBox="0 0 600 360" role="img" aria-label="Uploaded line geometry preview"></svg><div class="preview-legend"><span><i></i>Line features</span><span>Local preview only</span></div></div><div class="bounds-panel" id="bounds-panel"></div></div>
+          <div class="feature-table-wrap"><table class="feature-table"><thead><tr><th>FEATURE</th><th>GEOMETRY</th><th>VERTICES</th><th>EST. LENGTH</th><th>CHECK</th></tr></thead><tbody id="feature-rows"></tbody></table></div>
+          <div class="result-disclaimer">This is a structural and coordinate inspection, not a full topology, network, CRS transformation or transport-service validation. No data has been saved to Foundry.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="closing">
+      <p class="eyebrow">TESSELLATUM / FOUNDRY</p><h2>Spatial work,<br><em>made composable.</em></h2><a href="/workspace.html" class="button primary">Workspace sign in <span>↗</span></a>
+      <div class="closing-foot"><span>FOUNDRY / PROTOTYPE</span><span>© TESSELLATUM</span></div>
+    </section>
+  </main>
+  <footer class="site-footer"><a class="wordmark" href="/"><span class="mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a><span>UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</span><a href="/workspace.html">Owner workspace ↗</a></footer>
+  <script src="/landing.js" defer></script>
 </body>
 </html>
