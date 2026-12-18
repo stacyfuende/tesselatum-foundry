@@ -516,3 +516,96 @@ h2{font-size:17px;letter-spacing:-.035em}
 :root[data-theme="dark"] .toast{background:#222;color:#eee;border-color:#444}
 :root[data-theme="dark"] .project-table-icon,:root[data-theme="dark"] .project-avatar,:root[data-theme="dark"] .artifact-icon,:root[data-theme="dark"] .resource-icon{background:#252525;color:#ddd}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark}}
+
+
+/* Foundry workspace: compact, Vercel-style application chrome. */
+.app-shell{grid-template-columns:240px minmax(0,1fr);background:var(--bg)}
+.sidebar{padding:18px 12px 14px;background:var(--surface)}
+.brand{padding:5px 10px 18px;font-size:14px;letter-spacing:-.045em}
+.brand-mark{width:22px;height:22px}
+.nav-group{display:grid;gap:3px}
+.nav-label{padding:22px 10px 7px;font:600 10px var(--sans);letter-spacing:0;color:#8b929c;text-transform:none}
+.nav button{min-height:36px;padding:8px 10px;border-radius:6px;font-size:13px;font-weight:500;gap:10px}
+.nav button.active{background:color-mix(in srgb,var(--rust) 9%,var(--surface));border-color:transparent;color:var(--rust-dark)}
+.nav .nav-icon{font-size:15px;width:17px}
+.topbar{height:56px;padding:0 28px;background:var(--surface)}
+.top-title{font:500 12px var(--sans);letter-spacing:0;text-transform:none;color:var(--soft);display:flex;align-items:center;gap:10px}
+.top-title b{font-weight:400;color:#a1a7af}
+.top-actions{gap:10px}
+.content{max-width:1320px;padding:30px 32px 56px}
+.page-head{margin-bottom:22px;align-items:center}
+.page-head .eyebrow{font-size:10px;letter-spacing:.04em;text-transform:none;color:var(--muted)}
+h1{font-size:28px;letter-spacing:-.045em;line-height:1.2;margin:5px 0 6px;font-weight:650}
+h2{font-size:17px;letter-spacing:-.025em;margin:0 0 7px;font-weight:620}
+h3{font-size:13px}
+.subtitle{font-size:13px;line-height:1.55;color:var(--muted);max-width:680px}
+.dashboard-heading{margin:0 0 24px}
+.dashboard-heading h1{font-size:24px}
+.dashboard-layout{gap:22px;grid-template-columns:minmax(0,1.15fr) minmax(340px,.85fr)}
+.dashboard-section,.panel,.project-overview-card,.project-workflow-panel,.capability-card{border-radius:7px;box-shadow:none}
+.dashboard-section{border:1px solid var(--line);background:var(--surface);min-width:0;overflow:hidden}
+.section-heading{padding:15px 17px;border-bottom:1px solid var(--line)}
+.section-heading h2{font-size:14px;margin:0}
+.dashboard-table th,.dashboard-table td{padding:12px 15px}
+.panel{margin-top:14px}
+.panel-head{padding:14px 17px;border-color:var(--line)}
+.panel-head h2{font-size:16px;margin:3px 0 0}
+.panel-body{padding:17px}
+.project-heading{padding-bottom:12px}
+.project-tabs{gap:20px;border-bottom:1px solid var(--line)}
+.project-tabs button{padding:11px 2px;font-size:12px}
+.project-page-title{margin:24px 0 18px;align-items:center}
+.project-page-title h1{font-size:26px}
+.project-overview-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.project-overview-card{padding:15px 16px;min-height:82px}
+.project-overview-card .eyebrow{font-size:9px}
+.project-overview-card strong{font-size:13px;margin-top:9px}
+.project-workflow-panel{padding:18px 20px;margin:18px 0}
+.project-workflow-panel h2{font-size:17px}
+.project-workflow-panel p{font-size:12px;line-height:1.5;margin:5px 0 0}
+.project-subsection{margin-top:20px}
+.upload-zone{padding:24px 16px}
+.upload-zone p{font-size:12px;line-height:1.5;margin:6px 0 14px}
+.run-actions{padding-top:14px;margin-top:14px}
+.run-actions p{font-size:11px;line-height:1.4}
+.btn{font:500 12px var(--sans);letter-spacing:0;text-transform:none;border-radius:6px;min-height:34px;padding:8px 13px}
+.btn.small{font-size:11px;min-height:30px}
+.status{font:500 10px var(--sans);letter-spacing:0;text-transform:none;border-radius:5px;padding:4px 7px}
+.metric{border-radius:7px;box-shadow:none;padding:15px;min-height:94px}
+.metric-value{font-size:25px;margin:8px 0 2px}
+.metric-label,.metric-note{font-family:var(--sans);font-size:11px;letter-spacing:0;text-transform:none}
+.table-wrap,.dashboard-table-wrap{overflow-x:auto}
+.empty{padding:26px 18px}
+.empty h3{font-size:14px}
+.empty p{font-size:12px;line-height:1.5}
+.theme-control{font:500 11px var(--sans);border-radius:6px}
+@media(max-width:900px){.app-shell{grid-template-columns:210px minmax(0,1fr)}.content{padding:24px 22px 48px}.dashboard-layout{grid-template-columns:minmax(0,1fr)} }
+@media(max-width:760px),(max-device-width:760px){
+ .app-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:56px 48px minmax(0,1fr)}
+ .sidebar{display:none}
+ .main{grid-column:1;grid-row:1/4;width:100%;min-width:0}
+ .topbar{grid-row:1;height:56px;padding:0 14px}
+ .mobile-brand{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:650}
+ .mobile-brand .brand-mark{width:19px;height:19px}
+ .mobile-brand small{display:block;font:8px var(--mono);color:var(--muted);letter-spacing:.08em}
+ .top-title{display:none}
+ .top-actions{gap:7px}
+ .mobile-nav{grid-row:2;display:flex;gap:4px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--surface);scrollbar-width:none}
+ .mobile-nav::-webkit-scrollbar{display:none}
+ .mobile-nav button{flex:0 0 auto;min-width:65px;padding:5px 9px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--muted);font-size:11px}
+ .mobile-nav button.active{background:color-mix(in srgb,var(--rust) 9%,var(--surface));border-color:color-mix(in srgb,var(--rust) 20%,var(--line));color:var(--rust-dark)}
+ .main-scroll{grid-row:3;width:100%;min-width:0}
+ .content{width:100%;max-width:none;padding:22px 16px 42px}
+ .page-head{margin-bottom:18px}
+ h1{font-size:25px}
+ .dashboard-heading h1{font-size:23px}
+ .project-page-title{margin:18px 0 14px}
+ .project-page-title h1{font-size:24px}
+ .project-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .project-overview-card{padding:12px;min-height:70px}
+ .project-workflow-panel{align-items:flex-start;gap:14px;flex-direction:column;padding:15px}
+ .project-workflow-panel .btn{width:100%}
+ .run-actions{align-items:flex-start;gap:12px;flex-direction:column}
+ .run-actions .btn{width:100%}
+ .theme-control{padding:0 8px;min-height:30px}
+}
