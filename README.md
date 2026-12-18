@@ -28,6 +28,26 @@ The repository follows a contracts-first implementation sequence. The first mile
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
 
+## Near-term product focus — 18 December 2026
+
+Foundry is the reusable spatial-computation engine behind real workflows; it is not a second end-user product or a general-purpose GIS application. The first focused vertical is **gazetted public-transport route reconstruction**: turn route descriptions and fragmented evidence into reviewable, traceable spatial outputs, then make those outputs usable by RouteTool.
+
+### The next proof sequence
+
+1. **Contract and service reliability:** keep the canonical parse, reconstruct and waypoint contracts stable; verify authentication, request validation, errors, provenance and reproducible outputs.
+2. **One end-to-end reconstruction:** use a bounded, permission-safe sample; preserve source text and evidence; produce candidate geometry/waypoints with explicit uncertainty and human review. Do not present reconstructed routes as authoritative until checked against independent evidence.
+3. **RouteTool integration:** pass accepted outputs through a documented interface and demonstrate the complete operator workflow. The value is a dependable route-data workflow, not another standalone demo.
+4. **Operational acceptance:** test repeatability, failure handling, performance, deployment security, logs and handover before treating the service as production-ready.
+
+### Explicitly deferred
+
+- New raster capabilities and additional analytical operations that are not required by the route-reconstruction workflow.
+- Parallel Recipe scheduling, broad SDK expansion and general platform features without a demonstrated consumer.
+- Large-area Overpass downloads or uncontrolled routing/API consumption.
+- Rewriting the contracts-first architecture or duplicating route logic inside RouteTool.
+
+Preserve the existing contracts, decision records, conformance tests and working implementations. Extend only where the end-to-end workflow exposes a measured gap. Foundry's progress is measured by validated, reusable outputs consumed by a real application—not by the number of capabilities or architecture documents added.
+
 ## Python SDK
 
 The local SDK is the first convenience interface over the canonical contracts. It registers exact runners for both vector.buffer and vector.reproject; install the Shapely extra for host-side output validation, then use an explicit persistent directory. Each capability executes through its isolated Docker worker by default:
