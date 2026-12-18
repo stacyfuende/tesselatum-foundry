@@ -87,19 +87,11 @@ if (window.matchMedia) {
 
 const nav = [
   ["overview", "⌂", "Overview", "Workspace"],
-  ["routes", "⌁", "Routes", "Route Intelligence"],
-  ["network", "⌖", "Network map", "Route Intelligence"],
-  ["stops", "◎", "Stops", "Route Intelligence"],
-  ["corridors", "↔", "Corridors", "Route Intelligence"],
-  ["evidence", "▤", "Evidence", "Route Intelligence"],
-  ["reconstruction", "⌘", "Reconstruction", "Route Intelligence"],
-  ["analyses", "◫", "Analyses", "Route Intelligence"],
-  ["scenarios", "◇", "Scenarios", "Route Intelligence"],
-  ["artifacts", "▧", "Artifacts", "Foundry Platform"],
-  ["capabilities", "◇", "Capabilities", "Foundry Platform"],
-  ["computations", "▦", "Computations", "Foundry Platform"],
-  ["runs", "↗", "Executions", "Foundry Platform"],
-  ["recipes", "≋", "Workflows", "Foundry Platform"]
+  ["routes", "⌁", "Route Intelligence", "Projects"],
+  ["artifacts", "▧", "Artifacts", "Platform"],
+  ["capabilities", "◇", "Capabilities", "Platform"],
+  ["recipes", "≋", "Workflows", "Platform"],
+  ["runs", "↗", "Executions", "Platform"]
 ];
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -251,13 +243,13 @@ function shell() {
   app.innerHTML = `
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>ROUTE INTELLIGENCE</small></span></a>
+        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>SPATIAL PLATFORM</small></span></a>
         <nav class="nav" id="side-nav"></nav>
         <div class="sidebar-spacer"></div>
       </aside>
       <main class="main">
         <header class="topbar">
-          <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>ROUTE INTELLIGENCE</small></span></div>
+          <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>SPATIAL PLATFORM</small></span></div>
           <div class="top-title" id="top-title">Workspace</div>
           <div class="top-actions">
             <button type="button" class="theme-control" data-theme-control></button>
@@ -339,33 +331,35 @@ async function loadReports() {
 
 function renderOverview(view) {
   view.innerHTML = `
-    <div class="dashboard-heading"><div><div class="eyebrow">TESSELLATUM FOUNDRY / APPLICATIONS</div><h1>Foundry overview</h1><p class="subtitle">A spatial infrastructure platform for building, running and composing geospatial capabilities. Route Intelligence is the first application.</p></div><span class="status">Private workspace</span></div>
-    <div class="metrics route-metrics">
-      <article class="metric"><div class="metric-label">Saved analyses</div><div class="metric-value" id="overview-runs">—</div><div class="metric-note">Recorded runs</div></article>
-      <article class="metric"><div class="metric-label">Route datasets</div><div class="metric-value">—</div><div class="metric-note">Inventory not yet indexed</div></article>
-      <article class="metric"><div class="metric-label">Evidence sources</div><div class="metric-value">—</div><div class="metric-note">Source registry planned</div></article>
-      <article class="metric"><div class="metric-label">Network coverage</div><div class="metric-value">—</div><div class="metric-note">Requires validated network data</div></article>
-    </div>
-    <div class="dashboard-layout route-overview-layout">
-      <section class="dashboard-section"><div class="section-heading"><h2>Route Intelligence</h2><span class="status ok">Available</span></div><div class="panel-body"><h3>Bring in a route dataset</h3><p class="panel-copy">Upload GeoJSON or a RouteTool JSON export to run the current route-network baseline. Results are saved with their source report.</p><button class="btn" id="open-route-workspace">Open routes</button></div></section>
-      <section class="dashboard-section"><div class="section-heading"><h2>Recent analyses</h2><button class="text-action" id="view-runs">View all</button></div><div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>WORKFLOW</th><th>RESULT</th><th>CREATED</th></tr></thead><tbody id="recent-activity-body"><tr><td colspan="3" class="table-empty">Loading analyses…</td></tr></tbody></table></div></section>
-    </div>
-    <section class="panel route-lifecycle"><div class="panel-head"><div><span class="eyebrow">FIRST APPLICATION</span><h2>Route Intelligence</h2></div></div><div class="panel-body"><div class="route-lifecycle-grid"><div><span>01</span><strong>Collect</strong><p>Routes, stops, schedules, maps and source documents.</p></div><div><span>02</span><strong>Reconstruct</strong><p>Turn descriptions and evidence into candidate route geometry.</p></div><div><span>03</span><strong>Validate</strong><p>Check geometry, provenance, completeness and uncertainty.</p></div><div><span>04</span><strong>Analyse</strong><p>Measure network structure, access, coverage and change.</p></div><div><span>05</span><strong>Decide</strong><p>Compare scenarios and produce reviewable outputs.</p></div></div></div></section>
-    <section class="panel"><div class="panel-head"><div><span class="eyebrow">PLATFORM STATUS</span><h2>Build the spatial stack</h2></div></div><div class="panel-body module-status-list"><div class="quality-row"><span>Route dataset upload and baseline analysis</span><strong>Available</strong></div><div class="quality-row"><span>Saved analysis reports and source storage</span><strong>Available</strong></div><div class="quality-row"><span>Route reconstruction from documents and external evidence</span><strong>Planned</strong></div><div class="quality-row"><span>Spatial artifact registry and versioning</span><strong>Partial</strong></div><div class="quality-row"><span>Reusable capability catalogue</span><strong>Available</strong></div><div class="quality-row"><span>Computation definitions and scheduling</span><strong>Planned</strong></div><div class="quality-row"><span>Execution engine and lineage</span><strong>Partial</strong></div><div class="quality-row"><span>Composable workflows</span><strong>Partial</strong></div><div class="quality-row"><span>Interactive network map and stop/corridor inventory</span><strong>Planned</strong></div><div class="quality-row"><span>Network coverage and scenario analysis</span><strong>Planned</strong></div></div></section>
-  `;
+    <div class="page-head"><div><div class="eyebrow">WORKSPACE</div><h1>Overview</h1><p class="subtitle">Build and run spatial applications with shared data, capabilities and workflows.</p></div><span class="status">Private workspace</span></div>
+    <section class="panel platform-project">
+      <div class="panel-head"><div><span class="eyebrow">PROJECTS</span><h2>Your projects</h2></div><span class="status ok">1 project</span></div>
+      <div class="project-entry">
+        <div class="project-entry-mark">◈</div>
+        <div class="project-entry-copy"><strong>Route Intelligence</strong><p>Public transport network data, reconstruction and spatial analysis.</p><div class="project-tags"><span>Spatial application</span><span>First-party</span></div></div>
+        <button class="btn secondary small" id="open-route-workspace">Open project ↗</button>
+      </div>
+    </section>
+    <div class="section-grid platform-home-grid">
+      <section class="panel"><div class="panel-head"><div><span class="eyebrow">RECENT ACTIVITY</span><h2>Executions</h2></div><button class="text-action" id="view-runs">View all</button></div><div id="recent-activity-body" class="activity-list"><div class="empty">Loading executions…</div></div></section>
+      <section class="panel"><div class="panel-head"><div><span class="eyebrow">PLATFORM</span><h2>Spatial building blocks</h2></div></div><div class="platform-links">
+        <button data-platform-page="artifacts"><span class="platform-link-icon">▧</span><span><strong>Artifacts</strong><small>Versioned spatial data and outputs</small></span><b>↗</b></button>
+        <button data-platform-page="capabilities"><span class="platform-link-icon">◇</span><span><strong>Capabilities</strong><small>Reusable spatial operations</small></span><b>↗</b></button>
+        <button data-platform-page="recipes"><span class="platform-link-icon">≋</span><span><strong>Workflows</strong><small>Compose operations into repeatable processes</small></span><b>↗</b></button>
+        <button data-platform-page="runs"><span class="platform-link-icon">↗</span><span><strong>Executions</strong><small>Inspect completed computation runs</small></span><b>↗</b></button>
+      </div></section>
+    </div>`;
   view.querySelector("#open-route-workspace").onclick = () => go("routes");
   view.querySelector("#view-runs").onclick = () => go("runs");
-  withTimeout(loadReports(), "Recent analyses").then((reports) => {
+  view.querySelectorAll("[data-platform-page]").forEach(button => button.onclick = () => go(button.dataset.platformPage));
+  withTimeout(loadReports(), "Recent executions").then(reports => {
     if (document.getElementById("view") !== view || active !== "overview") return;
-    view.querySelector("#overview-runs").textContent = number(reports.length);
-    const body = view.querySelector("#recent-activity-body");
-    body.innerHTML = reports.slice(0, 6).map((report) => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route network baseline")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${date(report.created_at)}</td></tr>`).join("") || '<tr><td colspan="3" class="table-empty">No analyses yet.</td></tr>';
-    body.querySelectorAll("[data-run]").forEach((row) => row.onclick = async () => { await go("runs"); const report = cachedReports.find((item) => item.run_id === row.dataset.run); if (report) showReport(report, document.getElementById("run-detail")); });
-  }).catch((error) => {
-    if (document.getElementById("view") !== view || active !== "overview") return;
-    const body = view.querySelector("#recent-activity-body");
-    body.innerHTML = `<tr><td colspan="3"><span class="table-empty">${esc(error.message || "Recent analyses unavailable.")}</span> <button type="button" class="text-action" id="retry-activity">Retry</button></td></tr>`;
-    body.querySelector("#retry-activity")?.addEventListener("click", () => renderOverview(view));
+    const body=view.querySelector("#recent-activity-body");
+    body.innerHTML=reports.slice(0,5).map(report => `<button class="activity-row" data-run="${esc(report.run_id)}"><span class="activity-state">✓</span><span><strong>${esc(report.workflow || "Route network baseline")}</strong><small>${date(report.created_at)} · ${number(report.summary?.route_count)} routes</small></span><b>↗</b></button>`).join("") || '<div class="empty">No executions yet. Open Route Intelligence to import data and run your first analysis.</div>';
+    body.querySelectorAll("[data-run]").forEach(row => row.onclick=async()=>{await go("runs");const report=cachedReports.find(item=>item.run_id===row.dataset.run);if(report)showReport(report,document.getElementById("run-detail"));});
+  }).catch(error=>{
+    if(document.getElementById("view")!==view || active!=="overview")return;
+    view.querySelector("#recent-activity-body").innerHTML=`<div class="empty">${esc(error.message || "Activity could not be loaded.")}</div>`;
   });
 }
 function renderRouteWorkspace(view) {
@@ -492,7 +486,7 @@ function showReport(report, host = document.getElementById("report-host")) {
 
 async function renderRuns(view) {
   const reports = await loadReports();
-  view.innerHTML = pageHead("OPERATIONS", "Runs", "Previous route analysis executions and their reports.") + `
+  view.innerHTML = pageHead("PLATFORM", "Executions", "Inspect completed spatial computation runs and their outputs.") + `
     <div class="panel"><div class="panel-head"><div><span class="eyebrow">ANALYSIS HISTORY</span><h2>${number(reports.length)} runs</h2></div></div>
     ${reports.length ? `<div class="run-list">${reports.map((report) => `<button type="button" class="run-row" data-run="${esc(report.run_id)}"><span><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(report.run_id)} · ${date(report.created_at)}</small></span><span class="run-meta">${number(report.summary?.route_count)} routes · ${number(report.summary?.stop_observation_count)} stops</span><span class="status ok">Persisted</span></button>`).join("")}</div>` : '<div class="empty"><h3>No analyses yet.</h3><p>Import route data to create the first run.</p><button class="btn" id="start-run">Open routes</button></div>'}
     </div><div id="run-detail"></div>`;
@@ -525,7 +519,7 @@ async function renderArtifacts(view) {
     }))
   ].sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0));
 
-  view.innerHTML = pageHead("DATA", "Data", "Route source files and generated analysis reports.") + `
+  view.innerHTML = pageHead("PLATFORM", "Artifacts", "Source datasets and generated outputs stored in your workspace.") + `
     <section class="panel artifact-register">
       <div class="panel-head">
         <div><span class="eyebrow">PRIVATE DATA</span><h2>${number(artifacts.length)} items</h2></div>
@@ -559,13 +553,13 @@ function renderCapabilities(view) {
     ["vector.buffer", "1.0.0", "Shapely / PostGIS", "Projected vector buffering with shared contract validation and independent geometry checks.", "Conformance-gated"],
     ["vector.reproject", "1.0.0", "Shapely / pyproj", "CRS-aware vector reprojection with explicit source and target coordinate reference systems.", "Conformance-gated"]
   ];
-  view.innerHTML = pageHead("COMPUTE", "Capabilities", "Available spatial operations.") + `
+  view.innerHTML = pageHead("PLATFORM", "Capabilities", "Reusable, versioned spatial operations available to applications.") + `
     <div class="capability-list">${capabilities.map((item) => `<article class="capability-card"><div class="capability-top"><span class="eyebrow">CAPABILITY / ${esc(item[1])}</span><span class="status ok">${esc(item[4])}</span></div><h2>${esc(item[0])}</h2><p>${esc(item[3])}</p><div class="capability-foot"><span class="mono">IMPLEMENTATIONS</span><strong>${esc(item[2])}</strong></div></article>`).join("")}</div>
     `;
 }
 
 function renderRecipes(view) {
-  view.innerHTML = pageHead("WORKFLOWS", "Workflows", "Reusable spatial analysis workflows.") + `
+  view.innerHTML = pageHead("PLATFORM", "Workflows", "Compose capabilities and artifacts into repeatable spatial processes.") + `
     <div class="panel">
       <div class="panel-head"><div><span class="eyebrow">DOMAIN WORKFLOW / 01</span><h2>Route Intelligence network baseline</h2></div><span class="status ok">Available</span></div>
       <div class="panel-body">
@@ -608,9 +602,9 @@ async function render() {
     else if (active === "runs") await renderRuns(view);
     else if (active === "artifacts") await renderArtifacts(view);
     else if (active === "capabilities") renderCapabilities(view);
-    else if (active === "computations") renderPlannedModule(view, "computations");
+    
     else if (active === "recipes") renderRecipes(view);
-    else if (["network", "stops", "corridors", "evidence", "reconstruction", "analyses", "scenarios"].includes(active)) renderPlannedModule(view, active);
+    
   } catch (error) {
     view.innerHTML = `<div class="notice">${esc(error.message || error)}</div><button class="btn secondary" id="retry">Retry</button>`;
     view.querySelector("#retry").onclick = render;
