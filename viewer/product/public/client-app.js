@@ -87,6 +87,7 @@ if (window.matchMedia) {
 
 const nav = [
   ["overview", "⌂", "Overview", "Workspace"],
+  ["network", "⌖", "Network map", "Network"],
   ["routes", "⌁", "Routes", "Network"],
   ["stops", "◎", "Stops", "Network"],
   ["corridors", "↔", "Corridors", "Network"],
@@ -345,7 +346,7 @@ function renderOverview(view) {
       <section class="dashboard-section"><div class="section-heading"><h2>Recent analyses</h2><button class="text-action" id="view-runs">View all</button></div><div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>WORKFLOW</th><th>RESULT</th><th>CREATED</th></tr></thead><tbody id="recent-activity-body"><tr><td colspan="3" class="table-empty">Loading analyses…</td></tr></tbody></table></div></section>
     </div>
     <section class="panel route-lifecycle"><div class="panel-head"><div><span class="eyebrow">INTELLIGENCE WORKFLOW</span><h2>From source to network insight</h2></div></div><div class="panel-body"><div class="route-lifecycle-grid"><div><span>01</span><strong>Collect</strong><p>Routes, stops, schedules, maps and source documents.</p></div><div><span>02</span><strong>Reconstruct</strong><p>Turn descriptions and evidence into candidate route geometry.</p></div><div><span>03</span><strong>Validate</strong><p>Check geometry, provenance, completeness and uncertainty.</p></div><div><span>04</span><strong>Analyse</strong><p>Measure network structure, access, coverage and change.</p></div><div><span>05</span><strong>Decide</strong><p>Compare scenarios and produce reviewable outputs.</p></div></div></div></section>
-    <section class="panel"><div class="panel-head"><div><span class="eyebrow">MODULE STATUS</span><h2>What is available</h2></div></div><div class="panel-body module-status-list"><div class="quality-row"><span>Route dataset upload and baseline analysis</span><strong>Available</strong></div><div class="quality-row"><span>Saved analysis reports and source storage</span><strong>Available</strong></div><div class="quality-row"><span>Route reconstruction from documents and external evidence</span><strong>Planned</strong></div><div class="quality-row"><span>Stop and corridor inventory</span><strong>Planned</strong></div><div class="quality-row"><span>Network coverage and scenario analysis</span><strong>Planned</strong></div></div></section>
+    <section class="panel"><div class="panel-head"><div><span class="eyebrow">MODULE STATUS</span><h2>What is available</h2></div></div><div class="panel-body module-status-list"><div class="quality-row"><span>Route dataset upload and baseline analysis</span><strong>Available</strong></div><div class="quality-row"><span>Saved analysis reports and source storage</span><strong>Available</strong></div><div class="quality-row"><span>Route reconstruction from documents and external evidence</span><strong>Planned</strong></div><div class="quality-row"><span>Interactive network map and stop/corridor inventory</span><strong>Planned</strong></div><div class="quality-row"><span>Network coverage and scenario analysis</span><strong>Planned</strong></div></div></section>
   `;
   view.querySelector("#open-route-workspace").onclick = () => go("routes");
   view.querySelector("#view-runs").onclick = () => go("runs");
@@ -577,6 +578,7 @@ function renderRecipes(view) {
 
 function renderPlannedModule(view, key) {
   const modules = {
+    network: { title: "Network map", kicker: "NETWORK", desc: "Explore route geometry, stops, corridors and service coverage in one spatial view.", purpose: "Provide a map-first view of the current network with selectable layers, route details, filters and evidence links.", inputs: "Validated route and stop inventories, corridor network, boundaries and supporting layers.", outputs: "Interactive network map, selected feature details, spatial filters and exportable map views.", depends: "Map rendering, spatial API, layer registry, feature selection and network versioning." },
     stops: { title: "Stops", kicker: "NETWORK", desc: "A canonical inventory of stop locations, names, identifiers and the routes that serve them.", purpose: "Bring stop observations from route datasets, field surveys and authoritative registers into one reviewable inventory.", inputs: "Route geometries, stop observations, GTFS or operator data, field survey records.", outputs: "Deduplicated stop register, route-stop relationships, location confidence and unresolved matches.", depends: "Stop extraction, matching, snapping, duplicate resolution and provenance tracking." },
     corridors: { title: "Corridors", kicker: "NETWORK", desc: "Understand the streets and shared paths used by public transport routes.", purpose: "Group route segments into corridors and compare overlap, service concentration and network gaps.", inputs: "Validated route lines, street network, corridor definitions and service attributes.", outputs: "Corridor inventory, route overlap, segment coverage and interchange candidates.", depends: "Network matching, segmentation, corridor aggregation and topology checks." },
     evidence: { title: "Evidence", kicker: "INTELLIGENCE", desc: "Trace every route claim to the source that supports it.", purpose: "Collect and assess gazettes, operator documents, maps, open data, field observations and dated web sources.", inputs: "Documents, URLs, map extracts, datasets, field notes and source metadata.", outputs: "Source register, evidence links, dates, authority, confidence and conflicts.", depends: "Source ingestion, document extraction, georeferencing and evidence review." },
@@ -601,7 +603,7 @@ async function render() {
     else if (active === "artifacts") await renderArtifacts(view);
     else if (active === "capabilities") renderCapabilities(view);
     else if (active === "recipes") renderRecipes(view);
-    else if (["stops", "corridors", "evidence", "reconstruction", "analyses", "scenarios"].includes(active)) renderPlannedModule(view, active);
+    else if (["network", "stops", "corridors", "evidence", "reconstruction", "analyses", "scenarios"].includes(active)) renderPlannedModule(view, active);
   } catch (error) {
     view.innerHTML = `<div class="notice">${esc(error.message || error)}</div><button class="btn secondary" id="retry">Retry</button>`;
     view.querySelector("#retry").onclick = render;
