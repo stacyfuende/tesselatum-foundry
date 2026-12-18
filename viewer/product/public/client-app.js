@@ -331,42 +331,51 @@ async function loadReports() {
 
 function renderOverview(view) {
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">WORKSPACE</div><h1>Overview</h1><p class="subtitle">Build and run spatial applications with shared data, capabilities and workflows.</p></div><span class="status">Private workspace</span></div>
-    <section class="panel platform-project">
-      <div class="panel-head"><div><span class="eyebrow">PROJECTS</span><h2>Your projects</h2></div><span class="status ok">1 project</span></div>
-      <div class="project-entry">
-        <div class="project-entry-mark">◈</div>
-        <div class="project-entry-copy"><strong>Route Intelligence</strong><p>Public transport network data, reconstruction and spatial analysis.</p><div class="project-tags"><span>Spatial application</span><span>First-party</span></div></div>
-        <button class="btn secondary small" id="open-route-workspace">Open project ↗</button>
-      </div>
+    <div class="dashboard-heading"><div><div class="eyebrow">WORKSPACE</div><h1>Projects</h1></div><span class="status">Private workspace</span></div>
+    <section class="dashboard-section">
+      <div class="section-heading"><div><h2>Projects</h2><p>Spatial applications and the workspaces they run in.</p></div><span class="section-count">1 PROJECT</span></div>
+      <button class="project-card" id="open-route-workspace" type="button">
+        <span class="project-card-icon">◈</span>
+        <span class="project-card-main"><strong>Route Intelligence</strong><small>Reconstruct, manage and analyse public transport networks.</small><span class="project-card-tags"><i>Spatial application</i><i>First-party</i></span></span>
+        <span class="project-card-meta"><span class="project-live-dot"></span>Workspace</span><span class="project-card-arrow">↗</span>
+      </button>
     </section>
-    <div class="section-grid platform-home-grid">
-      <section class="panel"><div class="panel-head"><div><span class="eyebrow">RECENT ACTIVITY</span><h2>Executions</h2></div><button class="text-action" id="view-runs">View all</button></div><div id="recent-activity-body" class="activity-list"><div class="empty">Loading executions…</div></div></section>
-      <section class="panel"><div class="panel-head"><div><span class="eyebrow">PLATFORM</span><h2>Spatial building blocks</h2></div></div><div class="platform-links">
-        <button data-platform-page="artifacts"><span class="platform-link-icon">▧</span><span><strong>Artifacts</strong><small>Versioned spatial data and outputs</small></span><b>↗</b></button>
-        <button data-platform-page="capabilities"><span class="platform-link-icon">◇</span><span><strong>Capabilities</strong><small>Reusable spatial operations</small></span><b>↗</b></button>
-        <button data-platform-page="recipes"><span class="platform-link-icon">≋</span><span><strong>Workflows</strong><small>Compose operations into repeatable processes</small></span><b>↗</b></button>
-        <button data-platform-page="runs"><span class="platform-link-icon">↗</span><span><strong>Executions</strong><small>Inspect completed computation runs</small></span><b>↗</b></button>
-      </div></section>
+    <div class="dashboard-layout">
+      <section class="dashboard-section">
+        <div class="section-heading"><div><h2>Recent executions</h2><p>Completed spatial jobs across your workspace.</p></div><button class="text-action" id="view-runs">View all ↗</button></div>
+        <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>WORKFLOW</th><th>COMPLETED</th><th>OUTPUT</th><th></th></tr></thead><tbody id="recent-activity-body"><tr><td colspan="4" class="table-empty">Loading executions…</td></tr></tbody></table></div>
+      </section>
+      <section class="dashboard-section">
+        <div class="section-heading"><div><h2>Platform</h2><p>Shared resources used by your applications.</p></div></div>
+        <div class="resource-grid">
+          <button class="resource-card" data-platform-page="artifacts"><span class="resource-icon">▧</span><span><strong>Artifacts</strong><small>Source data and outputs</small></span><span>↗</span></button>
+          <button class="resource-card" data-platform-page="capabilities"><span class="resource-icon">◇</span><span><strong>Capabilities</strong><small>Reusable spatial operations</small></span><span>↗</span></button>
+          <button class="resource-card" data-platform-page="recipes"><span class="resource-icon">≋</span><span><strong>Workflows</strong><small>Repeatable processes</small></span><span>↗</span></button>
+        </div>
+      </section>
     </div>`;
   view.querySelector("#open-route-workspace").onclick = () => go("routes");
   view.querySelector("#view-runs").onclick = () => go("runs");
   view.querySelectorAll("[data-platform-page]").forEach(button => button.onclick = () => go(button.dataset.platformPage));
   withTimeout(loadReports(), "Recent executions").then(reports => {
     if (document.getElementById("view") !== view || active !== "overview") return;
-    const body=view.querySelector("#recent-activity-body");
-    body.innerHTML=reports.slice(0,5).map(report => `<button class="activity-row" data-run="${esc(report.run_id)}"><span class="activity-state">✓</span><span><strong>${esc(report.workflow || "Route network baseline")}</strong><small>${date(report.created_at)} · ${number(report.summary?.route_count)} routes</small></span><b>↗</b></button>`).join("") || '<div class="empty">No executions yet. Open Route Intelligence to import data and run your first analysis.</div>';
-    body.querySelectorAll("[data-run]").forEach(row => row.onclick=async()=>{await go("runs");const report=cachedReports.find(item=>item.run_id===row.dataset.run);if(report)showReport(report,document.getElementById("run-detail"));});
-  }).catch(error=>{
-    if(document.getElementById("view")!==view || active!=="overview")return;
-    view.querySelector("#recent-activity-body").innerHTML=`<div class="empty">${esc(error.message || "Activity could not be loaded.")}</div>`;
+    const body = view.querySelector("#recent-activity-body");
+    body.innerHTML = reports.slice(0, 8).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route network baseline")}</strong><small>${esc(shortId(report.run_id))}</small></td><td>${esc(date(report.created_at))}</td><td>${number(report.summary?.route_count)} routes</td><td class="project-table-arrow">↗</td></tr>`).join("") || '<tr><td colspan="4" class="table-empty">No executions yet. Open Route Intelligence to import a dataset and run your first analysis.</td></tr>';
+    body.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => {
+      await go("runs");
+      const report = cachedReports.find(item => item.run_id === row.dataset.run);
+      if (report) showReport(report, document.getElementById("run-detail"));
+    });
+  }).catch(error => {
+    if (document.getElementById("view") !== view || active !== "overview") return;
+    view.querySelector("#recent-activity-body").innerHTML = `<tr><td colspan="4" class="table-empty">${esc(error.message || "Activity could not be loaded.")}</td></tr>`;
   });
 }
 function renderRouteWorkspace(view) {
   view.innerHTML = `
-    <div class="project-heading"><div class="project-breadcrumb"><span class="project-avatar">◈</span><span>Network</span><b>/</b><strong>Routes</strong></div><div class="project-heading-actions"><span class="status">Private</span></div></div>
+    <div class="project-heading"><div class="project-breadcrumb"><span class="project-avatar">◈</span><span>Projects</span><b>/</b><strong>Route Intelligence</strong></div><div class="project-heading-actions"><span class="status">Private</span></div></div>
     <nav class="project-tabs" aria-label="Route navigation"><button class="selected" type="button">Routes</button><button type="button" id="project-runs">Runs</button><button type="button" id="project-artifacts">Data</button><button type="button" id="project-settings">Settings</button></nav>
-    <div class="project-page-title"><div><h1>Routes</h1><p class="subtitle">Import, inspect and analyse route geometries.</p></div><span class="status ${runtime.configured ? "ok" : "pending"}">${runtime.configured ? "Ready" : "Unavailable"}</span></div>
+    <div class="project-page-title"><div><h1>Routes</h1><p class="subtitle">Manage route datasets and run spatial network analysis.</p></div><span class="status ${runtime.configured ? "ok" : "pending"}">${runtime.configured ? "Runtime ready" : "Runtime unavailable"}</span></div>
     <section class="project-overview-grid"><article class="project-overview-card"><span class="eyebrow">TYPE</span><strong>Spatial analysis</strong></article><article class="project-overview-card"><span class="eyebrow">RUNTIME</span><strong>Isolated sandbox</strong></article><article class="project-overview-card"><span class="eyebrow">INPUT</span><strong>GeoJSON / RouteTool JSON</strong></article></section>
     <section class="project-workflow-panel"><div><div class="eyebrow">ROUTE DATASET</div><h2>Analyse a route network</h2><p>Upload a route dataset to run the current geometry and network baseline.</p></div><button class="btn" id="scroll-to-upload">Add route data</button></section>
     <div class="project-subsection"><div class="section-heading"><div><h2>Source</h2></div></div><div class="panel project-source-panel"><div class="panel-body">
