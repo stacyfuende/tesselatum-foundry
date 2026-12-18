@@ -531,7 +531,7 @@ async function renderArtifacts(view) {
       ${artifacts.length ? `
         <div class="table-wrap">
           <table>
-            <thead><tr><th>TYPE</th><th>ARTIFACT</th><th>CREATED</th><th>DETAILS</th><th>STATE</th></tr></thead>
+            <thead><tr><th>TYPE</th><th>ITEM</th><th>ADDED</th><th>DETAILS</th><th>STATE</th></tr></thead>
             <tbody>${artifacts.map((item) => `<tr>
               <td><span class="status">${esc(item.type)}</span></td>
               <td><strong>${esc(item.name)}</strong></td>
@@ -542,9 +542,9 @@ async function renderArtifacts(view) {
           </table>
         </div>` : `
         <div class="empty artifact-empty">
-          <h3>No artifacts yet</h3>
-          <p>Upload a route dataset or run a workflow to create your first artifact.</p>
-          <button type="button" class="btn" id="artifact-start">Open Route Intelligence</button>
+          <h3>No route data yet</h3>
+          <p>Upload a route dataset to begin the network inventory.</p>
+          <button type="button" class="btn" id="artifact-start">Open routes</button>
         </div>`}
     </section>`;
   view.querySelector("#artifact-upload")?.addEventListener("click", () => go("routes"));
