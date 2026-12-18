@@ -115,6 +115,29 @@ function showLogin(message = "", isError = false) {
   };
 }
 
+function showPasswordRecovery() {
+  app.innerHTML = '<main class=login-screen><section class=login-card><div class=brand><span class=brand-mark></span><span>TESSELLATUM<small>FOUNDRY / ACCOUNT SECURITY</small></span></div><p class=eyebrow>ACCOUNT SECURITY</p><h1>Set a new<br>password.</h1><p class=subtitle>Choose a strong password for the Tessellatum owner account.</p><form id=recovery-form><div class=field><label for=new-password>New password</label><input id=new-password type=password minlength=10 autocomplete=new-password required></div><div class=field><label for=confirm-password>Confirm password</label><input id=confirm-password type=password minlength=10 autocomplete=new-password required></div><button class="btn block" type=submit>Update password ↗</button></form><div id=recovery-message></div></section></main>';
+  document.getElementById('recovery-form').onsubmit = async (event) => {
+    event.preventDefault();
+    const password = document.getElementById('new-password').value;
+    const confirmation = document.getElementById('confirm-password').value;
+    const message = document.getElementById('recovery-message');
+    if (password !== confirmation) { message.innerHTML = '<div class=notice>The passwords do not match.</div>'; return; }
+    const button = event.currentTarget.querySelector('button[type=submit]');
+    button.disabled = true;
+    button.textContent = 'Updating…';
+    const { error } = await sb.auth.updateUser({ password });
+    if (error) {
+      button.disabled = false;
+      button.textContent = 'Update password ↗';
+      message.innerHTML = '<div class=notice>' + esc(error.message) + '</div>';
+      return;
+    }
+    await sb.auth.signOut();
+    showLogin('Password updated. Sign in with your new password.');
+  };
+}
+
 async function verifyOwner() {
   const { data, error } = await sb.from("staff_memberships")
     .select("role,is_active")
@@ -495,7 +518,7 @@ async function start() {
 
 sb.auth.onAuthStateChange(async (event, nextSession) => {
   if (event === "PASSWORD_RECOVERY") {
-    showLogin("Use the password recovery flow from Core to complete account recovery.", false);
+    showPasswordRecovery();
     return;
   }
   if (nextSession?.user) {
