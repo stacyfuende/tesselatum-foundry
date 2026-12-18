@@ -108,7 +108,10 @@ def _anchor_candidate(entry: dict[str, Any], role: str) -> dict[str, Any]:
         )
     return {
         "source_id": selected_id,
+        "name": candidate.get("name"),
         "coordinates": coordinates,
+        "source_record": candidate.get("source_record") or {},
+        "gazetteer_artifact": candidate.get("gazetteer_artifact") or {},
         "max_snap_distance_m": tolerance,
         "review": candidate.get("review") or {},
     }
@@ -280,7 +283,10 @@ def create_gazette_reconstruction_handler():
             intermediates.append({
                 "entry_id": entry_id, "sequence": sequence,
                 "role": entry.get("role"), "gazette_text": entry.get("gazette_text"),
-                "source_id": selected, "coordinates": coordinates,
+                "source_id": selected, "name": candidate.get("name"),
+                "coordinates": coordinates,
+                "source_record": candidate.get("source_record") or {},
+                "gazetteer_artifact": candidate.get("gazetteer_artifact") or {},
                 "max_snap_distance_m": tolerance,
                 "review": candidate.get("review") or {},
             })
@@ -384,9 +390,12 @@ def create_gazette_reconstruction_handler():
                     candidate = selected_candidates[0]
                     resolution = {
                         "source_id": selected_source_id,
-                        "label": candidate.get("label"),
+                        "label": candidate.get("name"),
                         "coordinates": candidate.get("coordinates"),
-                        "source": candidate.get("source"),
+                        "source_record": candidate.get("source_record") or {},
+                        "gazetteer_artifact": candidate.get("gazetteer_artifact") or {},
+                        "max_snap_distance_m": candidate.get("max_snap_distance_m"),
+                        "review": candidate.get("review") or {},
                         "selection_status": "analyst_approved_anchor",
                     }
             instruction_ledger.append({
@@ -407,6 +416,7 @@ def create_gazette_reconstruction_handler():
         candidate_document["metadata"] = {
             **(candidate_document.get("metadata") or {}),
             "gazette_source_instruction_ledger": instruction_ledger,
+            "gazette_place_anchor_lineage": place_lineage,
             "unresolved_source_instruction_ids": sorted(unresolved_ids),
             "completeness_status": result["completeness_status"],
             "route_approval_status": "not_approved",
