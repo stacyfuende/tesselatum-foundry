@@ -4,6 +4,10 @@ This register records decisions that constrain Foundry's architecture. Each deci
 
 | ID | Decision | Status |
 |---|---|---|
+| [045](045-workspace-and-project-boundaries.md) | Workspace and Project boundaries | Proposed |
+| [046](046-deployment-as-versioned-release.md) | Deployment as an immutable versioned release | Proposed |
+| [047](047-durable-run-orchestration-and-compute-adapters.md) | Durable asynchronous Runs and provider-neutral compute adapters | Proposed |
+|---|---|---|
 | [001](001-five-concept-domain-model.md) | Separate the five domain concepts | Accepted |
 | [002](002-geo-cell-is-computation-declaration.md) | Geo-Cell is computation declaration only | Accepted |
 | [003](003-contract-first-api-and-viewer.md) | Canonical contracts/API; read-only viewer in v0.1 | Accepted |
