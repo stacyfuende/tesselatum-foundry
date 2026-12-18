@@ -142,6 +142,7 @@ function showLogin(message = "", isError = false) {
         <div id="login-message" class="notice auth-message ${message ? (isError ? "" : "ok") : "hidden"}">${esc(message)}</div>
       </section>
     </main>`
+  bindThemeControl();
 
   const emailValue = () => document.getElementById("email").value.trim();
   document.getElementById("login-form").onsubmit = async (event) => {
