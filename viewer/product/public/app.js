@@ -46,6 +46,45 @@ let cachedReports = [];
 let selectedReport = null;
 let toastTimer = null;
 
+
+let themePreference = (() => {
+  try { return localStorage.getItem("foundry-theme") || "system"; }
+  catch { return "system"; }
+})();
+function resolvedTheme() {
+  if (themePreference === "light" || themePreference === "dark") return themePreference;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+function applyTheme() {
+  const theme = resolvedTheme();
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.themePreference = themePreference;
+  document.documentElement.style.colorScheme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = theme === "dark" ? "#0a0a0a" : "#ffffff";
+  document.querySelectorAll("[data-theme-control]").forEach((button) => {
+    const label = themePreference[0].toUpperCase() + themePreference.slice(1);
+    button.textContent = (themePreference === "dark" ? "☾" : themePreference === "light" ? "☀" : "◐") + " " + label;
+    button.setAttribute("aria-label", "Appearance: " + label + ". Activate to change theme.");
+    button.title = "Appearance: " + label + " (change)";
+  });
+}
+function bindThemeControl() {
+  document.querySelectorAll("[data-theme-control]").forEach((button) => {
+    button.onclick = () => {
+      themePreference = ({ system: "light", light: "dark", dark: "system" })[themePreference] || "system";
+      try { localStorage.setItem("foundry-theme", themePreference); } catch {}
+      applyTheme();
+    };
+  });
+  applyTheme();
+}
+if (window.matchMedia) {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
+    if (themePreference === "system") applyTheme();
+  });
+}
+
 const nav = [
   ["overview", "⌂", "Overview"],
   ["routes", "▦", "Projects"],
@@ -144,8 +183,8 @@ function showLogin(message = "", isError = false) {
   };
 }
 function showPasswordRecovery() {
-  app.innerHTML = '<main class=login-screen><section class=login-card><div class=brand><span class=brand-mark></span><span>TESSELLATUM<small>FOUNDRY / ACCOUNT SECURITY</small></span></div><p class=eyebrow>ACCOUNT SECURITY</p><h1>Set a new<br>password.</h1><p class=subtitle>Choose a strong password for the Tessellatum owner account.</p><form id=recovery-form><div class=field><label for=new-password>New password</label><input id=new-password type=password minlength=10 autocomplete=new-password required></div><div class=field><label for=confirm-password>Confirm password</label><input id=confirm-password type=password minlength=10 autocomplete=new-password required></div><button class="btn block" type=submit>Update password ↗</button></form><div id=recovery-message></div></section></main>';
-  document.getElementById('recovery-form').onsubmit = async (event) => {
+  app.innerHTML = '<main class=login-screen><button type="button" class="theme-control" data-theme-control></button><section class=login-card><div class=brand><span class=brand-mark></span><span>TESSELLATUM<small>FOUNDRY / ACCOUNT SECURITY</small></span></div><p class=eyebrow>ACCOUNT SECURITY</p><h1>Set a new<br>password.</h1><p class=subtitle>Choose a strong password for the Tessellatum owner account.</p><form id=recovery-form><div class=field><label for=new-password>New password</label><input id=new-password type=password minlength=10 autocomplete=new-password required></div><div class=field><label for=confirm-password>Confirm password</label><input id=confirm-password type=password minlength=10 autocomplete=new-password required></div><button class="btn block" type=submit>Update password ↗</button></form><div id=recovery-message></div></section></main>';
+  bindThemeControl();\n  document.getElementById('recovery-form').onsubmit = async (event) => {
     event.preventDefault();
     const password = document.getElementById('new-password').value;
     const confirmation = document.getElementById('confirm-password').value;
@@ -219,7 +258,7 @@ function shell() {
       </main>
     </div>`;
 
-  const side = document.getElementById("side-nav");
+  bindThemeControl();\n  const side = document.getElementById("side-nav");
   side.innerHTML = nav.map(([key, icon, label]) =>
     `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span class="nav-icon">${icon}</span><span>${label}</span></button>`
   ).join("");
@@ -567,13 +606,13 @@ let initializedUserId = null;
 
 function showStartupError(error) {
   app.innerHTML = `
-    <main class="vercel-auth-screen"><section class="vercel-auth-card">
+    <main class="vercel-auth-screen"><button type="button" class="theme-control" data-theme-control></button><section class="vercel-auth-card">
       <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
       <h1>Workspace unavailable</h1>
       <p>${esc(error?.message || "Foundry could not initialize.")}</p>
       <button id="retry-startup" type="button" class="vercel-auth-submit">Retry</button>
     </section></main>`;
-  document.getElementById("retry-startup").onclick = () => {
+  bindThemeControl();\n  document.getElementById("retry-startup").onclick = () => {
     initializationPromise = null;
     initializeSession(session);
   };
