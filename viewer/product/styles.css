@@ -481,3 +481,38 @@ h2{font-size:17px;letter-spacing:-.035em}
   .content { width:100%; max-width:none; min-width:0; }
   .section-grid,.dashboard-layout { grid-template-columns:minmax(0,1fr); }
 }
+
+
+/* Vercel-inspired appearance: follow the OS by default, with a saved override. */
+.theme-control{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:0 11px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--soft);font-size:11px;font-weight:600;white-space:nowrap}
+.theme-control:hover{background:var(--surface2);border-color:var(--line-strong,var(--line))}
+.vercel-auth-screen{position:relative}
+.vercel-auth-screen>.theme-control,.login-screen>.theme-control{position:absolute;top:20px;right:22px}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0a0a0a;--surface:#111;--surface2:#171717;--line:#292929;--ink:#ededed;--muted:#999;--soft:#c4c4c4;--rust:#e07a58;--rust-dark:#f09576;--green:#55b887;--shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.2)}
+:root[data-theme="dark"] body,:root[data-theme="dark"] .app-shell,:root[data-theme="dark"] .main-scroll{background:var(--bg);color:var(--ink)}
+:root[data-theme="dark"] .sidebar,:root[data-theme="dark"] .topbar,:root[data-theme="dark"] .panel,:root[data-theme="dark"] .metric,:root[data-theme="dark"] .dashboard-section,:root[data-theme="dark"] .project-overview-card,:root[data-theme="dark"] .project-workflow-panel,:root[data-theme="dark"] .project-source-panel,:root[data-theme="dark"] .resource-card,:root[data-theme="dark"] .capability-card,:root[data-theme="dark"] .run-row,:root[data-theme="dark"] .artifact-row,:root[data-theme="dark"] .project-card,:root[data-theme="dark"] .vercel-auth-card,:root[data-theme="dark"] .login-card{background:#111!important;color:var(--ink);border-color:var(--line)}
+:root[data-theme="dark"] .topbar{background:rgba(10,10,10,.96)!important}
+:root[data-theme="dark"] .brand,:root[data-theme="dark"] .nav button,:root[data-theme="dark"] .mobile-nav button,:root[data-theme="dark"] .project-tabs button{color:#aaa}
+:root[data-theme="dark"] .nav button:hover,:root[data-theme="dark"] .mobile-nav button:hover,:root[data-theme="dark"] .project-tabs button:hover{background:#1b1b1b;color:#f3f3f3}
+:root[data-theme="dark"] .nav button.active,:root[data-theme="dark"] .mobile-nav button.active,:root[data-theme="dark"] .project-tabs button.selected{background:#2a1b16;border-color:#503024;color:#f09a7b}
+:root[data-theme="dark"] .brand small,:root[data-theme="dark"] .sidebar-foot,:root[data-theme="dark"] .nav-label,:root[data-theme="dark"] .top-title,:root[data-theme="dark"] .subtitle,:root[data-theme="dark"] .metric-note,:root[data-theme="dark"] .user-email,:root[data-theme="dark"] .section-count,:root[data-theme="dark"] .connection{color:#929292}
+:root[data-theme="dark"] h1,:root[data-theme="dark"] h2,:root[data-theme="dark"] h3,:root[data-theme="dark"] strong,:root[data-theme="dark"] .metric-value,:root[data-theme="dark"] .project-table-name strong{color:#f2f2f2}
+:root[data-theme="dark"] .btn,:root[data-theme="dark"] .theme-control,:root[data-theme="dark"] .vercel-auth-provider,:root[data-theme="dark"] .vercel-auth-magic{background:#171717;color:#eee;border-color:#343434}
+:root[data-theme="dark"] .btn:hover,:root[data-theme="dark"] .theme-control:hover,:root[data-theme="dark"] .vercel-auth-provider:hover,:root[data-theme="dark"] .vercel-auth-magic:hover{background:#222;border-color:#484848}
+:root[data-theme="dark"] .btn:not(.secondary):not(.ghost),:root[data-theme="dark"] .vercel-auth-submit{background:#ededed;color:#111;border-color:#ededed}
+:root[data-theme="dark"] input,:root[data-theme="dark"] textarea,:root[data-theme="dark"] select{background:#0c0c0c!important;color:#eee!important;border-color:#383838!important}
+:root[data-theme="dark"] input::placeholder,:root[data-theme="dark"] textarea::placeholder{color:#777}
+:root[data-theme="dark"] table th{background:#151515;color:#999;border-color:#303030}
+:root[data-theme="dark"] table td,:root[data-theme="dark"] table tr{border-color:#292929;color:#ccc}
+:root[data-theme="dark"] .clickable-row:hover,:root[data-theme="dark"] .candidate-row:hover,:root[data-theme="dark"] .quality-row:hover{background:#191919}
+:root[data-theme="dark"] .status{background:#202020;color:#c9c9c9;border-color:#383838}
+:root[data-theme="dark"] .status.ok{background:#10251b;color:#80d5a8;border-color:#214c36}
+:root[data-theme="dark"] .empty,:root[data-theme="dark"] .table-empty,:root[data-theme="dark"] .upload-zone,:root[data-theme="dark"] .notice,:root[data-theme="dark"] .workflow-chain,:root[data-theme="dark"] .loop-step,:root[data-theme="dark"] .project-facts{background:#151515;color:#aaa;border-color:#303030}
+:root[data-theme="dark"] .vercel-auth-screen,:root[data-theme="dark"] .login-screen{background:#0a0a0a!important;color:#eee}
+:root[data-theme="dark"] .vercel-auth-card h1,:root[data-theme="dark"] .login-card h1{color:#f4f4f4}
+:root[data-theme="dark"] .vercel-auth-card p,:root[data-theme="dark"] .login-card p,:root[data-theme="dark"] .vercel-auth-field label,:root[data-theme="dark"] .field label{color:#aaa}
+:root[data-theme="dark"] .vercel-auth-divider,:root[data-theme="dark"] .auth-divider{color:#777}
+:root[data-theme="dark"] .vercel-auth-divider:before,:root[data-theme="dark"] .vercel-auth-divider:after{background:#333}
+:root[data-theme="dark"] .toast{background:#222;color:#eee;border-color:#444}
+:root[data-theme="dark"] .project-table-icon,:root[data-theme="dark"] .project-avatar,:root[data-theme="dark"] .artifact-icon,:root[data-theme="dark"] .resource-icon{background:#252525;color:#ddd}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark}}
