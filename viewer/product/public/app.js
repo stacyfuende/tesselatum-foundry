@@ -261,83 +261,49 @@ async function loadReports() {
   return reports;
 }
 
-async function renderOverview(view) {
+async async function renderOverview(view) {
   const reports = await loadReports();
-  const latest = reports[0];
-  view.innerHTML = pageHead(
-    "TESSELLATUM / SPATIAL DEVELOPER PLATFORM",
-    "Build spatial systems.<br>Ship them with confidence.",
-    "A developer platform for spatial data and computation. Manage projects, run spatial workloads, inspect artifacts and compose reusable workflows from one workspace.",
-    '<a class="btn secondary" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer">Platform specification ↗</a>'
-  ) +
-  '<section class="platform-release-flow">' +
-    '<div class="platform-release-head"><div><span class="eyebrow">THE SPATIAL DELIVERY LIFECYCLE</span><h2>From spatial source to running service.</h2></div><p>One versioned chain. No hidden transformations. Every release can be inspected and reproduced.</p></div>' +
-    '<div class="platform-release-steps">' +
-      '<article><span>01 / SOURCE</span><strong>Connect data</strong><small>Artifacts · metadata · provenance</small></article><b>→</b>' +
-      '<article><span>02 / BUILD</span><strong>Compose</strong><small>Capabilities · Geo-Cells · Recipes</small></article><b>→</b>' +
-      '<article><span>03 / PREVIEW</span><strong>Validate</strong><small>Runs · critics · evidence</small></article><b>→</b>' +
-      '<article class="future"><span>04 / DEPLOY</span><strong>Publish</strong><small>Versioned services · endpoints</small></article><b>→</b>' +
-      '<article class="future"><span>05 / OPERATE</span><strong>Observe</strong><small>Logs · traces · usage · rollback</small></article>' +
-    '</div><div class="platform-flow-note">DEPLOYMENT AND OPERATIONS CONTROL PLANE / SPECIFIED, NOT YET IMPLEMENTED</div>' +
-  '</section>' +
-  '<div class="platform-home-grid">' +
-    '<section class="panel platform-project"><div class="panel-head"><div><span class="eyebrow">ACTIVE PROJECT / FIRST DOMAIN PROOF</span><h2>Route Intelligence</h2></div><span class="status ok">Working vertical slice</span></div>' +
-      '<div class="panel-body"><p class="panel-copy">A first spatial project proving the Foundry lifecycle with route-network data: source Artifact, bounded analysis, explicit spatial relationships, validation findings and immutable result report.</p>' +
-      '<div class="project-facts"><span>INPUT</span><strong>RouteTool JSON / GeoJSON</strong><span>EXECUTION</span><strong>Isolated sandbox · network denied</strong><span>OUTPUT</span><strong>Run report + private Artifacts</strong></div>' +
-      '<button class="btn" id="open-routes">Open project ↗</button></div></section>' +
-    '<section class="panel"><div class="panel-head"><div><span class="eyebrow">RECENT ACTIVITY</span><h2>' + (latest ? esc(shortId(latest.run_id)) : "No Runs yet") + '</h2></div><span class="status ' + (latest ? "ok" : "pending") + '">' + (latest ? "Persisted" : "Awaiting first Run") + '</span></div>' +
-      '<div class="panel-body">' + (latest ? '<p class="panel-copy">' + number(latest.summary?.route_count) + ' routes · ' + number(latest.summary?.stop_observation_count) + ' stop observations · ' + date(latest.created_at) + '</p><button class="btn secondary" id="open-latest">Inspect Run ↗</button>' : '<p class="panel-copy">No Route Intelligence reports have been saved to this owner workspace yet.</p><button class="btn secondary" id="open-routes">Create first Run ↗</button>') + '</div></section>' +
-  '</div>' +
-  '<div class="platform-inventory"><div class="platform-inventory-head"><div><span class="eyebrow">PLATFORM FOUNDATION</span><h2>What Foundry is made of</h2></div><p>Canonical contracts stay independent from the tools that implement them.</p></div>' +
-    '<div class="platform-inventory-grid">' +
-      '<article><span class="status ok">Implemented foundation</span><h3>Spatial contracts</h3><p>Artifact · Capability · Implementation · Geo-Cell · Recipe · Run · Validation Report</p></article>' +
-      '<article><span class="status ok">Implemented foundation</span><h3>Execution engines</h3><p>Local Docker workers · sequential Recipe runner · initial remote worker transport</p></article>' +
-      '<article><span class="status pending">In progress</span><h3>Developer control plane</h3><p>Projects · environments · hosted registries · asynchronous Run orchestration</p></article>' +
-      '<article><span class="status pending">Specified next layer</span><h3>Deployments and endpoints</h3><p>Preview promotion · stable service URLs · revision history · rollback</p></article>' +
-    '</div></div>' +
-  '<div class="panel"><div class="panel-head"><div><span class="eyebrow">PLATFORM GUARANTEE</span><h2>Execution is not proof of correctness.</h2></div></div>' +
-    '<div class="panel-body"><p class="panel-copy">Foundry separates schema validity, spatial integrity, methodological suitability, rights and security review. Every Run records exact dependencies and preserves what was checked, what failed and what remains unassessed. A successful process exit never silently becomes a quality guarantee.</p></div></div>' +
-  '<p class="micro-note">CURRENT APPLICATION STATE / OWNER-ONLY ENGINEERING PREVIEW · NOT A HOSTED MULTI-TENANT SPATIAL PLATFORM · DEPLOYMENTS, PUBLIC API AND TEAM WORKSPACES ARE SPECIFIED FUTURE LAYERS.</p>';
-  view.querySelectorAll("#open-routes").forEach((button) => button.onclick = () => go("routes"));
-  view.querySelector("#open-latest")?.addEventListener("click", async () => { await go("runs"); showReport(latest, document.getElementById("run-detail")); });
+  view.innerHTML = `
+    <div class="dashboard-heading"><div><div class="eyebrow">WORKSPACE / OVERVIEW</div><h1>Overview</h1><p class="subtitle">Your spatial projects, recent execution activity and platform resources.</p></div><a class="btn secondary" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer">Documentation ↗</a></div>
+    <section class="dashboard-section"><div class="section-heading"><div><h2>Projects</h2><p>Spatial applications and workspaces</p></div><span class="section-count">1 PROJECT</span></div>
+      <button class="project-card" id="open-routes"><span class="project-card-icon">◈</span><span class="project-card-main"><strong>Route Intelligence</strong><small>Spatial network analysis · Latest run: ${reports[0] ? date(reports[0].created_at) : "Not yet run"}</small><span class="project-card-tags"><i>Python</i><i>GeoJSON</i><i>Spatial analysis</i></span></span><span class="project-card-meta"><b class="project-live-dot"></b> Owner project</span><span class="project-card-arrow">↗</span></button>
+    </section>
+    <section class="dashboard-section"><div class="section-heading"><div><h2>Activity</h2><p>Recent work across this workspace</p></div><button class="text-action" id="view-runs">View all runs ↗</button></div>
+      <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>WORKFLOW / RUN</th><th>STATUS</th><th>ROUTES</th><th>STOP OBSERVATIONS</th><th>CREATED</th></tr></thead><tbody>
+      ${reports.slice(0,6).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${number(report.summary?.route_count)}</td><td>${number(report.summary?.stop_observation_count)}</td><td>${date(report.created_at)}</td></tr>`).join("") || '<tr><td colspan="5" class="table-empty">No runs yet. Open Route Intelligence to upload a dataset and start your first analysis.</td></tr>'}
+      </tbody></table></div></section>
+    <section class="dashboard-section"><div class="section-heading"><div><h2>Workspace resources</h2><p>Explore the components available in this workspace</p></div></div><div class="resource-grid">
+      <button class="resource-card" id="resource-artifacts"><span class="resource-icon">◫</span><span><strong>Artifacts</strong><small>Private source files and result reports</small></span><b>↗</b></button>
+      <button class="resource-card" id="resource-compute"><span class="resource-icon">◇</span><span><strong>Compute</strong><small>Versioned spatial operation contracts</small></span><b>↗</b></button>
+      <button class="resource-card" id="resource-workflows"><span class="resource-icon">▤</span><span><strong>Workflows</strong><small>Reusable spatial analysis recipes</small></span><b>↗</b></button>
+    </div></section><p class="micro-note">Workspace activity is derived from persisted reports. Deployment management, hosted endpoints, team workspaces and billing are not yet implemented.</p>`;
+  view.querySelector("#open-routes").onclick = () => go("routes");
+  view.querySelector("#view-runs").onclick = () => go("runs");
+  view.querySelector("#resource-artifacts").onclick = () => go("artifacts");
+  view.querySelector("#resource-compute").onclick = () => go("capabilities");
+  view.querySelector("#resource-workflows").onclick = () => go("recipes");
+  view.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => { const id = row.dataset.run; await go("runs"); const report = cachedReports.find(item => item.run_id === id); if (report) showReport(report, document.getElementById("run-detail")); });
 }
 function renderRouteWorkspace(view) {
-  view.innerHTML = pageHead(
-    "ROUTE INTELLIGENCE / NETWORK BASELINE",
-    "Understand the<br>network beneath the route.",
-    "Import a saved RouteTool route export or a GeoJSON FeatureCollection. Foundry validates the input, executes the analysis in an isolated sandbox, and stores the source and result as private Artifacts."
-  ) + `
-    <div class="panel">
-      <div class="panel-head"><div><span class="eyebrow">INPUT ARTIFACT</span><h2>Route network source</h2></div><span class="status">WGS84 / CRS84</span></div>
-      <div class="panel-body">
-        <div class="upload-zone" id="upload-zone">
-          <div class="upload-mark">↥</div>
-          <strong>Choose a route dataset</strong>
-          <p>RouteTool JSON export or GeoJSON FeatureCollection · Maximum 5 MB</p>
-          <input type="file" id="route-file" accept=".json,.geojson,application/json,application/geo+json">
-          <label class="btn secondary" for="route-file">Choose file</label>
-          <div id="file-summary" class="file-summary">No source selected.</div>
-        </div>
-        <div class="run-actions">
-          <div><span class="mono">EXECUTION</span><p>New sandbox per run · outbound network denied · immutable result path</p></div>
-          <button class="btn" id="run-analysis" disabled>Run network analysis ↗</button>
-        </div>
-        ${runtime.configured ? "" : '<div class="notice">The runtime snapshot is not yet connected to this deployment. Analysis remains disabled until the isolated Foundry runtime is configured.</div>'}
-      </div>
-    </div>
-    <div id="report-host"></div>`;
-  const input = document.getElementById("route-file");
-  const runButton = document.getElementById("run-analysis");
-  input.onchange = () => {
-    const file = input.files?.[0];
-    document.getElementById("file-summary").textContent = file
-      ? `${file.name} · ${number(file.size)} bytes`
-      : "No source selected.";
-    runButton.disabled = !file || !runtime.configured;
-  };
+  view.innerHTML = `
+    <div class="project-heading"><div class="project-breadcrumb"><span class="project-avatar">◈</span><span>Projects</span><b>/</b><strong>Route Intelligence</strong></div><div class="project-heading-actions"><span class="status">Private project</span><a class="btn secondary small" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer">Docs ↗</a></div></div>
+    <nav class="project-tabs" aria-label="Project navigation"><button class="selected" type="button">Overview</button><button type="button" id="project-runs">Runs</button><button type="button" id="project-artifacts">Artifacts</button><button type="button" id="project-settings">Settings</button></nav>
+    <div class="project-page-title"><div><div class="eyebrow">SPATIAL NETWORK ANALYSIS</div><h1>Route Intelligence</h1><p class="subtitle">Inspect route geometry, stop alignment, corridor proximity and evidence quality.</p></div><span class="status ok">Analysis workflow available</span></div>
+    <section class="project-overview-grid"><article class="project-overview-card"><span class="eyebrow">PROJECT TYPE</span><strong>Spatial analysis</strong><small>Route network baseline</small></article><article class="project-overview-card"><span class="eyebrow">EXECUTION</span><strong>Isolated sandbox</strong><small>Outbound network denied</small></article><article class="project-overview-card"><span class="eyebrow">DATA</span><strong>GeoJSON / RouteTool JSON</strong><small>Private Core storage</small></article><article class="project-overview-card"><span class="eyebrow">RUNTIME</span><strong>${runtime.configured ? "Configured" : "Not configured"}</strong><small>${runtime.configured ? "Ready for analysis" : "Analysis is currently disabled"}</small></article></section>
+    <section class="project-workflow-panel"><div><div class="eyebrow">WORKFLOW / NETWORK BASELINE</div><h2>Run a spatial analysis</h2><p>Upload a route export or GeoJSON dataset. Foundry validates the input, executes the analysis and saves an immutable report with its source Artifact.</p></div><button class="btn" id="scroll-to-upload">New run ↗</button></section>
+    <div class="project-subsection"><div class="section-heading"><div><h2>Source</h2><p>Choose a dataset to start a new run</p></div></div><div class="panel project-source-panel"><div class="panel-body">
+      <div class="upload-zone" id="upload-zone"><div class="upload-mark">↥</div><strong>Choose a route dataset</strong><p>RouteTool JSON export or GeoJSON FeatureCollection · Maximum 5 MB</p><input type="file" id="route-file" accept=".json,.geojson,application/json,application/geo+json"><label class="btn secondary" for="route-file">Choose file</label><div id="file-summary" class="file-summary">No source selected.</div></div>
+      <div class="run-actions"><div><span class="mono">EXECUTION</span><p>New sandbox per run · outbound network denied · immutable result path</p></div><button class="btn" id="run-analysis" disabled>Run analysis ↗</button></div>
+      ${runtime.configured ? "" : '<div class="notice">The runtime snapshot is not connected to this deployment. Analysis remains disabled until the isolated Foundry runtime is configured.</div>'}
+    </div></div></div><div id="report-host"></div>`;
+  view.querySelector("#project-runs").onclick = () => go("runs");
+  view.querySelector("#project-artifacts").onclick = () => go("artifacts");
+  view.querySelector("#project-settings").onclick = () => { const host = document.getElementById("report-host"); host.innerHTML = '<section class="panel"><div class="panel-head"><h2>Project settings</h2></div><div class="panel-body"><div class="quality-row"><span>Access</span><strong>Private · Owner only</strong></div><div class="quality-row"><span>Project identifier</span><strong>route-intelligence</strong></div><div class="quality-row"><span>Data retention</span><strong>Private Core Storage</strong></div><div class="quality-row"><span>Runtime boundary</span><strong>Isolated sandbox · deny-all network</strong></div><p class="micro-note">Environment variables, domains, deployments and member management are not implemented in this preview.</p></div></section>'; host.scrollIntoView({behavior:"smooth",block:"start"}); };
+  view.querySelector("#scroll-to-upload").onclick = () => document.getElementById("upload-zone").scrollIntoView({behavior:"smooth",block:"center"});
+  const input = document.getElementById("route-file"), runButton = document.getElementById("run-analysis");
+  input.onchange = () => { const file = input.files?.[0]; document.getElementById("file-summary").textContent = file ? `${file.name} · ${number(file.size)} bytes` : "No source selected."; runButton.disabled = !file || !runtime.configured; };
   runButton.onclick = () => runAnalysis(input.files?.[0], runButton);
 }
-
 async function runAnalysis(file, button) {
   if (!file) return;
   if (file.size < 1 || file.size > MAX_FILE_BYTES) return notify("Choose a file between 1 byte and 5 MB.", true);
