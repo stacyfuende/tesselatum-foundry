@@ -171,7 +171,7 @@ function shell() {
     button.onclick = () => go(button.dataset.page);
   });
 
-  const mobilePages = nav.slice(0, 5);
+  const mobilePages = nav;
   document.getElementById("mobile-nav").innerHTML = mobilePages.map(([key, icon, label]) =>
     `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span>${icon}</span><small>${label === "Route Intelligence" ? "Routes" : label}</small></button>`
   ).join("");
@@ -182,10 +182,10 @@ function shell() {
   document.getElementById("top-title").textContent = "FOUNDRY / " + (nav.find((item) => item[0] === active)?.[2] || "WORKSPACE").toUpperCase();
 }
 
-function go(page) {
+async function go(page) {
   active = page;
   selectedReport = null;
-  render();
+  await render();
   document.querySelector(".main-scroll")?.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -261,7 +261,7 @@ async function renderOverview(view) {
       <div class="panel-body"><p class="panel-copy">Geometry does not prove service frequency. Stop proximity does not prove a passenger transfer. A recorded source does not prove reuse permission. Foundry keeps those distinctions visible in every report.</p></div>
     </div>`;
   view.querySelectorAll("#open-routes").forEach((button) => button.onclick = () => go("routes"));
-  view.querySelector("#open-latest")?.addEventListener("click", () => showReport(latest));
+  view.querySelector("#open-latest")?.addEventListener("click", async () => { await go("runs"); showReport(latest, document.getElementById("run-detail")); });
 }
 
 function renderRouteWorkspace(view) {
