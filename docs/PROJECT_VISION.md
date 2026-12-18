@@ -11,6 +11,16 @@ The long-term idea is larger than a collection of GIS algorithms or a wrapper ar
 
 The platform should make geospatial computation more composable and accessible without hiding the semantics, provenance, limitations, or methodological choices that make spatial results meaningful.
 
+## Foundry as the Tessellatum brain
+
+Foundry is intended to be the shared spatial intelligence and computation substrate behind Tessellatum's products and services. The word *brain* describes a connected system of evidence, spatial knowledge, reasoning, planning, execution, critique and accumulated learning—not a claim that one AI model can autonomously understand the world.
+
+The system should be able to build and maintain explicit representations of spatial entities and their relationships; connect those representations to evidence and time; reason with domain rules, statistical methods and computational models; plan inspectable workflows; execute them through replaceable, conformance-tested engines; and critique the results independently. It should preserve what was known, what was assumed, what was computed, what changed and what remains uncertain.
+
+The foundational records—Artifacts, Capabilities, Geo-Cells, Runs, Recipes and Validation Reports—are the execution and evidence substrate for this larger intelligence loop. Additional knowledge, retrieval, temporal, domain-model and orchestration layers should connect to these foundations rather than bypass or replace them.
+
+Route intelligence is the first near-term applied domain. It gives Foundry a concrete environment in which to connect route/network data, evidence, spatial relationships, analysis and operational questions. Gazette-based route reconstruction is one input method, not Foundry's purpose or its continuing roadmap.
+
 ## Founding ideas
 
 The original concept notes describe several connected ideas. They are aspirations and design directions, not claims that all of these capabilities exist today.
