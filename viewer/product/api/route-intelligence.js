@@ -87,7 +87,7 @@ export default async function handler(req, res) {
       timeout: 45_000,
       persistent: false,
       region: "fra1",
-      resources: { vcpus: 1, memory: 2048 }
+      resources: { vcpus: 1 }
     });
 
     await sandbox.writeFiles([
