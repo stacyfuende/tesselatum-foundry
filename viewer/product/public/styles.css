@@ -243,3 +243,48 @@ tr:last-child td{border-bottom:0}
   .connection{max-width:112px;overflow:hidden;text-overflow:ellipsis}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+
+/* Dashboard shell: familiar Vercel-style workspace navigation, with Tessellatum identity. */
+.sidebar{padding:17px 12px 13px;gap:0}
+.brand{padding:5px 9px 18px;border-bottom:0;font-size:14px}
+.brand-mark{width:23px;height:23px}
+.workspace-switcher{display:flex;align-items:center;gap:10px;width:100%;margin:4px 0 15px;padding:9px;background:#fff;border:1px solid #e4e7eb;border-radius:7px;text-align:left;box-shadow:0 1px 2px rgba(16,24,40,.035)}
+.workspace-switcher:hover{background:#fafbfc;border-color:#d4d9df}
+.workspace-avatar{width:28px;height:28px;display:grid;place-items:center;background:#f5e8e2;color:#a94d34;border:1px solid #ecd8cf;border-radius:6px;font-size:12px;font-weight:800}
+.workspace-name{display:grid;gap:3px;min-width:0;flex:1}
+.workspace-name strong{font-size:10px;color:#343b44;font-weight:700}
+.workspace-name small{font:8px var(--mono);color:#8a939d}
+.workspace-chevron{color:#8d96a0;font-size:14px}
+.sidebar .nav-label{padding:12px 10px 8px;font-size:8px;color:#969ea8}
+.sidebar .nav{gap:2px}
+.sidebar .nav button{padding:9px 10px;border-radius:6px;font-size:11px;font-weight:550;gap:10px}
+.sidebar .nav .nav-icon{width:17px;font-size:13px}
+.sidebar .nav button.active{background:#f4f5f6;border-color:#eceef0;color:#242a31}
+.sidebar .nav button.active .nav-icon{color:var(--rust)}
+.project-nav-label{display:flex;justify-content:space-between;align-items:center;margin-top:13px}
+.project-nav-label span{font:8px var(--mono);color:#a0a7af}
+.project-shortcut{width:100%;display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left;color:#59636f;font-size:10px}
+.project-shortcut:hover,.project-shortcut.selected{background:#f6f7f8;color:#2e353e}
+.project-dot{width:8px;height:8px;border-radius:2px;background:var(--rust);box-shadow:0 0 0 3px #f8eeea;flex:none}
+.project-shortcut>span:nth-child(2){flex:1}
+.project-state{font-size:7px;color:#3c9b71}
+.sidebar-spacer{flex:1;min-height:30px}
+.sidebar-docs{display:flex;align-items:center;gap:9px;padding:10px;border-top:1px solid var(--line);font-size:10px;color:#68727d}
+.sidebar-docs:hover{color:var(--rust-dark)}
+.sidebar-docs span:first-child{font-size:13px}
+.sidebar-docs span:last-child{margin-left:auto;color:#a1a8b0}
+.sidebar-foot{padding:12px 10px 2px;border-top:0;font-size:7px;letter-spacing:.08em;color:#9aa1aa;line-height:1.8}
+.sidebar-foot-mark{color:#3b9b70;margin-right:5px}
+.topbar{height:58px;padding:0 28px}
+.top-title{display:flex;align-items:center;gap:10px;text-transform:none;letter-spacing:0;font:10px var(--sans);color:#707985}
+.top-title span{color:#a0a7af}
+.top-title b{font-weight:400;color:#c3c8ce}
+.top-actions{gap:13px}
+.connection{font-size:7px}
+.content{padding-top:34px}
+@media(max-width:760px){
+ .sidebar{display:none}
+ .topbar{height:56px;padding:0 14px}
+ .sidebar-docs,.workspace-switcher{display:none}
+}
