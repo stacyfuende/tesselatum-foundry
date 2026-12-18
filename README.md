@@ -172,3 +172,10 @@ The sequential Recipe runner composes vector.buffer and vector.reproject cells i
 ## Scope boundary
 
 This repository is Tessellatum Foundry. It is an independent project with its own architecture, implementation, and lifecycle.
+
+
+## Foundry application
+
+The private Foundry application is in [viewer/product](viewer/product/README.md) and is deployed through the `foundry-product-viewer` Vercel project. It uses the Core owner identity and private Storage, with one network-denied Vercel Sandbox per Route Intelligence run. Source datasets and immutable result reports are stored as private Core Artifacts; no new database schema or service-role key is required.
+
+The first implemented domain workflow is `route-intelligence.network-baseline@1.0.0`. It measures WGS84 geodesic route lengths, stop-to-route alignment, route-corridor proximity and candidate stop proximity, and records the evidence limits. The application branch is under preview/release verification; do not treat it as production-live until the runtime snapshot is configured and the authenticated end-to-end acceptance gate passes.
