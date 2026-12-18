@@ -1,6 +1,6 @@
 # Tessellatum Foundry
 
-Tessellatum Foundry is being developed as infrastructure for describing, composing, executing, validating, and reproducing spatial computations across compatible engines and execution environments.
+Tessellatum Foundry is the developer platform for spatial systems: the Vercel-like build, preview, deploy and operate experience for spatial data, workflows and services. Its contracts-first computation substrate describes, composes, executes, validates and reproduces spatial computations across compatible engines and execution environments.
 
 The repository follows a contracts-first implementation sequence. The first milestone is a dependable, auditable spatial computation system—not a general-purpose GIS application and not an AI demo.
 
@@ -113,9 +113,14 @@ Pass `reproject_worker` to `LocalFoundry` to override the default reprojection w
 
 Open [viewer/index.html](viewer/index.html) in a browser, then paste a canonical Recipe JSON document or select it from disk. The viewer renders exact Geo-Cell references, directed port dependencies, topological depth, and declared outputs. It is a read-only projection: it does not edit or execute a Recipe and does not replace Foundry's validators. See [viewer documentation](viewer/README.md) and [ADR-028](docs/decisions/028-read-only-recipe-viewer.md).
 
+## Platform specification package
+
+The developer-platform direction is now defined in a dedicated specification package. Start with [Foundry Platform Package](docs/FOUNDRY_PLATFORM_PACKAGE.md), then read the [Product Specification](docs/FOUNDRY_PLATFORM_SPEC.md), [System Architecture](docs/FOUNDRY_PLATFORM_ARCHITECTURE.md), [API and SDK](docs/FOUNDRY_PLATFORM_API.md), [Security and Operations](docs/FOUNDRY_PLATFORM_SECURITY.md), [Roadmap](docs/FOUNDRY_PLATFORM_ROADMAP.md), and [Implementation Plan](docs/FOUNDRY_PLATFORM_IMPLEMENTATION_PLAN.md). These documents describe the target platform; PROJECT_STATUS.md remains the implementation source of truth.
+
 ## Start here
 
-1. [Project vision](docs/PROJECT_VISION.md) — the long-term Tessellatum ambition and how Foundry contributes to it.
+1. [Foundry Platform Package](docs/FOUNDRY_PLATFORM_PACKAGE.md) — complete product and engineering baseline.
+2. [Project vision](docs/PROJECT_VISION.md) — the long-term Tessellatum ambition and how Foundry contributes to it.
 2. [Product estate architecture](docs/PRODUCT_ESTATE_ARCHITECTURE.md) — boundaries between Microproducts, SiteSelector, Foundry and the proposed Foundry Exchange.
 3. [Living project status and collaboration guide](docs/PROJECT_STATUS.md) — current implementation, open work, verification gates, and hand-off notes.
 4. [Workflow Distribution Package proposal](docs/WORKFLOW-DISTRIBUTION-PACKAGE-PROPOSAL.md) — proposed portable, versioned bundle for distributing and licensing validated Recipes.
