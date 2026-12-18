@@ -644,3 +644,58 @@ h3{font-size:13px}
  .planned-module .quality-row strong{max-width:none;text-align:left}
  .brand small{font-size:7px}
 }
+/* Foundry workspace — platform-first application shell */
+:root{--shadow:none}
+.sidebar{padding:20px 14px 16px}
+.brand{padding:3px 9px 20px}
+.nav-group{padding-bottom:10px}
+.nav-label{padding:18px 10px 7px}
+.nav button{border-radius:5px;padding:9px 10px;font-size:12px}
+.nav button.active{background:color-mix(in srgb,var(--rust) 9%,var(--surface));border-color:color-mix(in srgb,var(--rust) 20%,var(--line));}
+.topbar{height:56px;padding:0 30px}
+.content{max-width:1440px;padding:34px 38px 64px}
+.page-head{margin-bottom:22px}
+.page-head h1{font-size:36px;letter-spacing:-.055em;margin:8px 0}
+.panel,.metric,.capability-card{border-radius:6px;box-shadow:none}
+.panel{margin-top:12px}
+.panel-head{padding:15px 18px}
+.panel-head h2{font-size:16px;letter-spacing:-.025em}
+.platform-project{margin-top:8px}
+.project-entry{display:flex;align-items:center;gap:16px;padding:20px}
+.project-entry-mark{width:38px;height:38px;display:grid;place-items:center;background:color-mix(in srgb,var(--rust) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--rust) 22%,var(--line));color:var(--rust);font-size:19px;border-radius:6px;flex:none}
+.project-entry-copy{flex:1;min-width:0}
+.project-entry-copy strong{font-size:13px}
+.project-entry-copy p{font-size:11px;color:var(--muted);margin:5px 0 9px;line-height:1.6}
+.project-tags{display:flex;gap:7px;flex-wrap:wrap}
+.project-tags span{font:8px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border:1px solid var(--line);padding:4px 6px;border-radius:3px}
+.platform-home-grid{grid-template-columns:minmax(0,1fr) minmax(300px,.8fr);gap:12px}
+.platform-home-grid .panel{margin-top:12px}
+.platform-links{display:grid}
+.platform-links button{display:flex;align-items:center;gap:12px;padding:13px 17px;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent}
+.platform-links button:last-child{border-bottom:0}
+.platform-links button:hover,.activity-row:hover{background:var(--surface2)}
+.platform-link-icon{width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line);border-radius:5px;color:var(--rust);font-size:14px}
+.platform-links button>span:nth-child(2),.activity-row>span:nth-child(2){display:grid;gap:4px;flex:1}
+.platform-links strong,.activity-row strong{font-size:11px}
+.platform-links small,.activity-row small{font-size:9px;color:var(--muted)}
+.platform-links b,.activity-row>b{font:10px var(--mono);color:var(--muted)}
+.activity-list{display:grid}
+.activity-row{width:100%;display:flex;align-items:center;gap:12px;padding:14px 17px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line)}
+.activity-row:last-child{border-bottom:0}
+.activity-state{width:23px;height:23px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--green) 28%,var(--line));color:var(--green);border-radius:50%;font-size:11px}
+.platform-home-grid .empty{padding:28px 20px}
+.status{border-radius:4px}
+.btn{border-radius:5px}
+@media(max-width:760px),(max-device-width:760px){
+ .content{padding:22px 16px 88px}
+ .topbar{height:54px;padding:0 14px}
+ .page-head{align-items:flex-start;flex-direction:column;gap:10px;margin-bottom:17px}
+ .page-head h1{font-size:31px}
+ .platform-home-grid{grid-template-columns:minmax(0,1fr);gap:0}
+ .project-entry{align-items:flex-start;flex-wrap:wrap;padding:16px}
+ .project-entry-copy{min-width:calc(100% - 58px)}
+ .project-entry>.btn{margin-left:54px}
+ .mobile-nav{gap:2px}
+ .mobile-nav button{min-width:0;flex:1;padding:7px 3px}
+ .mobile-nav button small{font-size:8px}
+}
