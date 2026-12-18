@@ -9,6 +9,12 @@ This page is the working hand-off for contributors and future sessions. It separ
 
 Tessellatum Foundry is contracts-first infrastructure for describing, composing, executing, validating, and reproducing spatial computations across engines and execution environments. Its core records are versioned Capabilities, Geo-Cells, Recipes, Runs, Artifacts, and separate Validation Reports.
 
+## Product direction — Spatial Developer Platform (18 December 2026)
+
+Foundry is the Vercel-like developer platform for spatial systems: the place to build, preview, validate, deploy and operate spatial workflows and services. The developer lifecycle is the product experience; the existing contracts-first execution substrate is the technical foundation. See [Foundry Platform Specification Package](FOUNDRY_PLATFORM_PACKAGE.md) for product, architecture, API, security, roadmap and implementation specifications.
+
+Route Intelligence is the first applied domain proof within this wider platform. It exercises Artifacts, spatial evidence, reusable computations, validation and decision support; it does not define the platform boundary.
+
 ## Current product direction — Route Intelligence (18 December 2026)
 
 Foundry is the **Tessellatum brain**: the shared spatial intelligence and computation substrate that connects observation, evidence, spatial knowledge, reasoning, planning, execution, independent critique and accumulated learning. It is not a route-reconstruction product or a general GIS application. The existing contracts-first execution foundation remains important, but it serves this wider intelligence system.
