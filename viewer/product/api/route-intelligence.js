@@ -59,7 +59,7 @@ export default async function handler(req, res) {
   const runId = String(req.body?.runId || "");
   const expectedPrefix = `foundry/${access.user.id}/inputs/`;
   if (!UUID.test(runId)) return res.status(400).json({ error: "A valid run identifier is required." });
-  if (!artifactPath.startsWith(expectedPrefix) || artifactPath.includes("..") || !/^[A-Za-z0-9._/-]{1,220}$/.test(artifactPath)) {
+  if (!artifactPath.startsWith(expectedPrefix) || artifactPath.includes("..") || !/^[A-Za-z0-9._/-]{1,220}$/.test(artifactPath) || !/\.(json|geojson)$/i.test(artifactPath)) {
     return res.status(400).json({ error: "The source Artifact path is invalid." });
   }
 
@@ -72,6 +72,10 @@ export default async function handler(req, res) {
   const inputResponse = await fetch(inputUrl, { headers: access.headers, cache: "no-store" });
   if (!inputResponse.ok) {
     return res.status(400).json({ error: "The source Artifact could not be read from private Core storage." });
+  }
+  const declaredLength = Number(inputResponse.headers.get("content-length") || 0);
+  if (declaredLength > MAX_INPUT_BYTES) {
+    return res.status(413).json({ error: "The source Artifact exceeds the 5 MB limit." });
   }
   const inputBytes = Buffer.from(await inputResponse.arrayBuffer());
   if (inputBytes.byteLength === 0 || inputBytes.byteLength > MAX_INPUT_BYTES) {
