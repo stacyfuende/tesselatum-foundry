@@ -246,22 +246,22 @@ async function loadReports() {
 async function renderOverview(view) {
   const reports = await loadReports();
   view.innerHTML = `
-    <div class="dashboard-heading"><div><h1>Overview</h1></div></div>
-    <section class="dashboard-section">
-      <div class="section-heading"><h2>Projects</h2></div>
-      <button class="project-card" id="open-routes">
-        <span class="project-card-icon">◈</span>
-        <span class="project-card-main"><strong>Route Intelligence</strong><small>Spatial network analysis</small></span>
-        <span class="project-card-arrow">↗</span>
-      </button>
-    </section>
-    <section class="dashboard-section">
-      <div class="section-heading"><h2>Recent activity</h2><button class="text-action" id="view-runs">View all</button></div>
-      <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>RUN</th><th>STATUS</th><th>ROUTES</th><th>STOPS</th><th>CREATED</th></tr></thead><tbody>
-      ${reports.slice(0,8).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${number(report.summary?.route_count)}</td><td>${number(report.summary?.stop_observation_count)}</td><td>${date(report.created_at)}</td></tr>`).join("") || '<tr><td colspan="5" class="table-empty">No runs yet.</td></tr>'}
-      </tbody></table></div>
-    </section>`;
-  view.querySelector("#open-routes").onclick = () => go("routes");
+    <div class="dashboard-heading"><div><h1>Overview</h1></div><button class="btn secondary small" id="new-project" disabled title="Project creation is not available yet">New project</button></div>
+    <div class="dashboard-layout">
+      <section class="dashboard-section dashboard-projects">
+        <div class="section-heading"><h2>Projects</h2><span class="section-count">1 PROJECT</span></div>
+        <div class="dashboard-table-wrap"><table class="dashboard-table project-list-table"><thead><tr><th>NAME</th><th>STATUS</th><th>LAST UPDATED</th><th></th></tr></thead><tbody>
+          <tr class="clickable-row" id="open-routes-row"><td><span class="project-table-name"><span class="project-table-icon">◈</span><span><strong>Route Intelligence</strong><small>Spatial network analysis</small></span></span></td><td><span class="status">Private</span></td><td>—</td><td class="project-table-arrow">↗</td></tr>
+        </tbody></table></div>
+      </section>
+      <section class="dashboard-section dashboard-activity">
+        <div class="section-heading"><h2>Recent activity</h2><button class="text-action" id="view-runs">View all</button></div>
+        <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>RUN</th><th>STATUS</th><th>CREATED</th></tr></thead><tbody>
+        ${reports.slice(0,8).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${date(report.created_at)}</td></tr>`).join("") || '<tr><td colspan="3" class="table-empty">No runs yet.</td></tr>'}
+        </tbody></table></div>
+      </section>
+    </div>`;
+  view.querySelector("#open-routes-row").onclick = () => go("routes");
   view.querySelector("#view-runs").onclick = () => go("runs");
   view.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => {
     const id = row.dataset.run;
