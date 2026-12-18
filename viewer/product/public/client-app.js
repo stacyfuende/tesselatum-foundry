@@ -246,13 +246,13 @@ function shell() {
   app.innerHTML = `
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a>
+        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>ROUTE INTELLIGENCE</small></span></a>
         <nav class="nav" id="side-nav"></nav>
         <div class="sidebar-spacer"></div>
       </aside>
       <main class="main">
         <header class="topbar">
-          <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>FOUNDRY</small></span></div>
+          <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>ROUTE INTELLIGENCE</small></span></div>
           <div class="top-title" id="top-title">Workspace</div>
           <div class="top-actions">\n            <button type="button" class="theme-control" data-theme-control></button>
             <button class="btn ghost small" id="signout">Sign out</button>
@@ -364,11 +364,11 @@ function renderOverview(view) {
 }
 function renderRouteWorkspace(view) {
   view.innerHTML = `
-    <div class="project-heading"><div class="project-breadcrumb"><span class="project-avatar">◈</span><span>Projects</span><b>/</b><strong>Route Intelligence</strong></div><div class="project-heading-actions"><span class="status">Private</span></div></div>
-    <nav class="project-tabs" aria-label="Project navigation"><button class="selected" type="button">Overview</button><button type="button" id="project-runs">Deployments</button><button type="button" id="project-artifacts">Artifacts</button><button type="button" id="project-settings">Settings</button></nav>
-    <div class="project-page-title"><div><h1>Route Intelligence</h1><p class="subtitle">Analyse route geometry and stop alignment.</p></div><span class="status ${runtime.configured ? "ok" : "pending"}">${runtime.configured ? "Ready" : "Unavailable"}</span></div>
+    <div class="project-heading"><div class="project-breadcrumb"><span class="project-avatar">◈</span><span>Network</span><b>/</b><strong>Routes</strong></div><div class="project-heading-actions"><span class="status">Private</span></div></div>
+    <nav class="project-tabs" aria-label="Route navigation"><button class="selected" type="button">Routes</button><button type="button" id="project-runs">Runs</button><button type="button" id="project-artifacts">Data</button><button type="button" id="project-settings">Settings</button></nav>
+    <div class="project-page-title"><div><h1>Routes</h1><p class="subtitle">Import, inspect and analyse route geometries.</p></div><span class="status ${runtime.configured ? "ok" : "pending"}">${runtime.configured ? "Ready" : "Unavailable"}</span></div>
     <section class="project-overview-grid"><article class="project-overview-card"><span class="eyebrow">TYPE</span><strong>Spatial analysis</strong></article><article class="project-overview-card"><span class="eyebrow">RUNTIME</span><strong>Isolated sandbox</strong></article><article class="project-overview-card"><span class="eyebrow">INPUT</span><strong>GeoJSON / RouteTool JSON</strong></article></section>
-    <section class="project-workflow-panel"><div><div class="eyebrow">NEW DEPLOYMENT</div><h2>Run analysis</h2><p>Upload a route dataset to validate and analyse it.</p></div><button class="btn" id="scroll-to-upload">New deployment</button></section>
+    <section class="project-workflow-panel"><div><div class="eyebrow">ROUTE DATASET</div><h2>Analyse a route network</h2><p>Upload a route dataset to run the current geometry and network baseline.</p></div><button class="btn" id="scroll-to-upload">Add route data</button></section>
     <div class="project-subsection"><div class="section-heading"><div><h2>Source</h2></div></div><div class="panel project-source-panel"><div class="panel-body">
       <div class="upload-zone" id="upload-zone"><div class="upload-mark">↥</div><strong>Select a dataset</strong><p>GeoJSON or RouteTool JSON · Up to 5 MB</p><input type="file" id="route-file" accept=".json,.geojson,application/json,application/geo+json"><label class="btn secondary" for="route-file">Choose file</label><div id="file-summary" class="file-summary">No file selected</div></div>
       <div class="run-actions"><div><span class="mono">EXECUTION</span><p>Isolated run · Network access disabled</p></div><button class="btn" id="run-analysis" disabled>Run analysis</button></div>
@@ -486,9 +486,9 @@ function showReport(report, host = document.getElementById("report-host")) {
 
 async function renderRuns(view) {
   const reports = await loadReports();
-  view.innerHTML = pageHead("DEPLOYMENTS", "Deployments", "Execution history and results.") + `
-    <div class="panel"><div class="panel-head"><div><span class="eyebrow">IMMUTABLE REPORTS</span><h2>${number(reports.length)} recent runs</h2></div></div>
-    ${reports.length ? `<div class="run-list">${reports.map((report) => `<button type="button" class="run-row" data-run="${esc(report.run_id)}"><span><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(report.run_id)} · ${date(report.created_at)}</small></span><span class="run-meta">${number(report.summary?.route_count)} routes · ${number(report.summary?.stop_observation_count)} stops</span><span class="status ok">Persisted</span></button>`).join("")}</div>` : '<div class="empty"><h3>No saved runs.</h3><p>Run the Route Intelligence workflow to create the first report.</p><button class="btn" id="start-run">Open Route Intelligence ↗</button></div>'}
+  view.innerHTML = pageHead("OPERATIONS", "Runs", "Previous route analysis executions and their reports.") + `
+    <div class="panel"><div class="panel-head"><div><span class="eyebrow">ANALYSIS HISTORY</span><h2>${number(reports.length)} runs</h2></div></div>
+    ${reports.length ? `<div class="run-list">${reports.map((report) => `<button type="button" class="run-row" data-run="${esc(report.run_id)}"><span><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(report.run_id)} · ${date(report.created_at)}</small></span><span class="run-meta">${number(report.summary?.route_count)} routes · ${number(report.summary?.stop_observation_count)} stops</span><span class="status ok">Persisted</span></button>`).join("")}</div>` : '<div class="empty"><h3>No analyses yet.</h3><p>Import route data to create the first run.</p><button class="btn" id="start-run">Open routes</button></div>'}
     </div><div id="run-detail"></div>`;
   view.querySelector("#start-run")?.addEventListener("click", () => go("routes"));
   view.querySelectorAll("[data-run]").forEach((button) => {
@@ -519,10 +519,10 @@ async function renderArtifacts(view) {
     }))
   ].sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0));
 
-  view.innerHTML = pageHead("STORAGE", "Artifacts", "Source files and generated results.") + `
+  view.innerHTML = pageHead("DATA", "Data", "Route source files and generated analysis reports.") + `
     <section class="panel artifact-register">
       <div class="panel-head">
-        <div><span class="eyebrow">PRIVATE WORKSPACE STORAGE</span><h2>${number(artifacts.length)} artifacts</h2></div>
+        <div><span class="eyebrow">PRIVATE DATA</span><h2>${number(artifacts.length)} items</h2></div>
         <button type="button" class="btn secondary small" id="artifact-upload">Add source data</button>
       </div>
       ${artifacts.length ? `
