@@ -48,7 +48,7 @@ let toastTimer = null;
 
 
 let themePreference = (() => {
-  try { return localStorage.getItem("foundry-theme") || "system"; }
+  try { return localStorage.getItem("foundry-theme") || "dark"; }
   catch { return "system"; }
 })();
 function resolvedTheme() {
@@ -61,7 +61,7 @@ function applyTheme() {
   document.documentElement.dataset.themePreference = themePreference;
   document.documentElement.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = theme === "dark" ? "#0a0a0a" : "#ffffff";
+  if (meta) meta.content = theme === "dark" ? "#090a09" : "#e9e8e1";
   document.querySelectorAll("[data-theme-control]").forEach((button) => {
     const label = themePreference[0].toUpperCase() + themePreference.slice(1);
     button.textContent = (themePreference === "dark" ? "☾" : themePreference === "light" ? "☀" : "◐") + " " + label;
@@ -126,21 +126,32 @@ const notify = (message, error = false) => {
 
 function showLogin(message = "", isError = false) {
   app.innerHTML = `
-    <main class="vercel-auth-screen">
-      <button type="button" class="theme-control" data-theme-control></button>
-      <section class="vercel-auth-card">
-        <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
-        <h1>Log in to Tessellatum</h1>
-        <p>Continue to your workspace.</p>
-        <button id="google" type="button" class="vercel-auth-provider"><span class="google-g">G</span>Continue with Google</button>
-        <div class="vercel-auth-divider"><span>OR</span></div>
-        <form id="login-form">
-          <div class="vercel-auth-field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required placeholder="Email address"></div>
-          <div class="vercel-auth-field"><div class="field-label-row"><label for="password">Password</label><button id="forgot" type="button" class="text-link">Forgot password?</button></div><input id="password" type="password" autocomplete="current-password" required placeholder="Password"></div>
-          <button class="vercel-auth-submit" type="submit">Continue</button>
-        </form>
-        <button id="email-link" type="button" class="vercel-auth-magic">Email me a sign-in link</button>
-        <div id="login-message" class="notice auth-message ${message ? (isError ? "" : "ok") : "hidden"}">${esc(message)}</div>
+    <main class="auth-shell">
+      <section class="auth-visual">
+        <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / SPATIAL PLATFORM</small></span></a>
+        <div class="auth-visual-copy">
+          <p class="eyebrow">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</p>
+          <h1>Spatial work.<br><em>Connected.</em></h1>
+          <p>Bring data, methods and execution together. Build spatial systems on a foundation you can inspect, reproduce and extend.</p>
+        </div>
+        <div class="auth-visual-foot"><span>FOUNDRY / 01</span><span>DATA → METHODS → EXECUTION</span></div>
+      </section>
+      <section class="auth-panel">
+        <button type="button" class="theme-control" data-theme-control></button>
+        <section class="vercel-auth-card">
+          <div class="auth-card-kicker">OWNER WORKSPACE / SECURE ACCESS</div>
+          <h2>Welcome back.</h2><p>Sign in to continue to Foundry.</p>
+          <button id="google" type="button" class="vercel-auth-provider"><span class="google-g">G</span>Continue with Google</button>
+          <div class="vercel-auth-divider"><span>OR</span></div>
+          <form id="login-form">
+            <div class="vercel-auth-field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required placeholder="Email address"></div>
+            <div class="vercel-auth-field"><div class="field-label-row"><label for="password">Password</label><button id="forgot" type="button" class="text-link">Forgot password?</button></div><input id="password" type="password" autocomplete="current-password" required placeholder="Password"></div>
+            <button class="vercel-auth-submit" type="submit">Continue</button>
+          </form>
+          <button id="email-link" type="button" class="vercel-auth-magic">Email me a sign-in link</button>
+          <div id="login-message" class="notice auth-message ${message ? (isError ? "" : "ok") : "hidden"}">${esc(message)}</div>
+          <div class="auth-card-foot">PRIVATE BY DESIGN <span>·</span> TESSELLATUM FOUNDRY</div>
+        </section>
       </section>
     </main>`
   bindThemeControl();
@@ -617,12 +628,18 @@ let initializedUserId = null;
 
 function showStartupError(error) {
   app.innerHTML = `
-    <main class="vercel-auth-screen"><button type="button" class="theme-control" data-theme-control></button><section class="vercel-auth-card">
-      <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
-      <h1>Workspace unavailable</h1>
-      <p>${esc(error?.message || "Foundry could not initialize.")}</p>
-      <button id="retry-startup" type="button" class="vercel-auth-submit">Retry</button>
-    </section></main>`;
+    <main class="auth-shell">
+      <section class="auth-visual">
+        <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / SPATIAL PLATFORM</small></span></a>
+        <div class="auth-visual-copy"><p class="eyebrow">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</p><h1>Spatial work.<br><em>Connected.</em></h1><p>Bring data, methods and execution together.</p></div>
+        <div class="auth-visual-foot"><span>FOUNDRY / 01</span><span>DATA → METHODS → EXECUTION</span></div>
+      </section>
+      <section class="auth-panel"><button type="button" class="theme-control" data-theme-control></button><section class="vercel-auth-card">
+        <div class="auth-card-kicker">WORKSPACE STATUS / RETRY</div><h2>Workspace unavailable.</h2>
+        <p>${esc(error?.message || "Foundry could not initialize.")}</p>
+        <button id="retry-startup" type="button" class="vercel-auth-submit">Retry</button>
+      </section></section>
+    </main>`;
   bindThemeControl();
   document.getElementById("retry-startup").onclick = () => {
     initializationPromise = null;
