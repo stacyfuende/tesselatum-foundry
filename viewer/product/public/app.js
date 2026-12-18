@@ -1,9 +1,30 @@
+async function importWithTimeout(url, milliseconds = 9000) {
+  let timer;
+  try {
+    return await Promise.race([
+      import(url),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("The authentication library took too long to load.")), milliseconds);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let supabaseModule;
 try {
-  supabaseModule = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");
+  supabaseModule = await importWithTimeout("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");
 } catch (primaryError) {
   console.error("Supabase primary CDN import failed.", primaryError);
-  supabaseModule = await import("https://esm.sh/@supabase/supabase-js@2.57.4?bundle");
+  try {
+    supabaseModule = await importWithTimeout("https://esm.sh/@supabase/supabase-js@2.57.4?bundle");
+  } catch (fallbackError) {
+    console.error("Supabase fallback CDN import failed.", fallbackError);
+    const app = document.getElementById("app");
+    if (app) app.innerHTML = '<main style="max-width:440px;margin:12vh auto;padding:24px;font:14px/1.6 system-ui;color:#171717"><h1>Foundry could not start</h1><p>The authentication library could not be reached. Check your connection and reload the page.</p><button onclick="location.reload()" style="padding:10px 16px">Retry</button></main>';
+    throw fallbackError;
+  }
 }
 const { createClient } = supabaseModule;
 
@@ -529,6 +550,7 @@ function initializeSession(nextSession) {
     session = null;
     user = null;
     membership = null;
+    initializedUserId = null;
     initializationPromise = null;
     initializationUserId = null;
     showLogin();
@@ -546,6 +568,7 @@ function initializeSession(nextSession) {
       await verifyOwner();
       await checkRuntime();
       await render();
+      initializedUserId = nextUserId;
     } catch (error) {
       if (String(error?.message || "").includes("restricted to the active Tessellatum owner")) {
         await sb.auth.signOut();
@@ -578,7 +601,7 @@ sb.auth.onAuthStateChange((event, nextSession) => {
     queueMicrotask(() => showPasswordRecovery());
     return;
   }
-  if (event === "INITIAL_SESSION") return;
+  if (event === "INITIAL_SESSION" || event !== "SIGNED_IN") return;
   if (nextSession?.user) {
     queueMicrotask(() => initializeSession(nextSession));
   } else if (event === "SIGNED_OUT") {
