@@ -21,8 +21,8 @@
       vertices+=part.length;
       for(let i=0;i<part.length;i++){
         const p=part[i];
-        if(!Array.isArray(p)||p.length<2||!Number.isFinite(Number(p[0]))||!Number.isFinite(Number(p[1]))) throw new Error("Coordinates must contain finite longitude and latitude values.");
-        const lon=Number(p[0]),lat=Number(p[1]);
+        if(!Array.isArray(p)||p.length<2||typeof p[0]!=="number"||!Number.isFinite(p[0])||typeof p[1]!=="number"||!Number.isFinite(p[1])) throw new Error("Coordinates must contain finite longitude and latitude values.");
+        const lon=p[0],lat=p[1];
         if(lon < -180 || lon > 180 || lat < -90 || lat > 90) throw new Error("A coordinate falls outside WGS84 longitude/latitude bounds.");
         if(i) length+=haversine(part[i-1],p);
       }
@@ -86,7 +86,7 @@
         lineFeatures.push(feature);
       });
       if(!all.length)throw new Error("No valid LineString or MultiLineString geometry was found.");
-      const bounds=[Math.min(...all.map(p=>p[0])),Math.min(...all.map(p=>p[1])),Math.max(...all.map(p=>p[0])),Math.max(...all.map(p=>p[1]))];
+      const bounds=[Infinity,Infinity,-Infinity,-Infinity];for(const p of all){bounds[0]=Math.min(bounds[0],p[0]);bounds[1]=Math.min(bounds[1],p[1]);bounds[2]=Math.max(bounds[2],p[0]);bounds[3]=Math.max(bounds[3],p[1]);}
       renderReport(file.name,features,rows,bounds,ignored);
     }catch(error){setMessage(error.message||"The file could not be inspected.",true);}
   }
