@@ -42,6 +42,16 @@ const number = (value, digits = 0) => Number.isFinite(Number(value))
   : "—";
 const date = (value) => value ? new Date(value).toLocaleString() : "—";
 const shortId = (value) => String(value || "").slice(0, 8);
+function withTimeout(promise, label, milliseconds = 12000) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timed out. Check your connection and retry.`)), milliseconds);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
 const notify = (message, error = false) => {
   let node = document.querySelector(".toast");
   if (!node) {
@@ -136,10 +146,13 @@ function showPasswordRecovery() {
 }
 
 async function verifyOwner() {
-  const { data, error } = await sb.from("staff_memberships")
-    .select("role,is_active")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const { data, error } = await withTimeout(
+    sb.from("staff_memberships")
+      .select("role,is_active")
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    "Owner verification"
+  );
   if (error) throw error;
   if (data?.role !== "owner" || data?.is_active !== true) {
     throw new Error("Foundry is restricted to the active Tessellatum owner account.");
@@ -149,7 +162,11 @@ async function verifyOwner() {
 
 async function checkRuntime() {
   try {
-    const response = await fetch("/api/health", { cache: "no-store" });
+    const response = await withTimeout(
+      fetch("/api/health", { cache: "no-store" }),
+      "Runtime health check",
+      8000
+    );
     const result = await response.json();
     runtime.configured = response.ok && result.sandboxRuntimeConfigured === true;
     runtime.details = result;
@@ -215,10 +232,13 @@ function metric(label, value, note = "") {
 }
 
 async function listStorage(folder) {
-  const { data, error } = await sb.storage.from(PRIVATE_BUCKET).list(folder, {
-    limit: 50,
-    sortBy: { column: "created_at", order: "desc" }
-  });
+  const { data, error } = await withTimeout(
+    sb.storage.from(PRIVATE_BUCKET).list(folder, {
+      limit: 50,
+      sortBy: { column: "created_at", order: "desc" }
+    }),
+    "Artifact listing"
+  );
   if (error) throw error;
   return data || [];
 }
@@ -230,7 +250,10 @@ async function loadReports() {
   const reports = [];
   for (const file of jsonFiles) {
     const path = `${folder}/${file.name}`;
-    const { data, error } = await sb.storage.from(PRIVATE_BUCKET).download(path);
+    const { data, error } = await withTimeout(
+      sb.storage.from(PRIVATE_BUCKET).download(path),
+      "Run report download"
+    );
     if (error || !data) continue;
     try {
       const report = JSON.parse(await data.text());
@@ -243,8 +266,7 @@ async function loadReports() {
   return reports;
 }
 
-async function renderOverview(view) {
-  const reports = await loadReports();
+function renderOverview(view) {
   view.innerHTML = `
     <div class="dashboard-heading"><div><h1>Overview</h1></div><button class="btn secondary small" id="new-project" disabled title="Project creation is not available yet">New project</button></div>
     <div class="dashboard-layout">
@@ -256,19 +278,37 @@ async function renderOverview(view) {
       </section>
       <section class="dashboard-section dashboard-activity">
         <div class="section-heading"><h2>Recent activity</h2><button class="text-action" id="view-runs">View all</button></div>
-        <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>RUN</th><th>STATUS</th><th>CREATED</th></tr></thead><tbody>
-        ${reports.slice(0,8).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${date(report.created_at)}</td></tr>`).join("") || '<tr><td colspan="3" class="table-empty">No runs yet.</td></tr>'}
+        <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>RUN</th><th>STATUS</th><th>CREATED</th></tr></thead><tbody id="recent-activity-body">
+          <tr><td colspan="3" class="table-empty">Loading recent activity…</td></tr>
         </tbody></table></div>
       </section>
     </div>`;
   view.querySelector("#open-routes-row").onclick = () => go("routes");
   view.querySelector("#view-runs").onclick = () => go("runs");
-  view.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => {
-    const id = row.dataset.run;
-    await go("runs");
-    const report = cachedReports.find(item => item.run_id === id);
-    if (report) showReport(report, document.getElementById("run-detail"));
-  });
+
+  // The workspace is usable before optional run-history requests complete.
+  withTimeout(loadReports(), "Recent activity")
+    .then((reports) => {
+      if (document.getElementById("view") !== view || active !== "overview") return;
+      const body = view.querySelector("#recent-activity-body");
+      if (!body) return;
+      body.innerHTML = reports.slice(0, 8).map(report =>
+        `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${date(report.created_at)}</td></tr>`
+      ).join("") || '<tr><td colspan="3" class="table-empty">No runs yet.</td></tr>';
+      body.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => {
+        const id = row.dataset.run;
+        await go("runs");
+        const report = cachedReports.find(item => item.run_id === id);
+        if (report) showReport(report, document.getElementById("run-detail"));
+      });
+    })
+    .catch((error) => {
+      if (document.getElementById("view") !== view || active !== "overview") return;
+      const body = view.querySelector("#recent-activity-body");
+      if (!body) return;
+      body.innerHTML = `<tr><td colspan="3"><span class="table-empty">${esc(error.message || "Recent activity is unavailable.")}</span> <button type="button" class="text-action" id="retry-activity">Retry</button></td></tr>`;
+      body.querySelector("#retry-activity")?.addEventListener("click", () => renderOverview(view));
+    });
 }
 function renderRouteWorkspace(view) {
   view.innerHTML = `
@@ -467,42 +507,82 @@ async function render() {
   }
 }
 
-async function start() {
-  const { data, error } = await sb.auth.getSession();
-  if (error || !data.session) return showLogin();
-  session = data.session;
-  user = session.user;
-  try {
-    await verifyOwner();
-    await checkRuntime();
-    await render();
-  } catch (error) {
-    await sb.auth.signOut();
-    showLogin(error.message || "Owner access could not be verified.", true);
-  }
+let initializationPromise = null;
+let initializationUserId = null;
+
+function showStartupError(error) {
+  app.innerHTML = `
+    <main class="vercel-auth-screen"><section class="vercel-auth-card">
+      <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
+      <h1>Workspace unavailable</h1>
+      <p>${esc(error?.message || "Foundry could not initialize.")}</p>
+      <button id="retry-startup" type="button" class="vercel-auth-submit">Retry</button>
+    </section></main>`;
+  document.getElementById("retry-startup").onclick = () => {
+    initializationPromise = null;
+    initializeSession(session);
+  };
 }
 
-sb.auth.onAuthStateChange(async (event, nextSession) => {
-  if (event === "PASSWORD_RECOVERY") {
-    showPasswordRecovery();
-    return;
+function initializeSession(nextSession) {
+  if (!nextSession?.user) {
+    session = null;
+    user = null;
+    membership = null;
+    initializationPromise = null;
+    initializationUserId = null;
+    showLogin();
+    return Promise.resolve();
   }
-  if (nextSession?.user) {
-    session = nextSession;
-    user = nextSession.user;
+
+  const nextUserId = nextSession.user.id;
+  if (initializationPromise && initializationUserId === nextUserId) return initializationPromise;
+  initializationUserId = nextUserId;
+  session = nextSession;
+  user = nextSession.user;
+
+  initializationPromise = (async () => {
     try {
       await verifyOwner();
       await checkRuntime();
       await render();
     } catch (error) {
-      await sb.auth.signOut();
-      showLogin(error.message || "Owner access could not be verified.", true);
+      if (String(error?.message || "").includes("restricted to the active Tessellatum owner")) {
+        await sb.auth.signOut();
+        return;
+      }
+      showStartupError(error);
+    } finally {
+      initializationPromise = null;
     }
-  } else {
-    session = null;
-    user = null;
-    membership = null;
-    showLogin();
+  })();
+  return initializationPromise;
+}
+
+async function start() {
+  try {
+    const { data, error } = await withTimeout(sb.auth.getSession(), "Session check");
+    if (error) throw error;
+    if (!data.session) return showLogin();
+    await initializeSession(data.session);
+  } catch (error) {
+    showStartupError(error);
+  }
+}
+
+// Keep the Supabase auth callback synchronous. Awaiting Supabase queries inside
+// this callback can hold the auth lock and deadlock the very queries needed to
+// initialize the workspace. INITIAL_SESSION is handled by start() instead.
+sb.auth.onAuthStateChange((event, nextSession) => {
+  if (event === "PASSWORD_RECOVERY") {
+    queueMicrotask(() => showPasswordRecovery());
+    return;
+  }
+  if (event === "INITIAL_SESSION") return;
+  if (nextSession?.user) {
+    queueMicrotask(() => initializeSession(nextSession));
+  } else if (event === "SIGNED_OUT") {
+    queueMicrotask(() => initializeSession(null));
   }
 });
 
