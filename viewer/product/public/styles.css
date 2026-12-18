@@ -1022,3 +1022,54 @@ td small{color:#999990}.run-row{background:#111310;border-color:var(--line);colo
  .vercel-auth-card h1,.vercel-auth-card h2{font-size:46px}
 }
 @media(max-width:420px){.connection,.user-email{display:none}.dashboard-table{min-width:520px}.auth-visual{min-height:38vh}.auth-visual-copy .eyebrow{font-size:7px}.auth-visual-foot{gap:8px}}
+
+/* Estate rebuild design system — applied to the actual Foundry application shell. */
+:root{--bg:#090a09;--surface:#111310;--surface2:#171a18;--line:rgba(233,232,225,.18);--ink:#e9e8e1;--muted:#aaa99f;--soft:#c8c7bf;--rust:#ff542d;--rust-dark:#d94322;--mono:'DM Mono',monospace;--sans:'Manrope',Arial,sans-serif;--display:'Anton',Impact,sans-serif;color-scheme:dark}
+html,body,#app{background:#090a09;color:#e9e8e1}
+body{font-family:var(--sans)}
+.app-shell{background:#090a09;grid-template-columns:252px minmax(0,1fr)}
+.sidebar{background:#090a09;border-right:1px solid rgba(233,232,225,.18)}
+.brand{background:transparent;color:#e9e8e1;border-color:rgba(233,232,225,.18);font:500 12px var(--mono);letter-spacing:.1em}
+.brand small{color:#aaa99f;font:9px var(--mono);letter-spacing:.15em}
+.brand-mark{width:25px;height:25px;background:transparent;border:1px solid #ff542d;clip-path:none;transform:rotate(45deg);position:relative}
+.brand-mark:after{content:'';position:absolute;width:8px;height:8px;background:#ff542d;left:8px;top:8px}
+.nav-label,.mono,.top-title,.sidebar-foot{color:#aaa99f;font-family:var(--mono)}
+.nav button{border-radius:0;border:0;border-left:2px solid transparent;color:#c8c7bf;font:10px var(--mono);letter-spacing:.04em;text-transform:uppercase}
+.nav button:hover{background:#171a18;color:#e9e8e1}
+.nav button.active{background:rgba(255,84,45,.1);border-left-color:#ff542d;color:#ff7655}
+.nav .nav-icon{color:#aaa99f}
+.main,.main-scroll{background:#090a09}
+.topbar{background:#090a09;border-color:rgba(233,232,225,.18)}
+.top-title{color:#aaa99f}
+.user-email,.connection{color:#c8c7bf}
+h1,h2,h3,.metric-value,.run-row strong,.artifact-row strong,.capability-card h2{font-family:var(--display);font-weight:400;letter-spacing:.01em;text-transform:uppercase;color:#e9e8e1}
+h1{font-size:clamp(42px,5vw,76px);line-height:.94}
+h2{font-size:clamp(25px,3vw,40px)}
+h3{font-size:23px}
+.eyebrow,.metric-label,.status,.run-meta,.quality-row span,.micro-note{font-family:var(--mono);letter-spacing:.08em}
+.subtitle,.panel-copy,.capability-card p,.empty,.quality-row,.limitations ul{color:#c1c0b8}
+.panel,.metric,.intelligence-loop,.capability-card{background:#111310;border:1px solid rgba(233,232,225,.18);border-radius:0;box-shadow:none}
+.panel-head,.panel-body{border-color:rgba(233,232,225,.16)}
+.metric{min-height:104px}.metric-value{font-size:38px}
+.btn{border-radius:0;background:#ff542d;border:1px solid #ff542d;color:#090a09;box-shadow:none;font-family:var(--mono);letter-spacing:.1em}
+.btn:hover{background:transparent;color:#ff542d;border-color:#ff542d}
+.btn.secondary,.btn.ghost{background:transparent;border:1px solid rgba(233,232,225,.4);color:#e9e8e1}
+.btn.secondary:hover,.btn.ghost:hover{background:#171a18;border-color:#ff542d;color:#ff542d}
+.status{border-radius:0;background:transparent;border-color:rgba(233,232,225,.24);color:#c8c7bf}
+.status.ok{background:rgba(255,84,45,.08);border-color:rgba(255,84,45,.4);color:#ff8a6e}
+.status.pending{background:transparent;border-color:rgba(233,232,225,.24);color:#aaa99f}
+table{min-width:640px}th{background:#171a18;color:#aaa99f}td,th{border-color:rgba(233,232,225,.14)}td,td strong{color:#e9e8e1}tr:hover td{background:#171a18}
+.run-row{background:#111310;border-color:rgba(233,232,225,.14)}.run-row:hover{background:#171a18}.artifact-row{border-color:rgba(233,232,225,.14)}
+.upload-zone{background:#111310;border:1px dashed rgba(233,232,225,.35);border-radius:0}
+.workflow-chain{background:#171a18;border-color:rgba(233,232,225,.18);border-radius:0}.workflow-chain span{background:transparent;color:#e9e8e1;border:1px solid rgba(233,232,225,.2);border-radius:0}
+.notice{border-radius:0;background:rgba(255,84,45,.08);border-color:rgba(255,84,45,.4);color:#ffad98}
+.toast{border-radius:0;background:#171a18;color:#e9e8e1;border-left:3px solid #ff542d}
+.theme-control{border-radius:0;font-family:var(--mono)}
+.auth-shell{font-family:var(--sans)}
+.auth-visual .brand-mark{background:transparent}
+.auth-panel{background:#e9e8e1;color:#090a09}
+.auth-panel .vercel-auth-card h1,.auth-panel .vercel-auth-card h2{font-family:var(--display);font-weight:400}
+.auth-panel .vercel-auth-provider,.auth-panel .vercel-auth-submit{border-radius:0}
+.auth-panel .vercel-auth-submit{background:#ff542d;border-color:#ff542d;color:#090a09}
+.auth-panel .vercel-auth-submit:hover{background:#090a09;border-color:#090a09;color:#e9e8e1}
+@media(max-width:760px){.app-shell{grid-template-columns:1fr}.mobile-nav{background:#090a09}.mobile-nav button.active{background:rgba(255,84,45,.1);color:#fff}.mobile-brand{color:#e9e8e1}.content{padding:26px 17px 56px}.auth-shell{grid-template-columns:1fr}.auth-visual{min-height:42vh}.auth-panel{min-height:58vh}}
