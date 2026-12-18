@@ -26,12 +26,12 @@ let selectedReport = null;
 let toastTimer = null;
 
 const nav = [
-  ["overview", "⌂", "Overview"],
-  ["routes", "⌖", "Route Intelligence"],
-  ["artifacts", "◫", "Artifacts"],
+  ["overview", "⌂", "Platform Home"],
+  ["routes", "⌖", "Route Project"],
+  ["artifacts", "◫", "Data / Artifacts"],
   ["runs", "◴", "Runs"],
   ["capabilities", "◇", "Capabilities"],
-  ["recipes", "▤", "Recipes"]
+  ["recipes", "▤", "Workflows"]
 ];
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -167,9 +167,9 @@ function shell() {
     <div class="app-shell">
       <aside class="sidebar">
         <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a>
-        <div class="nav-label">WORKSPACE</div>
+        <div class="nav-label">DEVELOPER PLATFORM</div>
         <nav class="nav" id="side-nav"></nav>
-        <div class="sidebar-foot">THE SPATIAL INTELLIGENCE SUBSTRATE<br><span>CORE / EVIDENCE / EXECUTION</span></div>
+        <div class="sidebar-foot">BUILD / PREVIEW / DEPLOY / OPERATE<br><span>SPATIAL SYSTEMS INFRASTRUCTURE</span></div>
       </aside>
       <main class="main">
         <header class="topbar">
@@ -253,40 +253,42 @@ async function renderOverview(view) {
   const reports = await loadReports();
   const latest = reports[0];
   view.innerHTML = pageHead(
-    "TESSELLATUM / FOUNDRY",
-    "Spatial systems,<br>made inspectable.",
-    "Foundry connects evidence, spatial knowledge, reasoning, planning, computation, validation and learning. The first applied domain is Route Intelligence."
-  ) + `
-    <section class="intelligence-loop">
-      <div class="loop-intro"><span class="eyebrow">THE FOUNDRY LOOP</span><p>Seven connected stages. Explicit inputs. Reproducible outputs. Human-inspectable evidence.</p></div>
-      <div class="loop-grid">
-        ${["Observe","Understand","Reason","Plan","Execute","Critique","Learn"].map((name, index) => `<div class="loop-step"><span>0${index + 1}</span><strong>${name}</strong></div>`).join("")}
-      </div>
-    </section>
-    <div class="metrics">
-      ${metric("Registered vector capabilities", "02", "Buffer / Reproject")}
-      ${metric("Route intelligence workflow", "01", "Network baseline v1.0.0")}
-      ${metric("Saved run reports", number(reports.length), "Private Core storage")}
-      ${metric("Execution boundary", runtime.configured ? "READY" : "PENDING", "Vercel Sandbox / deny-all network")}
-    </div>
-    <div class="section-grid">
-      <section class="panel">
-        <div class="panel-head"><div><span class="eyebrow">ACTIVE DOMAIN / 01</span><h2>Route Intelligence</h2></div><span class="status ${runtime.configured ? "ok" : "pending"}">${runtime.configured ? "Sandbox ready" : "Setup required"}</span></div>
-        <div class="panel-body"><p class="panel-copy">Understand routes as connected spatial systems: geometry, stops, corridor proximity, possible interchange locations, evidence quality and what the available data cannot establish.</p><button class="btn" id="open-routes">Open Route Intelligence ↗</button></div>
-      </section>
-      <section class="panel">
-        <div class="panel-head"><div><span class="eyebrow">LATEST EXECUTION</span><h2>${latest ? esc(shortId(latest.run_id)) : "No runs yet"}</h2></div><span class="status ${latest ? "ok" : "pending"}">${latest ? "Persisted" : "Awaiting input"}</span></div>
-        <div class="panel-body">${latest ? `<p class="panel-copy">${number(latest.summary?.route_count)} routes · ${number(latest.summary?.stop_observation_count)} stop observations · ${date(latest.created_at)}</p><button class="btn secondary" id="open-latest">Inspect report ↗</button>` : '<p class="panel-copy">Import a RouteTool export or GeoJSON FeatureCollection to create the first evidence-backed run.</p><button class="btn secondary" id="open-routes">Prepare first run ↗</button>'}</div>
-      </section>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><div><span class="eyebrow">ENGINEERING RULE</span><h2>Evidence before inference.</h2></div></div>
-      <div class="panel-body"><p class="panel-copy">Geometry does not prove service frequency. Stop proximity does not prove a passenger transfer. A recorded source does not prove reuse permission. Foundry keeps those distinctions visible in every report.</p></div>
-    </div>`;
+    "TESSELLATUM / SPATIAL DEVELOPER PLATFORM",
+    "Build spatial systems.<br>Ship them with confidence.",
+    "The platform layer for spatial data, computation and services. Develop a workflow, preview its evidence, deploy a pinned version, and operate it across compatible spatial engines.",
+    '<a class="btn secondary" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer">Platform specification ↗</a>'
+  ) +
+  '<section class="platform-release-flow">' +
+    '<div class="platform-release-head"><div><span class="eyebrow">THE SPATIAL DELIVERY LIFECYCLE</span><h2>From spatial source to running service.</h2></div><p>One versioned chain. No hidden transformations. Every release can be inspected and reproduced.</p></div>' +
+    '<div class="platform-release-steps">' +
+      '<article><span>01 / SOURCE</span><strong>Connect data</strong><small>Artifacts · metadata · provenance</small></article><b>→</b>' +
+      '<article><span>02 / BUILD</span><strong>Compose</strong><small>Capabilities · Geo-Cells · Recipes</small></article><b>→</b>' +
+      '<article><span>03 / PREVIEW</span><strong>Validate</strong><small>Runs · critics · evidence</small></article><b>→</b>' +
+      '<article class="future"><span>04 / DEPLOY</span><strong>Publish</strong><small>Versioned services · endpoints</small></article><b>→</b>' +
+      '<article class="future"><span>05 / OPERATE</span><strong>Observe</strong><small>Logs · traces · usage · rollback</small></article>' +
+    '</div><div class="platform-flow-note">DEPLOYMENT AND OPERATIONS CONTROL PLANE / SPECIFIED, NOT YET IMPLEMENTED</div>' +
+  '</section>' +
+  '<div class="platform-home-grid">' +
+    '<section class="panel platform-project"><div class="panel-head"><div><span class="eyebrow">ACTIVE PROJECT / FIRST DOMAIN PROOF</span><h2>Route Intelligence</h2></div><span class="status ok">Working vertical slice</span></div>' +
+      '<div class="panel-body"><p class="panel-copy">A first spatial project proving the Foundry lifecycle with route-network data: source Artifact, bounded analysis, explicit spatial relationships, validation findings and immutable result report.</p>' +
+      '<div class="project-facts"><span>INPUT</span><strong>RouteTool JSON / GeoJSON</strong><span>EXECUTION</span><strong>Isolated sandbox · network denied</strong><span>OUTPUT</span><strong>Run report + private Artifacts</strong></div>' +
+      '<button class="btn" id="open-routes">Open project ↗</button></div></section>' +
+    '<section class="panel"><div class="panel-head"><div><span class="eyebrow">RECENT ACTIVITY</span><h2>' + (latest ? esc(shortId(latest.run_id)) : "No Runs yet") + '</h2></div><span class="status ' + (latest ? "ok" : "pending") + '">' + (latest ? "Persisted" : "Awaiting first Run") + '</span></div>' +
+      '<div class="panel-body">' + (latest ? '<p class="panel-copy">' + number(latest.summary?.route_count) + ' routes · ' + number(latest.summary?.stop_observation_count) + ' stop observations · ' + date(latest.created_at) + '</p><button class="btn secondary" id="open-latest">Inspect Run ↗</button>' : '<p class="panel-copy">No Route Intelligence reports have been saved to this owner workspace yet.</p><button class="btn secondary" id="open-routes">Create first Run ↗</button>') + '</div></section>' +
+  '</div>' +
+  '<div class="platform-inventory"><div class="platform-inventory-head"><div><span class="eyebrow">PLATFORM FOUNDATION</span><h2>What Foundry is made of</h2></div><p>Canonical contracts stay independent from the tools that implement them.</p></div>' +
+    '<div class="platform-inventory-grid">' +
+      '<article><span class="status ok">Implemented foundation</span><h3>Spatial contracts</h3><p>Artifact · Capability · Implementation · Geo-Cell · Recipe · Run · Validation Report</p></article>' +
+      '<article><span class="status ok">Implemented foundation</span><h3>Execution engines</h3><p>Local Docker workers · sequential Recipe runner · initial remote worker transport</p></article>' +
+      '<article><span class="status pending">In progress</span><h3>Developer control plane</h3><p>Projects · environments · hosted registries · asynchronous Run orchestration</p></article>' +
+      '<article><span class="status pending">Specified next layer</span><h3>Deployments and endpoints</h3><p>Preview promotion · stable service URLs · revision history · rollback</p></article>' +
+    '</div></div>' +
+  '<div class="panel"><div class="panel-head"><div><span class="eyebrow">PLATFORM GUARANTEE</span><h2>Execution is not proof of correctness.</h2></div></div>' +
+    '<div class="panel-body"><p class="panel-copy">Foundry separates schema validity, spatial integrity, methodological suitability, rights and security review. Every Run records exact dependencies and preserves what was checked, what failed and what remains unassessed. A successful process exit never silently becomes a quality guarantee.</p></div></div>' +
+  '<p class="micro-note">CURRENT APPLICATION STATE / OWNER-ONLY ENGINEERING PREVIEW · NOT A HOSTED MULTI-TENANT SPATIAL PLATFORM · DEPLOYMENTS, PUBLIC API AND TEAM WORKSPACES ARE SPECIFIED FUTURE LAYERS.</p>';
   view.querySelectorAll("#open-routes").forEach((button) => button.onclick = () => go("routes"));
   view.querySelector("#open-latest")?.addEventListener("click", async () => { await go("runs"); showReport(latest, document.getElementById("run-detail")); });
 }
-
 function renderRouteWorkspace(view) {
   view.innerHTML = pageHead(
     "ROUTE INTELLIGENCE / NETWORK BASELINE",
