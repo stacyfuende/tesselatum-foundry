@@ -139,7 +139,11 @@ The current Vercel Sandbox integration is an adapter experiment. Vercel's curren
 
 No paid runtime, data provider or database tier is to be activated without an explicit budget decision. The zero-budget development path is local execution, small permitted fixtures and preview-only hosted components within plan terms.
 
-## 11. Release gates
+## 11. Provider reference notes
+
+Vercel Sandbox is a suitable adapter for bounded, isolated jobs, not a universal spatial compute plane. Its public documentation describes ephemeral microVMs, snapshots and resource controls: https://vercel.com/docs/sandbox. Current pricing and plan terms are published at https://vercel.com/pricing; Hobby is restricted to personal, non-commercial use. Vercel Queues and Workflow can be evaluated as managed delivery/orchestration adapters, but their semantics must sit behind Foundry interfaces: https://vercel.com/docs/queues and https://vercel.com/docs/workflows. Recheck plan limits, region availability and pricing before any deployment decision.
+
+## 12. Release gates
 
 A hosted multi-tenant release requires:
 - threat model and abuse cases reviewed;
