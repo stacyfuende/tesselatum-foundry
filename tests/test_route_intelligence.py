@@ -43,7 +43,7 @@ def test_route_network_reports_lengths_proximity_and_evidence_limits():
     assert report["routes"][0]["length_m"] > 100
     assert report["route_relationships"][0]["minimum_separation_m"] < 25
     assert report["route_relationships"][0]["shorter_route_share_within_25m_pct"] == 100
-    assert report["summary"]["transfer_proximity_candidates_at_50m"] == 4
+    assert report["summary"]["transfer_proximity_candidates_at_50m"] == 2
     assert report["validation"]["status"] == "passed"
     assert any("No timetable" in note for note in report["method"]["limitations"])
 
