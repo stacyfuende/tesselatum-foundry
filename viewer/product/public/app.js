@@ -530,6 +530,7 @@ async function render() {
 
 let initializationPromise = null;
 let initializationUserId = null;
+let initializedUserId = null;
 
 function showStartupError(error) {
   app.innerHTML = `
@@ -601,12 +602,13 @@ sb.auth.onAuthStateChange((event, nextSession) => {
     queueMicrotask(() => showPasswordRecovery());
     return;
   }
-  if (event === "INITIAL_SESSION" || event !== "SIGNED_IN") return;
-  if (nextSession?.user) {
-    queueMicrotask(() => initializeSession(nextSession));
-  } else if (event === "SIGNED_OUT") {
+  if (event === "INITIAL_SESSION") return;
+  if (event === "SIGNED_OUT") {
     queueMicrotask(() => initializeSession(null));
+    return;
   }
+  if (event !== "SIGNED_IN") return;
+  if (nextSession?.user) queueMicrotask(() => initializeSession(nextSession));
 });
 
 start();
