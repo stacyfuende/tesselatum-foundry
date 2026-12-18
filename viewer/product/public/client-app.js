@@ -637,12 +637,7 @@ let initializedUserId = null;
 
 function showStartupError(error) {
   app.innerHTML = `
-    <main class="vercel-auth-screen"><button type="button" class="theme-control" data-theme-control></button><section class="vercel-auth-card">
-      <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
-      <h1>Workspace unavailable</h1>
-      <p>${esc(error?.message || "Foundry could not initialize.")}</p>
-      <button id="retry-startup" type="button" class="vercel-auth-submit">Retry</button>
-    </section></main>`;
+    <main class="auth-shell"><section class="auth-visual"><a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / SPATIAL PLATFORM</small></span></a><div class="auth-visual-copy"><p class="eyebrow">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</p><h1>Spatial work.<br><em>Connected.</em></h1><p>Bring data, methods and execution together. Build spatial systems on a foundation you can inspect, reproduce and extend.</p></div><div class="auth-visual-foot"><span>FOUNDRY / 01</span><span>DATA → METHODS → EXECUTION</span></div><div class="auth-grid-mark" aria-hidden="true"></div></section><section class="auth-panel"><button type="button" class="theme-control" data-theme-control></button><section class="vercel-auth-card"><div class="auth-card-kicker">SYSTEM STATUS / INITIALISATION</div><h2>Workspace unavailable.</h2><p>${esc(error?.message || "Foundry could not initialize.")}</p><button id="retry-startup" type="button" class="vercel-auth-submit">Retry</button></section></section></main>`;
   bindThemeControl();
   document.getElementById("retry-startup").onclick = () => {
     initializationPromise = null;
