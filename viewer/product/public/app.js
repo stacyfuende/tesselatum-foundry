@@ -86,12 +86,12 @@ if (window.matchMedia) {
 }
 
 const nav = [
-  ["overview", "⌂", "Overview"],
-  ["routes", "▦", "Projects"],
-  ["runs", "◷", "Runs"],
-  ["artifacts", "◫", "Artifacts"],
-  ["capabilities", "◇", "Compute"],
-  ["recipes", "▤", "Workflows"]
+  ["overview", "⌂", "Overview", "Workspace"],
+  ["routes", "▦", "Projects", "Workspace"],
+  ["runs", "↗", "Deployments", "Activity"],
+  ["artifacts", "▤", "Storage", "Resources"],
+  ["capabilities", "◇", "Compute", "Build"],
+  ["recipes", "≋", "Workflows", "Build"]
 ];
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -262,9 +262,8 @@ function shell() {
 
   bindThemeControl();
   const side = document.getElementById("side-nav");
-  side.innerHTML = nav.map(([key, icon, label]) =>
-    `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span class="nav-icon">${icon}</span><span>${label}</span></button>`
-  ).join("");
+  const groups = [...new Set(nav.map((item) => item[3]))];
+  side.innerHTML = groups.map((group) => `<div class="nav-group"><div class="nav-label">${group}</div>${nav.filter((item) => item[3] === group).map(([key, icon, label]) => `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span class="nav-icon">${icon}</span><span>${label}</span></button>`).join("")}</div>`).join("");
   side.querySelectorAll("[data-page]").forEach((button) => {
     button.onclick = () => go(button.dataset.page);
   });
@@ -331,7 +330,7 @@ async function loadReports() {
 
 function renderOverview(view) {
   view.innerHTML = `
-    <div class="dashboard-heading"><div><h1>Overview</h1></div><button class="btn secondary small" id="new-project" disabled title="Project creation is not available yet">New project</button></div>
+    <div class="dashboard-heading"><div><h1>Projects</h1></div></div>
     <div class="dashboard-layout">
       <section class="dashboard-section dashboard-projects">
         <div class="section-heading"><h2>Projects</h2><span class="section-count">1 PROJECT</span></div>
@@ -340,7 +339,7 @@ function renderOverview(view) {
         </tbody></table></div>
       </section>
       <section class="dashboard-section dashboard-activity">
-        <div class="section-heading"><h2>Recent activity</h2><button class="text-action" id="view-runs">View all</button></div>
+        <div class="section-heading"><h2>Recent deployments</h2><button class="text-action" id="view-runs">View all</button></div>
         <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>RUN</th><th>STATUS</th><th>CREATED</th></tr></thead><tbody id="recent-activity-body">
           <tr><td colspan="3" class="table-empty">Loading recent activity…</td></tr>
         </tbody></table></div>
@@ -497,7 +496,7 @@ function showReport(report, host = document.getElementById("report-host")) {
 
 async function renderRuns(view) {
   const reports = await loadReports();
-  view.innerHTML = pageHead("EXECUTION / RUN HISTORY", "Runs", "Every completed analysis is stored as a separate result Artifact. Earlier runs are not overwritten.") + `
+  view.innerHTML = pageHead("DEPLOYMENTS", "Deployments", "Execution history and results.") + `
     <div class="panel"><div class="panel-head"><div><span class="eyebrow">IMMUTABLE REPORTS</span><h2>${number(reports.length)} recent runs</h2></div></div>
     ${reports.length ? `<div class="run-list">${reports.map((report) => `<button type="button" class="run-row" data-run="${esc(report.run_id)}"><span><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(report.run_id)} · ${date(report.created_at)}</small></span><span class="run-meta">${number(report.summary?.route_count)} routes · ${number(report.summary?.stop_observation_count)} stops</span><span class="status ok">Persisted</span></button>`).join("")}</div>` : '<div class="empty"><h3>No saved runs.</h3><p>Run the Route Intelligence workflow to create the first report.</p><button class="btn" id="start-run">Open Route Intelligence ↗</button></div>'}
     </div><div id="run-detail"></div>`;
@@ -530,7 +529,7 @@ async function renderArtifacts(view) {
     }))
   ].sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0));
 
-  view.innerHTML = pageHead("DATA / ARTIFACTS", "Artifacts", "Files used by and produced by your workflows.") + `
+  view.innerHTML = pageHead("STORAGE", "Artifacts", "Source files and generated results.") + `
     <section class="panel artifact-register">
       <div class="panel-head">
         <div><span class="eyebrow">PRIVATE WORKSPACE STORAGE</span><h2>${number(artifacts.length)} artifacts</h2></div>
@@ -564,13 +563,13 @@ function renderCapabilities(view) {
     ["vector.buffer", "1.0.0", "Shapely / PostGIS", "Projected vector buffering with shared contract validation and independent geometry checks.", "Conformance-gated"],
     ["vector.reproject", "1.0.0", "Shapely / pyproj", "CRS-aware vector reprojection with explicit source and target coordinate reference systems.", "Conformance-gated"]
   ];
-  view.innerHTML = pageHead("ENGINE / CANONICAL REGISTRY", "Capabilities", "Versioned operation contracts are independent of the engines that implement them. A capability is available only through a conformance-checked implementation.") + `
+  view.innerHTML = pageHead("COMPUTE", "Capabilities", "Available spatial operations.") + `
     <div class="capability-list">${capabilities.map((item) => `<article class="capability-card"><div class="capability-top"><span class="eyebrow">CAPABILITY / ${esc(item[1])}</span><span class="status ok">${esc(item[4])}</span></div><h2>${esc(item[0])}</h2><p>${esc(item[3])}</p><div class="capability-foot"><span class="mono">IMPLEMENTATIONS</span><strong>${esc(item[2])}</strong></div></article>`).join("")}</div>
-    <div class="notice">The Route Intelligence baseline is a domain workflow that uses geodesic and local metric analysis. It does not claim to be a new canonical capability contract or a replacement for the existing execution registry.</div>`;
+    `;
 }
 
 function renderRecipes(view) {
-  view.innerHTML = pageHead("COMPOSITION / WORKFLOWS", "Recipes", "Recipes compose exact, versioned Geo-Cells into reproducible computation graphs. Domain workflows sit above those reusable execution contracts.") + `
+  view.innerHTML = pageHead("WORKFLOWS", "Workflows", "Reusable spatial analysis workflows.") + `
     <div class="panel">
       <div class="panel-head"><div><span class="eyebrow">DOMAIN WORKFLOW / 01</span><h2>Route Intelligence network baseline</h2></div><span class="status ok">Available</span></div>
       <div class="panel-body">
