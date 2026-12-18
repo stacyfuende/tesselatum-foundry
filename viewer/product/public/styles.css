@@ -609,3 +609,38 @@ h3{font-size:13px}
  .run-actions .btn{width:100%}
  .theme-control{padding:0 8px;min-height:30px}
 }
+
+/* Route Intelligence product surface */
+.brand small{font:8px var(--sans);letter-spacing:.035em;text-transform:uppercase;margin-top:3px}
+.mobile-brand small{font:7px var(--sans);letter-spacing:.03em;text-transform:uppercase}
+.nav{gap:0}.nav-group{padding-bottom:3px}.nav-label{padding-top:15px;padding-bottom:5px}
+.route-metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0 22px}
+.route-overview-layout{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:16px}
+.route-overview-layout .panel-body{padding:18px}
+.route-overview-layout .panel-copy{margin:8px 0 16px}
+.route-lifecycle .panel-body{padding:18px}
+.route-lifecycle-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0}
+.route-lifecycle-grid>div{padding:10px 14px;border-right:1px solid var(--line);min-width:0}
+.route-lifecycle-grid>div:last-child{border-right:0}
+.route-lifecycle-grid span{display:block;font:10px var(--mono);color:var(--rust);margin-bottom:12px}
+.route-lifecycle-grid strong{font-size:12px}
+.route-lifecycle-grid p{font-size:11px;line-height:1.55;color:var(--muted);margin:7px 0 0}
+.module-status-list .quality-row strong{font-weight:600}
+.planned-module .panel-body{display:grid;gap:4px}
+.planned-module .panel-copy{margin-bottom:12px}
+.planned-module .quality-row strong{max-width:72%;font-weight:500;line-height:1.6}
+.planned-module+.panel .panel-copy{margin-bottom:14px}
+.project-tabs button{font-size:12px}
+@media(max-width:760px),(max-device-width:760px){
+ .nav{gap:0}
+ .mobile-nav{justify-content:flex-start}
+ .mobile-nav button{min-width:76px;padding:6px 9px}
+ .route-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 16px}
+ .route-overview-layout{grid-template-columns:minmax(0,1fr);gap:10px}
+ .route-lifecycle-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .route-lifecycle-grid>div{border-right:0;border-bottom:1px solid var(--line);padding:12px 8px}
+ .route-lifecycle-grid>div:last-child{grid-column:1/-1;border-bottom:0}
+ .planned-module .quality-row{display:grid;gap:5px}
+ .planned-module .quality-row strong{max-width:none;text-align:left}
+ .brand small{font-size:7px}
+}
