@@ -131,7 +131,8 @@ const notify = (message, error = false) => {
 
 function showLogin(message = "", isError = false) {
   app.innerHTML = `
-    <main class="vercel-auth-screen">\n      <button type="button" class="theme-control" data-theme-control></button>
+    <main class="vercel-auth-screen">
+      <button type="button" class="theme-control" data-theme-control></button>
       <section class="vercel-auth-card">
         <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM</span></a>
         <h1>Log in to Tessellatum</h1>
@@ -255,7 +256,8 @@ function shell() {
         <header class="topbar">
           <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>ROUTE INTELLIGENCE</small></span></div>
           <div class="top-title" id="top-title">Workspace</div>
-          <div class="top-actions">\n            <button type="button" class="theme-control" data-theme-control></button>
+          <div class="top-actions">
+            <button type="button" class="theme-control" data-theme-control></button>
             <button class="btn ghost small" id="signout">Sign out</button>
           </div>
         </header>
