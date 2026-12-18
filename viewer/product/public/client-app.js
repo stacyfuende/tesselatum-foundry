@@ -86,12 +86,20 @@ if (window.matchMedia) {
 }
 
 const nav = [
-  ["overview", "⌂", "Overview", "Workspace"],
-  ["routes", "⌁", "Route Intelligence", "Projects"],
-  ["artifacts", "▧", "Artifacts", "Platform"],
-  ["capabilities", "◇", "Capabilities", "Platform"],
-  ["recipes", "≋", "Workflows", "Platform"],
-  ["runs", "↗", "Executions", "Platform"]
+  ["overview", "⌂", "Projects", "Workspace"],
+  ["routes", "⌁", "Routes", "Route Intelligence"],
+  ["network", "⌖", "Network map", "Route Intelligence"],
+  ["stops", "⊙", "Stops", "Route Intelligence"],
+  ["corridors", "⇄", "Corridors", "Route Intelligence"],
+  ["evidence", "▤", "Evidence", "Route Intelligence"],
+  ["reconstruction", "⌁", "Reconstruction", "Route Intelligence"],
+  ["analyses", "∿", "Analyses", "Route Intelligence"],
+  ["scenarios", "◇", "Scenarios", "Route Intelligence"],
+  ["artifacts", "▧", "Artifacts", "Foundry Platform"],
+  ["capabilities", "⬡", "Capabilities", "Foundry Platform"],
+  ["computations", "ƒ", "Computations", "Foundry Platform"],
+  ["recipes", "≋", "Workflows", "Foundry Platform"],
+  ["runs", "↗", "Executions", "Foundry Platform"]
 ];
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -360,7 +368,7 @@ function renderOverview(view) {
   withTimeout(loadReports(), "Recent executions").then(reports => {
     if (document.getElementById("view") !== view || active !== "overview") return;
     const body = view.querySelector("#recent-activity-body");
-    body.innerHTML = reports.slice(0, 8).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route network baseline")}</strong><small>${esc(shortId(report.run_id))}</small></td><td>${esc(date(report.created_at))}</td><td>${number(report.summary?.route_count)} routes</td><td class="project-table-arrow">↗</td></tr>`).join("") || '<tr><td colspan="4" class="table-empty">No executions yet. Open Route Intelligence to import a dataset and run your first analysis.</td></tr>';
+    body.innerHTML = reports.slice(0, 8).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route network baseline")}</strong><small>${esc(shortId(report.run_id))}</small></td><td>${esc(date(report.created_at))}</td><td>${number(report.summary?.route_count)} routes</td><td class="project-table-arrow">↗</td></tr>`).join("") || '<tr><td colspan="4" class="table-empty">No executions yet. Open Route Intelligence → Routes to add a dataset and create the first run.</td></tr>';
     body.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => {
       await go("runs");
       const report = cachedReports.find(item => item.run_id === row.dataset.run);
@@ -563,7 +571,7 @@ function renderCapabilities(view) {
     ["vector.reproject", "1.0.0", "Shapely / pyproj", "CRS-aware vector reprojection with explicit source and target coordinate reference systems.", "Conformance-gated"]
   ];
   view.innerHTML = pageHead("PLATFORM", "Capabilities", "Reusable, versioned spatial operations available to applications.") + `
-    <div class="capability-list">${capabilities.map((item) => `<article class="capability-card"><div class="capability-top"><span class="eyebrow">CAPABILITY / ${esc(item[1])}</span><span class="status ok">${esc(item[4])}</span></div><h2>${esc(item[0])}</h2><p>${esc(item[3])}</p><div class="capability-foot"><span class="mono">IMPLEMENTATIONS</span><strong>${esc(item[2])}</strong></div></article>`).join("")}</div>
+    <div class="capability-list">${capabilities.map((item) => `<article class="capability-card"><div class="capability-top"><span class="eyebrow">CAPABILITY / ${esc(item[1])}</span><span class="status pending">${esc(item[4])}</span></div><h2>${esc(item[0])}</h2><p>${esc(item[3])}</p><div class="capability-foot"><span class="mono">IMPLEMENTATIONS</span><strong>${esc(item[2])}</strong></div></article>`).join("")}</div>
     `;
 }
 
@@ -573,7 +581,7 @@ function renderRecipes(view) {
       <div class="panel-head"><div><span class="eyebrow">DOMAIN WORKFLOW / 01</span><h2>Route Intelligence network baseline</h2></div><span class="status ok">Available</span></div>
       <div class="panel-body">
         <p class="panel-copy">A reproducible workflow for route geometry, stop alignment, corridor proximity, possible interchange locations, evidence limitations and a persisted validation report.</p>
-        <div class="workflow-chain"><span>Route Artifact</span><b>→</b><span>Validate</span><b>→</b><span>Analyse</span><b>→</b><span>Critique</span><b>→</b><span>Report Artifact</span></div>
+        <div class="workflow-chain"><span>Source artifact</span><b>→</b><span>Baseline run</span><b>→</b><span>Validation report</span></div>
         <div class="quality-row"><span>Workflow version</span><strong>route-intelligence.network-baseline@1.0.0</strong></div>
         <div class="quality-row"><span>Execution boundary</span><strong>Vercel Sandbox / network denied</strong></div>
       </div>
@@ -611,8 +619,8 @@ async function render() {
     else if (active === "runs") await renderRuns(view);
     else if (active === "artifacts") await renderArtifacts(view);
     else if (active === "capabilities") renderCapabilities(view);
-    
     else if (active === "recipes") renderRecipes(view);
+    else if (["computations","network","stops","corridors","evidence","reconstruction","analyses","scenarios"].includes(active)) renderPlannedModule(view, active);
     
   } catch (error) {
     view.innerHTML = `<div class="notice">${esc(error.message || error)}</div><button class="btn secondary" id="retry">Retry</button>`;
