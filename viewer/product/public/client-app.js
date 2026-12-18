@@ -333,47 +333,34 @@ async function loadReports() {
 
 function renderOverview(view) {
   view.innerHTML = `
-    <div class="dashboard-heading"><div><h1>Projects</h1></div></div>
-    <div class="dashboard-layout">
-      <section class="dashboard-section dashboard-projects">
-        <div class="section-heading"><h2>Projects</h2><span class="section-count">1 PROJECT</span></div>
-        <div class="dashboard-table-wrap"><table class="dashboard-table project-list-table"><thead><tr><th>NAME</th><th>STATUS</th><th>LAST UPDATED</th><th></th></tr></thead><tbody>
-          <tr class="clickable-row" id="open-routes-row"><td><span class="project-table-name"><span class="project-table-icon">◈</span><span><strong>Route Intelligence</strong><small>Spatial network analysis</small></span></span></td><td><span class="status">Private</span></td><td>—</td><td class="project-table-arrow">↗</td></tr>
-        </tbody></table></div>
-      </section>
-      <section class="dashboard-section dashboard-activity">
-        <div class="section-heading"><h2>Recent deployments</h2><button class="text-action" id="view-runs">View all</button></div>
-        <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>DEPLOYMENT</th><th>STATUS</th><th>CREATED</th></tr></thead><tbody id="recent-activity-body">
-          <tr><td colspan="3" class="table-empty">Loading recent activity…</td></tr>
-        </tbody></table></div>
-      </section>
-    </div>`;
-  view.querySelector("#open-routes-row").onclick = () => go("routes");
+    <div class="dashboard-heading"><div><div class="eyebrow">ROUTE INTELLIGENCE</div><h1>Network overview</h1><p class="subtitle">Build a reliable picture of routes, stops, corridors and service patterns from traceable spatial evidence.</p></div><span class="status">Private workspace</span></div>
+    <div class="metrics route-metrics">
+      <article class="metric"><div class="metric-label">Saved analyses</div><div class="metric-value" id="overview-runs">—</div><div class="metric-note">Recorded runs</div></article>
+      <article class="metric"><div class="metric-label">Route datasets</div><div class="metric-value">—</div><div class="metric-note">Inventory not yet indexed</div></article>
+      <article class="metric"><div class="metric-label">Evidence sources</div><div class="metric-value">—</div><div class="metric-note">Source registry planned</div></article>
+      <article class="metric"><div class="metric-label">Network coverage</div><div class="metric-value">—</div><div class="metric-note">Requires validated network data</div></article>
+    </div>
+    <div class="dashboard-layout route-overview-layout">
+      <section class="dashboard-section"><div class="section-heading"><h2>Route workspace</h2><span class="status ok">Available</span></div><div class="panel-body"><h3>Bring in a route dataset</h3><p class="panel-copy">Upload GeoJSON or a RouteTool JSON export to run the current route-network baseline. Results are saved with their source report.</p><button class="btn" id="open-route-workspace">Open routes</button></div></section>
+      <section class="dashboard-section"><div class="section-heading"><h2>Recent analyses</h2><button class="text-action" id="view-runs">View all</button></div><div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>WORKFLOW</th><th>RESULT</th><th>CREATED</th></tr></thead><tbody id="recent-activity-body"><tr><td colspan="3" class="table-empty">Loading analyses…</td></tr></tbody></table></div></section>
+    </div>
+    <section class="panel route-lifecycle"><div class="panel-head"><div><span class="eyebrow">INTELLIGENCE WORKFLOW</span><h2>From source to network insight</h2></div></div><div class="panel-body"><div class="route-lifecycle-grid"><div><span>01</span><strong>Collect</strong><p>Routes, stops, schedules, maps and source documents.</p></div><div><span>02</span><strong>Reconstruct</strong><p>Turn descriptions and evidence into candidate route geometry.</p></div><div><span>03</span><strong>Validate</strong><p>Check geometry, provenance, completeness and uncertainty.</p></div><div><span>04</span><strong>Analyse</strong><p>Measure network structure, access, coverage and change.</p></div><div><span>05</span><strong>Decide</strong><p>Compare scenarios and produce reviewable outputs.</p></div></div></div></section>
+    <section class="panel"><div class="panel-head"><div><span class="eyebrow">MODULE STATUS</span><h2>What is available</h2></div></div><div class="panel-body module-status-list"><div class="quality-row"><span>Route dataset upload and baseline analysis</span><strong>Available</strong></div><div class="quality-row"><span>Saved analysis reports and source storage</span><strong>Available</strong></div><div class="quality-row"><span>Route reconstruction from documents and external evidence</span><strong>Planned</strong></div><div class="quality-row"><span>Stop and corridor inventory</span><strong>Planned</strong></div><div class="quality-row"><span>Network coverage and scenario analysis</span><strong>Planned</strong></div></div></section>
+  `;
+  view.querySelector("#open-route-workspace").onclick = () => go("routes");
   view.querySelector("#view-runs").onclick = () => go("runs");
-
-  // The workspace is usable before optional run-history requests complete.
-  withTimeout(loadReports(), "Recent activity")
-    .then((reports) => {
-      if (document.getElementById("view") !== view || active !== "overview") return;
-      const body = view.querySelector("#recent-activity-body");
-      if (!body) return;
-      body.innerHTML = reports.slice(0, 8).map(report =>
-        `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${date(report.created_at)}</td></tr>`
-      ).join("") || '<tr><td colspan="3" class="table-empty">No runs yet.</td></tr>';
-      body.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => {
-        const id = row.dataset.run;
-        await go("runs");
-        const report = cachedReports.find(item => item.run_id === id);
-        if (report) showReport(report, document.getElementById("run-detail"));
-      });
-    })
-    .catch((error) => {
-      if (document.getElementById("view") !== view || active !== "overview") return;
-      const body = view.querySelector("#recent-activity-body");
-      if (!body) return;
-      body.innerHTML = `<tr><td colspan="3"><span class="table-empty">${esc(error.message || "Recent activity is unavailable.")}</span> <button type="button" class="text-action" id="retry-activity">Retry</button></td></tr>`;
-      body.querySelector("#retry-activity")?.addEventListener("click", () => renderOverview(view));
-    });
+  withTimeout(loadReports(), "Recent analyses").then((reports) => {
+    if (document.getElementById("view") !== view || active !== "overview") return;
+    view.querySelector("#overview-runs").textContent = number(reports.length);
+    const body = view.querySelector("#recent-activity-body");
+    body.innerHTML = reports.slice(0, 6).map((report) => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route network baseline")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${date(report.created_at)}</td></tr>`).join("") || '<tr><td colspan="3" class="table-empty">No analyses yet.</td></tr>';
+    body.querySelectorAll("[data-run]").forEach((row) => row.onclick = async () => { await go("runs"); const report = cachedReports.find((item) => item.run_id === row.dataset.run); if (report) showReport(report, document.getElementById("run-detail")); });
+  }).catch((error) => {
+    if (document.getElementById("view") !== view || active !== "overview") return;
+    const body = view.querySelector("#recent-activity-body");
+    body.innerHTML = `<tr><td colspan="3"><span class="table-empty">${esc(error.message || "Recent analyses unavailable.")}</span> <button type="button" class="text-action" id="retry-activity">Retry</button></td></tr>`;
+    body.querySelector("#retry-activity")?.addEventListener("click", () => renderOverview(view));
+  });
 }
 function renderRouteWorkspace(view) {
   view.innerHTML = `
@@ -588,6 +575,21 @@ function renderRecipes(view) {
     </div>`;
 }
 
+function renderPlannedModule(view, key) {
+  const modules = {
+    stops: { title: "Stops", kicker: "NETWORK", desc: "A canonical inventory of stop locations, names, identifiers and the routes that serve them.", purpose: "Bring stop observations from route datasets, field surveys and authoritative registers into one reviewable inventory.", inputs: "Route geometries, stop observations, GTFS or operator data, field survey records.", outputs: "Deduplicated stop register, route-stop relationships, location confidence and unresolved matches.", depends: "Stop extraction, matching, snapping, duplicate resolution and provenance tracking." },
+    corridors: { title: "Corridors", kicker: "NETWORK", desc: "Understand the streets and shared paths used by public transport routes.", purpose: "Group route segments into corridors and compare overlap, service concentration and network gaps.", inputs: "Validated route lines, street network, corridor definitions and service attributes.", outputs: "Corridor inventory, route overlap, segment coverage and interchange candidates.", depends: "Network matching, segmentation, corridor aggregation and topology checks." },
+    evidence: { title: "Evidence", kicker: "INTELLIGENCE", desc: "Trace every route claim to the source that supports it.", purpose: "Collect and assess gazettes, operator documents, maps, open data, field observations and dated web sources.", inputs: "Documents, URLs, map extracts, datasets, field notes and source metadata.", outputs: "Source register, evidence links, dates, authority, confidence and conflicts.", depends: "Source ingestion, document extraction, georeferencing and evidence review." },
+    reconstruction: { title: "Route reconstruction", kicker: "INTELLIGENCE", desc: "Convert written route descriptions and fragmented evidence into candidate route geometry.", purpose: "Extract route sequences from gazetted descriptions, resolve place names, match them to current street networks and present candidate alignments for human review.", inputs: "Gazette text, route descriptions, place names, OSM and other permitted network evidence.", outputs: "Candidate route geometry, waypoint sequence, matched street segments, alternatives and unresolved sections.", depends: "Document parsing, geocoding, network matching, evidence ranking and reviewer approval." },
+    analyses: { title: "Network analysis", kicker: "INTELLIGENCE", desc: "Measure how the route network is structured and where it serves or fails to serve people and places.", purpose: "Run repeatable spatial analyses with explicit methods, parameters and validation evidence.", inputs: "Validated routes, stops, street network, boundaries, population and service attributes.", outputs: "Coverage, accessibility, connectivity, overlap, gaps, interchange and network performance measures.", depends: "Analysis catalogue, spatial datasets, method specifications and independent validation." },
+    scenarios: { title: "Scenarios", kicker: "INTELLIGENCE", desc: "Compare proposed route and network changes before decisions are made.", purpose: "Model route additions, removals, extensions, stop changes and service adjustments against a common baseline.", inputs: "A validated baseline, proposed edits, demand or population data and scenario assumptions.", outputs: "Comparable scenario maps, measures, trade-offs and decision records.", depends: "Editable network versions, scenario engine, impact measures and comparison reports." }
+  };
+  const item = modules[key]; if (!item) return;
+  view.innerHTML = `<div class="page-head"><div><div class="eyebrow">${item.kicker}</div><h1>${item.title}</h1><p class="subtitle">${item.desc}</p></div><span class="status pending">Planned</span></div>
+    <section class="panel planned-module"><div class="panel-head"><div><span class="eyebrow">MODULE DEFINITION</span><h2>What this module will do</h2></div><span class="status pending">Not implemented</span></div><div class="panel-body"><p class="panel-copy">${item.purpose}</p><div class="quality-row"><span>Inputs</span><strong>${item.inputs}</strong></div><div class="quality-row"><span>Outputs</span><strong>${item.outputs}</strong></div><div class="quality-row"><span>Required work</span><strong>${item.depends}</strong></div></div></section>
+    <section class="panel"><div class="panel-head"><div><span class="eyebrow">CURRENT STATE</span><h2>Not connected yet</h2></div></div><div class="panel-body"><p class="panel-copy">This area is a product placeholder. It does not currently ingest, calculate or publish the outputs described above. No sample records or simulated results are shown as live data.</p><button class="btn secondary" id="back-to-overview">Back to overview</button></div></section>`;
+  view.querySelector("#back-to-overview").onclick = () => go("overview");
+}
 async function render() {
   shell();
   const view = document.getElementById("view");
@@ -599,6 +601,7 @@ async function render() {
     else if (active === "artifacts") await renderArtifacts(view);
     else if (active === "capabilities") renderCapabilities(view);
     else if (active === "recipes") renderRecipes(view);
+    else if (["stops", "corridors", "evidence", "reconstruction", "analyses", "scenarios"].includes(active)) renderPlannedModule(view, active);
   } catch (error) {
     view.innerHTML = `<div class="notice">${esc(error.message || error)}</div><button class="btn secondary" id="retry">Retry</button>`;
     view.querySelector("#retry").onclick = render;
