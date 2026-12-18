@@ -27,7 +27,9 @@ NEAR_ROUTE_TOLERANCE_M = 25.0
 STOP_ON_ROUTE_TOLERANCE_M = 30.0
 TRANSFER_CANDIDATE_TOLERANCE_M = 50.0
 SAMPLE_SPACING_M = 20.0
-MAX_SAMPLES_PER_PAIR = 2500
+MAX_SAMPLES_PER_PAIR = 500
+MAX_ROUTES_PER_RUN = 100
+MAX_STOPS_PER_RUN = 2000
 
 
 def _finite_number(value: Any, label: str) -> float:
@@ -58,8 +60,8 @@ def _normalise_routes(document: Any) -> list[dict[str, Any]]:
 
     if not raw_routes:
         raise ValueError("The input contains no routes")
-    if len(raw_routes) > 500:
-        raise ValueError("A maximum of 500 routes is supported per run")
+    if len(raw_routes) > MAX_ROUTES_PER_RUN:
+        raise ValueError(f"A maximum of {MAX_ROUTES_PER_RUN} routes is supported per run")
 
     routes: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -123,6 +125,8 @@ def _normalise_stops(routes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "type": str(raw.get("type") or "").strip(),
                 "point": Point(lon, lat),
             })
+    if len(stops) > MAX_STOPS_PER_RUN:
+        raise ValueError(f"A maximum of {MAX_STOPS_PER_RUN} coordinate-bearing stops is supported per run")
     return stops
 
 
