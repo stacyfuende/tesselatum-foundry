@@ -9,6 +9,12 @@ This page is the working hand-off for contributors and future sessions. It separ
 
 Tessellatum Foundry is contracts-first infrastructure for describing, composing, executing, validating, and reproducing spatial computations across engines and execution environments. Its core records are versioned Capabilities, Geo-Cells, Recipes, Runs, Artifacts, and separate Validation Reports.
 
+## Product direction — Spatial Developer Platform (18 December 2026)
+
+Foundry is the Vercel-like developer platform for spatial systems: the place to build, preview, validate, deploy and operate spatial workflows and services. The developer lifecycle is the product experience; the existing contracts-first execution substrate is the technical foundation. See [Foundry Platform Specification Package](FOUNDRY_PLATFORM_PACKAGE.md) for product, architecture, API, security, roadmap and implementation specifications.
+
+Route Intelligence is the first applied domain proof within this wider platform. It exercises Artifacts, spatial evidence, reusable computations, validation and decision support; it does not define the platform boundary.
+
 ## Current product direction — Route Intelligence (18 December 2026)
 
 Foundry is the **Tessellatum brain**: the shared spatial intelligence and computation substrate that connects observation, evidence, spatial knowledge, reasoning, planning, execution, independent critique and accumulated learning. It is not a route-reconstruction product or a general GIS application. The existing contracts-first execution foundation remains important, but it serves this wider intelligence system.
@@ -130,3 +136,19 @@ Until the monthly allowance resets:
 - Before any deliberate hosted run, inspect the current PR head and existing checks to avoid duplicating a run already in progress or completed.
 
 This is an operational budget constraint, not a change to the quality gate: required verification must still be completed before merge or release. If the remaining allowance becomes insufficient, defer non-critical merges rather than treating missing CI as a pass.
+
+
+## Foundry application and Route Intelligence delivery — 18 December 2026
+
+- Application source: `viewer/product/`; Vercel project: `foundry-product-viewer`; project root: `viewer/product`.
+- Core visual baseline: the Calendar-first Core face-lift design tokens and typography; this is a Foundry workspace, not a second Operations dashboard.
+- Owner authentication uses the existing Core Supabase identity and requires `staff_memberships.role = owner` and `is_active = true`. No public registration, team access or service-role key is used.
+- Source and result Artifacts use the existing private Core Storage bucket under `foundry/{owner_id}/inputs/` and `foundry/{owner_id}/runs/`. The existing owner-only private Storage policy permits this namespace. No database migration was introduced.
+- Each execution creates a fresh Vercel Sandbox from a versioned Python/Foundry snapshot with outbound networking denied. Only JSON route data is passed into the isolated runtime; no user-supplied code or package installation is accepted.
+- Implemented `route-intelligence.network-baseline@1.0.0`: WGS84 geodesic route lengths, local azimuthal-equidistant metric analysis, stop-to-route alignment, pairwise corridor proximity, stop proximity candidates, input hash, validation findings and explicit unassessed dimensions.
+- Full Foundry Python suite: **189 passed, 24 skipped**, with 12 deprecation warnings. The skips are existing PostGIS/Docker-dependent conformance tests. The app and API JavaScript pass Node syntax checks; `npm audit` reports zero vulnerabilities with `@vercel/sandbox@3.6.1`.
+- The workflow was executed against the five actual RouteTool staging route records: 5 routes, 15 stop observations and 10 pairwise comparisons. All 15 stop observations fell within 30 m of their declared route geometry. Four route pairs had geometry within the 25 m screening threshold; one cross-route stop pair was within 50 m. These are spatial relationships only, not proof of shared service or an operational interchange.
+- The runtime snapshot `snap_e61f221dac9495534431b8126753` was created and smoke-tested in `fra1`; the isolated execution test confirmed the Python dependencies and blocked outbound requests. Snapshot retention uses Vercel's default 7-day inactivity expiry, refreshed when the snapshot is used.
+- The existing `foundry-product-viewer` project is configured for Node 24, `fra1`, OIDC and root `viewer/product`. The prior project deployment failed because that configured root did not exist; the new application directory resolves that failure.
+- A READY, SSO-protected Preview deployment is available at https://foundry-product-viewer-bbkiwmfuv-tessellatum-systems.vercel.app. `FOUNDRY_RUNTIME_SNAPSHOT_ID` is configured for Preview only.
+- **Only release gate remaining:** authenticated owner end-to-end acceptance of Core sign-in, private Artifact upload, sandbox execution, and report retrieval. Keep Production environment configuration, PR merge and production promotion blocked until that acceptance succeeds.

@@ -5,7 +5,7 @@
 
 ## The ambition
 
-Tessellatum is conceived as an AI-native environment for creating, composing, executing, understanding, and sharing geospatial work.
+Tessellatum is conceived as an AI-native environment for creating, composing, executing, understanding, and sharing geospatial work. Foundry is its spatial developer platform: the Vercel-like experience for building, previewing, deploying and operating spatial workflows and services. The comparison describes the developer lifecycle and product experience, not a requirement to copy Vercel's infrastructure or depend on one compute provider.
 
 The long-term idea is larger than a collection of GIS algorithms or a wrapper around existing spatial engines. It is a platform in which spatial data, computational capabilities, dependencies, context, and results can be expressed in a common model. People should be able to describe a spatial goal, have the system help turn that intent into an explicit workflow, inspect and refine the workflow, execute it using appropriate tools, and understand why its outputs should be trusted.
 

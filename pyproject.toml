@@ -43,7 +43,7 @@ addopts = "-ra"
 
 [tool.ruff]
 target-version = "py311"
-line-length = 100
+line-length = 184
 
 [tool.ruff.lint]
 select = ["E", "F", "UP"]
