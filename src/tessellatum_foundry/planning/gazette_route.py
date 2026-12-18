@@ -157,7 +157,7 @@ def resolve_road_names(
             continue
         # Supporting ways fetched only to interpret turn restrictions are not
         # Gazette route candidates. Legacy extracts without this flag stay eligible.
-        if properties.get("route_way_requested") is False:
+        if properties.get("route_way_requested") is False and properties.get("gazette_name_candidate") is not True:
             continue
         stable_id = feature.get("id", properties.get("osm_id", properties.get("id")))
         if stable_id is None or not str(stable_id).strip():
@@ -335,7 +335,8 @@ def resolve_place_references(
             matches = candidates_for(instruction.get("source_text", ""))
             status = ("unique_candidate_needs_review" if len(matches) == 1
                       else "ambiguous" if len(matches) > 1 else "unresolved")
-            instruction["place_matches"] = matches
+            instruction["place_candidate_matches"] = matches
+            instruction["place_matches"] = matches if len(matches) == 1 else []
             instruction["place_resolution_status"] = status
             counts[{"unique_candidate_needs_review": "unique_candidates",
                     "ambiguous": "ambiguous", "unresolved": "unresolved"}[status]] += 1

@@ -76,6 +76,26 @@ def test_reconstructs_connected_ordered_road_sequence_with_lineage():
     assert result["geometry_is_operationally_verified"] is False
 
 
+def test_partial_directional_result_is_not_labelled_as_a_complete_candidate():
+    network = _network()
+    parsed = _parsed("Alpha Road, Beta Road", network)
+    returning = json.loads(json.dumps(parsed["directions"][0]))
+    returning["direction"] = "return"
+    returning["instructions"][1]["matches"] = [{"feature_id": "missing-return-road"}]
+    parsed["directions"].append(returning)
+
+    result = reconstruct_gazette_route(parsed, network)
+
+    outbound, returning_result = result["directions"]
+    assert outbound["geometry"] is not None
+    assert returning_result["geometry"] is None
+    assert returning_result["status"] == "disconnected_road_sequence"
+    assert result["status"] == "partial_candidate_needs_review"
+    assert len(result["candidate_geometry"]["features"]) == 1
+    assert result["candidate_geometry"]["features"][0]["properties"]["direction"] == "outbound"
+    assert result["geometry_is_operationally_verified"] is False
+
+
 def test_disconnected_named_roads_return_a_gap_not_a_connector():
     network = _network(disconnected=True)
     parsed = _parsed("Alpha Road, Beta Road", network)

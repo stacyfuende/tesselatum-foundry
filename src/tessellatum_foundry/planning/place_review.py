@@ -94,7 +94,7 @@ def build_place_review_queue(
                 instruction.get("instruction_type", "place"),
                 sequence,
                 instruction.get("source_text", ""),
-                instruction.get("place_matches", []),
+                instruction.get("place_candidate_matches", instruction.get("place_matches", [])),
             )
 
     return {

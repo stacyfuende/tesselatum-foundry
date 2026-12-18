@@ -126,16 +126,38 @@ def _checkpoint(stops_ref):
 def _overpass_transport(endpoint, payload, timeout, user_agent):
     from urllib.parse import parse_qs
     query = parse_qs(payload.decode())["data"][0]
-    assert "way(id:101)" in query
-    assert "rel(bw.routeways)" in query
-    return json.dumps({
-        "osm3s": {"timestamp_osm_base": "2026-12-13T00:00:00Z"},
-        "elements": [{
+    if "way(id:101)" in query:
+        assert "rel(bw.routeways)" in query
+        elements = [{
             "type": "way", "id": 101, "version": 7,
             "timestamp": "2026-12-12T00:00:00Z",
             "geometry": [{"lon": 36.8, "lat": -1.3}, {"lon": 36.81, "lat": -1.31}],
+            "tags": {"highway": "primary", "name": "Provider Route Road"},
+        }]
+    else:
+        assert 'way["highway"]' in query
+        assert "waiyaki" in query.casefold()
+        elements = [{
+            "type": "way", "id": 202, "version": 3,
+            "timestamp": "2026-12-11T00:00:00Z",
+            "geometry": [{"lon": 36.82, "lat": -1.32}, {"lon": 36.83, "lat": -1.33}],
             "tags": {"highway": "primary", "name": "Waiyaki Way"},
-        }],
+        }, {
+            "type": "relation", "id": 303, "version": 1,
+            "tags": {"type": "restriction", "restriction": "no_left_turn"},
+            "members": [
+                {"type": "way", "ref": 202, "role": "from"},
+                {"type": "way", "ref": 203, "role": "to"},
+            ],
+        }, {
+            "type": "way", "id": 203, "version": 2,
+            "timestamp": "2026-12-11T00:00:00Z",
+            "geometry": [{"lon": 36.83, "lat": -1.33}, {"lon": 36.84, "lat": -1.34}],
+            "tags": {"highway": "secondary", "name": "Restriction Support Road"},
+        }]
+    return json.dumps({
+        "osm3s": {"timestamp_osm_base": "2026-12-13T00:00:00Z"},
+        "elements": elements,
     }).encode()
 
 
@@ -159,7 +181,7 @@ def test_source_stage_routes_then_acquires_only_provider_way_ids_and_archives_re
     assert actor_id == "worker-a"
     assert cell["inputs"]["stops"]["artifact"]["artifact_id"] == "stops.input"
     assert capability["capability_id"] == "network.route"
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert result["outcome"] == "continue"
     assert result["run_ids"] == ["run-123"]
     assert result["checkpoint_updates"]["osm_acquisition"]["requested_way_count"] == 1
@@ -170,9 +192,27 @@ def test_source_stage_routes_then_acquires_only_provider_way_ids_and_archives_re
     queue_record = foundry.get_artifact(queue_ref["artifact_id"], queue_ref["version"])
     queue = json.loads(foundry.read_artifact(queue_record))
     assert queue["workflow"] == "gazette-route-reconstruction-review"
-    assert queue["instructions"][0]["candidates"][0]["source_id"] == "way/101"
+    assert queue["instructions"][0]["candidates"][0]["source_id"] == "way/202"
     assert queue["instructions"][0]["selected_source_id"] is None
     assert queue_record["metadata"]["source_roads_artifact"]["artifact_id"].startswith("gazette-job-job-123-osm-")
+    roads_ref = result["checkpoint_updates"]["osm_artifacts"]["roads"]
+    roads_record = foundry.get_artifact(roads_ref["artifact_id"], roads_ref["version"])
+    roads = json.loads(foundry.read_artifact(roads_record))
+    named_candidate = next(feature for feature in roads["features"] if feature["properties"]["osm_id"] == 202)
+    assert named_candidate["properties"]["gazette_name_candidate"] is True
+    support_candidate = next(feature for feature in roads["features"] if feature["properties"]["osm_id"] == 203)
+    assert support_candidate["properties"]["restriction_member_support"] is True
+    assert support_candidate["properties"]["gazette_name_candidate"] is False
+    assert result["checkpoint_updates"]["osm_acquisition"]["gazette_named_road_candidate_count"] == 1
+    restriction_ref = result["checkpoint_updates"]["osm_artifacts"]["restrictions"]
+    restriction_record = foundry.get_artifact(restriction_ref["artifact_id"], restriction_ref["version"])
+    restriction_doc = json.loads(foundry.read_artifact(restriction_record))
+    assert [item["id"] for item in restriction_doc["features"]] == [303]
+    raw_ref = result["checkpoint_updates"]["osm_artifacts"]["raw"]
+    raw_record = foundry.get_artifact(raw_ref["artifact_id"], raw_ref["version"])
+    raw_bundle = json.loads(foundry.read_artifact(raw_record))
+    assert "provider_route_way_acquisition" in raw_bundle
+    assert "gazette_named_road_acquisition" in raw_bundle
 
 
 def test_source_stage_does_not_call_overpass_when_route_run_has_no_osm_ids():

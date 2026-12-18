@@ -149,6 +149,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
 
     if not source_lines:
         raise GazetteGraphError("Network contains no LineString or MultiLineString features.")
+    network_feature_ids = {feature_id for feature_id, *_ in source_lines}
     lon0 = sum(c[0] for c in all_coords) / len(all_coords)
     lat0 = sum(c[1] for c in all_coords) / len(all_coords)
     if max(c[0] for c in all_coords) - min(c[0] for c in all_coords) > 5 or max(c[1] for c in all_coords) - min(c[1] for c in all_coords) > 5:
@@ -266,7 +267,7 @@ def _make_graph(network: dict[str, Any], terminal_anchors=None):
                 edge_count += 1
                 if edge_count > 20000:
                     raise GazetteGraphError("Noded network exceeds 20000 source segments.")
-    return adjacency, by_feature, len(source_lines), edge_count, anchor_nodes, anchor_diagnostics
+    return adjacency, by_feature, len(source_lines), edge_count, anchor_nodes, anchor_diagnostics, network_feature_ids
 
 
 def _shortest_paths(adjacency, start_node, allowed_feature_ids=None, allow_unnamed_connectors=False):
@@ -441,7 +442,7 @@ def _paths_from_node(adjacency, start_node, allowed_feature_ids=None, allow_unna
     return distances, paths
 
 
-def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, terminal_nodes=None, terminal_diagnostics=None, turn_restrictions=None, instruction_nodes=None, instruction_diagnostics=None) -> dict[str, Any]:
+def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, network_feature_ids, terminal_nodes=None, terminal_diagnostics=None, turn_restrictions=None, instruction_nodes=None, instruction_diagnostics=None) -> dict[str, Any]:
     if not isinstance(direction, dict):
         raise GazetteGraphError("Each parsed direction must be an object.")
     instructions = direction.get("instructions")
@@ -520,6 +521,8 @@ def _direction_candidate(direction: dict[str, Any], adjacency, by_feature, termi
                     "matched_roads_restricted_for_bus_access"
                     if restricted_candidates
                     else "matched_roads_have_no_traversable_edges"
+                    if any(feature_id in network_feature_ids for feature_id in feature_ids)
+                    else "disconnected_road_sequence"
                 ),
                 "geometry": None,
                 "gaps": [{"after_instruction_sequence": road_instructions[layer_index - 1].get("sequence") if layer_index else None,
@@ -861,7 +864,7 @@ def reconstruct_gazette_route(
                 "source_id": anchor.get("source_id"),
                 "max_snap_distance_m": anchor.get("max_snap_distance_m", 50.0),
             }
-    adjacency, by_feature, feature_count, edge_count, anchor_nodes, anchor_diagnostics = _make_graph(
+    adjacency, by_feature, feature_count, edge_count, anchor_nodes, anchor_diagnostics, network_feature_ids = _make_graph(
         network, anchor_input
     )
     results = []
@@ -902,7 +905,8 @@ def reconstruct_gazette_route(
                 "destination": anchor_diagnostics[last],
             }
         results.append(_direction_candidate(
-            direction, adjacency, by_feature, direction_nodes, direction_diagnostics,
+            direction, adjacency, by_feature, network_feature_ids,
+            direction_nodes, direction_diagnostics,
             network.get("turn_restrictions", []), instruction_nodes, instruction_diagnostics
         ))
     features = []
@@ -923,8 +927,17 @@ def reconstruct_gazette_route(
                     "distance_m": result.get("distance_m"),
                 },
             })
+    successful_direction_count = sum(
+        result.get("geometry") is not None for result in results
+    )
+    if successful_direction_count == 0:
+        route_status = "no_complete_candidate"
+    elif successful_direction_count < len(results):
+        route_status = "partial_candidate_needs_review"
+    else:
+        route_status = "candidate_needs_review"
     return {
-        "status": "candidate_needs_review" if features else "no_complete_candidate",
+        "status": route_status,
         "route_id": parsed_route["route"].get("route_id"),
         "route": parsed_route["route"],
         "source": parsed_route.get("source", {}),

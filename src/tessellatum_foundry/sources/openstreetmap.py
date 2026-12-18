@@ -442,6 +442,193 @@ def acquire_current_ways(
     )
 
 
+
+def _road_name_variants(value: str) -> set[str]:
+    """Return conservative exact-name variants for common Gazette road suffixes."""
+    normalized = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    normalized = normalized.casefold().replace("&", " and ")
+    normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
+    normalized = " ".join(normalized.split())
+    variants = {value.strip(), normalized}
+    suffixes = {
+        " rd": " road", " st": " street", " ave": " avenue",
+        " av": " avenue", " dr": " drive", " hwy": " highway",
+        " blvd": " boulevard", " ln": " lane",
+    }
+    for short, expanded in suffixes.items():
+        if normalized.endswith(short):
+            variants.add(normalized[:-len(short)] + expanded)
+    return {item for item in variants if item}
+
+
+def _normalise_road_name(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    normalized = normalized.casefold().replace("&", " and ")
+    normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
+    tokens = " ".join(normalized.split()).split()
+    abbreviations = {
+        "rd": "road", "st": "street", "ave": "avenue", "av": "avenue",
+        "dr": "drive", "hwy": "highway", "blvd": "boulevard", "ln": "lane",
+    }
+    return " ".join(abbreviations.get(token, token) for token in tokens)
+
+
+def build_named_road_query(road_names: list[str], bbox: BoundingBox) -> str:
+    """Build a bounded exact-name query for Gazette-referenced OSM highway ways."""
+    bbox.validate()
+    if not isinstance(road_names, list) or not 1 <= len(road_names) <= 30:
+        raise ValueError("road_names must contain between 1 and 30 names.")
+    names = []
+    seen = set()
+    for value in road_names:
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 160:
+            raise ValueError("Every road name must be a non-empty string of at most 160 characters.")
+        if any(ord(character) < 32 for character in value):
+            raise ValueError("Road names cannot contain control characters.")
+        # Prefer the canonical lowercase spelling when variants differ only
+        # by case. The Overpass regex is case-insensitive, so retaining both
+        # spellings adds no coverage and makes output depend on set iteration.
+        for variant in sorted(_road_name_variants(value), key=lambda item: (item != item.casefold(), item)):
+            key = variant.casefold()
+            if key not in seen:
+                names.append(variant)
+                seen.add(key)
+    escaped = [re.escape(name).replace('"', r'\"') for name in names]
+    expression = "^(?:" + "|".join(escaped) + ")$"
+    if len(expression) > 12000:
+        raise ValueError("Expanded Gazette road-name query exceeds the safe expression limit.")
+    keys = "^(?:name|name:en|official_name|alt_name|ref)$"
+    area = bbox.overpass_tuple()
+    return (
+        "[out:json][timeout:30];\n"
+        f'way["highway"][~"{keys}"~"{expression}",i]({area})->.gazetteroads;\n'
+        ".gazetteroads out meta geom;\n"
+        "rel(bw.gazetteroads)->.gazetterestrictions;\n"
+        ".gazetterestrictions out meta geom;\n"
+        "way(r.gazetterestrictions)->.gazetterestrictionways;\n"
+        ".gazetterestrictionways out meta geom;"
+    )
+
+
+def acquire_named_road_candidates(
+    road_names: list[str],
+    bbox: BoundingBox,
+    *,
+    endpoint: str = DEFAULT_OVERPASS_ENDPOINT,
+    timeout: float = 30.0,
+    user_agent: str = DEFAULT_USER_AGENT,
+    retrieved_at: datetime | None = None,
+    transport: Transport | None = None,
+) -> OSMExtract:
+    """Acquire only exact Gazette-named highway ways inside a bounded AOI."""
+    query = build_named_road_query(road_names, bbox)
+    if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+        raise ValueError("Overpass endpoint must use HTTPS.")
+    if not isinstance(user_agent, str) or "TessellatumFoundry" not in user_agent:
+        raise ValueError("A descriptive TessellatumFoundry User-Agent is required.")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 60:
+        raise ValueError("Overpass timeout must be between 1 and 60 seconds.")
+    payload = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    requester = transport or _http_transport
+    try:
+        raw = requester(endpoint, payload, float(timeout), user_agent)
+    except Exception as error:
+        raise OpenStreetMapAcquisitionError("Overpass named-road acquisition request failed.") from error
+    if not isinstance(raw, bytes) or len(raw) > MAX_RESPONSE_BYTES:
+        raise OpenStreetMapAcquisitionError("Overpass named-road response is invalid or exceeds the size limit.")
+    try:
+        document = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise OpenStreetMapAcquisitionError("Overpass returned invalid named-road JSON.") from error
+    if not isinstance(document, dict) or not isinstance(document.get("elements"), list) or document.get("remark"):
+        raise OpenStreetMapAcquisitionError("Overpass named-road response is incomplete or invalid.")
+    requested = {_normalise_road_name(name) for name in road_names}
+    features_by_id = {}
+    candidate_ids = set()
+    relations = [
+        element for element in document["elements"]
+        if isinstance(element, dict)
+        and element.get("type") == "relation"
+        and isinstance(element.get("tags"), dict)
+        and element["tags"].get("type") == "restriction"
+    ]
+    restriction_member_ids = {
+        member["ref"]
+        for relation in relations
+        for member in relation.get("members", [])
+        if isinstance(member, dict)
+        and member.get("type") == "way"
+        and isinstance(member.get("ref"), int)
+        and not isinstance(member.get("ref"), bool)
+        and member["ref"] > 0
+    }
+    for element in document["elements"]:
+        if not isinstance(element, dict):
+            continue
+        feature = _as_feature(element)
+        if feature is None:
+            continue
+        props = feature["properties"]
+        aliases = []
+        for key in ("name", "name:en", "official_name", "alt_name", "ref"):
+            value = props.get(key)
+            if isinstance(value, str):
+                aliases.extend(part.strip() for part in re.split(r"[;|]", value) if part.strip())
+            elif isinstance(value, list):
+                aliases.extend(part.strip() for part in value if isinstance(part, str) and part.strip())
+        osm_id = props["osm_id"]
+        if any(_normalise_road_name(name) in requested for name in aliases):
+            candidate_ids.add(osm_id)
+        features_by_id.setdefault(osm_id, feature)
+    features = list(features_by_id.values())
+    for feature in features:
+        osm_id = feature["properties"]["osm_id"]
+        feature["properties"]["route_way_requested"] = False
+        feature["properties"]["gazette_name_candidate"] = osm_id in candidate_ids
+        feature["properties"]["gazette_name_candidate_status"] = (
+            "unreviewed" if osm_id in candidate_ids else "not_a_name_match"
+        )
+        feature["properties"]["restriction_member_support"] = (
+            osm_id in restriction_member_ids and osm_id not in candidate_ids
+        )
+    retrieved = retrieved_at or datetime.now(UTC)
+    if retrieved.tzinfo is None:
+        raise ValueError("retrieved_at must be timezone-aware.")
+    retrieved_iso = retrieved.astimezone(UTC).isoformat()
+    osm3s = document.get("osm3s") if isinstance(document.get("osm3s"), dict) else {}
+    raw_hash = hashlib.sha256(raw).hexdigest()
+    acquisition = {
+        "acquisition_id": f"osm-overpass-named-roads-{retrieved.strftime('%Y%m%dT%H%M%SZ')}-{raw_hash[:12]}",
+        "source": "OpenStreetMap", "provider": "Overpass API", "endpoint": endpoint,
+        "retrieved_at": retrieved_iso, "source_timestamp": osm3s.get("timestamp_osm_base"),
+        "query": query, "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+        "area_of_interest_wgs84": bbox.as_dict(), "requested_road_names": list(road_names),
+        "candidate_osm_way_ids": sorted(candidate_ids),
+        "restriction_relation_count": len(relations),
+        "restriction_member_way_ids": sorted(restriction_member_ids),
+        "acquired_restriction_member_way_ids": sorted(restriction_member_ids & set(features_by_id)),
+        "missing_restriction_member_way_ids": sorted(restriction_member_ids - set(features_by_id)),
+        "road_feature_count": len(features),
+        "raw_response_sha256": raw_hash, "raw_response_bytes": len(raw),
+        "licence": "Open Database License (ODbL) 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "attribution_url": "https://www.openstreetmap.org/copyright",
+        "coverage_notes": [
+            "Only exact Gazette-named highway ways inside the bounded AOI and their returned turn-restriction members are included.",
+            "Name matches are candidates, not approved roads; support ways are not route candidates.",
+            "Missing names or restriction members may reflect OSM coverage or relation completeness.",
+            "OSM geometry and tags do not establish legal bus access or current operational status.",
+        ],
+    }
+    collection = {
+        "type": "FeatureCollection", "name": "osm_gazette_named_road_candidates",
+        "features": features,
+        "source": {"acquisition_id": acquisition["acquisition_id"], "source": "OpenStreetMap",
+                   "retrieved_at": retrieved_iso, "coordinate_reference_system": "EPSG:4326"},
+    }
+    return OSMExtract(acquisition, collection, relations, raw)
+
+
 def build_named_place_query(place_names: list[str], bbox: BoundingBox) -> str:
     """Build a selective Overpass query for exact Gazette place references."""
     bbox.validate()

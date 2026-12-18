@@ -141,7 +141,7 @@ def validate_gazette_route_graph(
         }
 
     try:
-        adjacency, by_feature, _, _, anchor_nodes, anchor_diagnostics = _make_graph(roads, anchor_input)
+        adjacency, by_feature, _, _, anchor_nodes, anchor_diagnostics, _network_feature_ids = _make_graph(roads, anchor_input)
     except GazetteGraphError as error:
         raise GazetteValidationError(f"Source graph could not be rebuilt for independent validation: {error}") from error
     edge_by_id = {

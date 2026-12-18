@@ -272,3 +272,58 @@ def test_named_place_acquisition_rejects_http_and_incomplete_provider_responses(
         acquire_named_place_candidates(
             ["Kikuyu Town"], bbox, transport=lambda *_: b'{"remark":"timeout","elements":[]}'
         )
+
+
+def test_named_road_query_expands_common_gazette_suffix_abbreviations():
+    from tessellatum_foundry.sources.openstreetmap import build_named_road_query
+    query = build_named_road_query(
+        ["Ronald Ngala St.", "Gen Waruingi St.", "Ist Avenue"],
+        BoundingBox(36.7, -1.4, 36.9, -1.2),
+    )
+    assert re.escape("ronald ngala street") in query
+    assert re.escape("gen waruingi street") in query
+    assert re.escape("ist avenue") in query
+    assert 'way["highway"]' in query
+    assert "rel(bw.gazetteroads)" in query
+    assert "way(r.gazetterestrictions)" in query
+    assert "36.7" in query and "-1.4" in query
+
+
+def test_named_road_acquisition_normalizes_gazette_abbreviation_against_osm_full_name():
+    from tessellatum_foundry.sources.openstreetmap import acquire_named_road_candidates
+    response = json.dumps({
+        "osm3s": {"timestamp_osm_base": "2026-12-16T10:00:00Z"},
+        "elements": [{
+            "type": "way", "id": 987, "version": 2,
+            "timestamp": "2026-12-16T09:00:00Z",
+            "geometry": [{"lon": 36.8, "lat": -1.3}, {"lon": 36.81, "lat": -1.31}],
+            "tags": {"highway": "primary", "name": "Ronald Ngala Street"},
+        }, {
+            "type": "relation", "id": 654, "version": 1,
+            "tags": {"type": "restriction", "restriction": "no_left_turn"},
+            "members": [
+                {"type": "way", "ref": 987, "role": "from"},
+                {"type": "way", "ref": 988, "role": "to"},
+            ],
+        }, {
+            "type": "way", "id": 988, "version": 4,
+            "geometry": [{"lon": 36.81, "lat": -1.31}, {"lon": 36.82, "lat": -1.32}],
+            "tags": {"highway": "secondary", "name": "Unrelated Support Road"},
+        }],
+    }).encode()
+    result = acquire_named_road_candidates(
+        ["Ronald Ngala St."],
+        BoundingBox(36.7, -1.4, 36.9, -1.2),
+        transport=lambda *_: response,
+        retrieved_at=datetime(2026, 12, 16, 10, 5, tzinfo=UTC),
+    )
+    features = result.feature_collection["features"]
+    assert len(features) == 2
+    candidate = next(feature for feature in features if feature["properties"]["osm_id"] == 987)
+    assert candidate["properties"]["gazette_name_candidate"] is True
+    support = next(feature for feature in features if feature["properties"]["osm_id"] == 988)
+    assert support["properties"]["restriction_member_support"] is True
+    assert support["properties"]["gazette_name_candidate"] is False
+    assert result.restriction_relations[0]["id"] == 654
+    assert result.acquisition["restriction_relation_count"] == 1
+    assert result.acquisition["missing_restriction_member_way_ids"] == []

@@ -144,7 +144,19 @@ def create_gazette_validation_handler():
             report["review_requirements"].append(
                 "No turn-restriction relations were present in this extract; absence is not evidence that no restriction exists."
             )
-        report["passed"] = bool(report.get("passed")) and graph_report["passed"]
+        candidate_status = candidate_metadata.get("candidate_status")
+        if candidate_status == "partial_candidate_needs_review":
+            report.setdefault("issues", []).append(
+                "Candidate geometry covers only part of the requested directional route set."
+            )
+            report["review_requirements"].append(
+                "Reconstruct and review every requested direction before treating this as a complete route candidate."
+            )
+        report["passed"] = (
+            bool(report.get("passed"))
+            and graph_report["passed"]
+            and candidate_status != "partial_candidate_needs_review"
+        )
         report["status"] = "passed_structural_source_checks" if report["passed"] else "failed_or_incomplete"
         report["route_approval_status"] = "not_approved"
         report["candidate_artifact"] = _ref(candidate_record)

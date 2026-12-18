@@ -28,6 +28,9 @@ def create_gazette_stage_handlers(
     overpass_transport: Any | None = None,
     overpass_endpoint: str = "https://overpass-api.de/api/interpreter",
     overpass_timeout: float = 30.0,
+    geocoder_transport: Any | None = None,
+    nominatim_endpoint: str = "https://nominatim.openstreetmap.org/search",
+    geocoder_sleep: Any | None = None,
 ) -> dict[str, Any]:
     """Return core stages plus route-scoped ORS/Overpass acquisition.
 
@@ -41,6 +44,9 @@ def create_gazette_stage_handlers(
             overpass_transport=overpass_transport,
             overpass_endpoint=overpass_endpoint,
             overpass_timeout=overpass_timeout,
+            geocoder_transport=geocoder_transport,
+            nominatim_endpoint=nominatim_endpoint,
+            geocoder_sleep=geocoder_sleep,
         ),
         "source_acquisition": create_gazette_source_acquisition_handler(
             overpass_transport=overpass_transport,

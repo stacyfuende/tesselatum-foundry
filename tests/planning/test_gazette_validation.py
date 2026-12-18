@@ -198,7 +198,7 @@ def test_required_place_anchor_sequence_rejects_duplicate_instruction_sequences(
 
 
 def _candidate_from_derived_path(roads, edge_ids, *, anchor_input=None):
-    _, by_feature, _, _, _, _ = _make_graph(roads, anchor_input or {})
+    _, by_feature, _, _, _, _, _ = _make_graph(roads, anchor_input or {})
     edges = {
         edge["edge_id"]: edge
         for feature_edges in by_feature.values()
@@ -235,7 +235,7 @@ def test_independent_graph_validation_accepts_exact_directed_edge_path_and_ancho
         "destination": {"coordinates": [36.82, -1.3], "max_snap_distance_m": 10},
         "instruction:outbound:1": {"coordinates": [36.81, -1.3], "max_snap_distance_m": 10},
     }
-    _, by_feature, _, _, _, _ = _make_graph(roads, anchors)
+    _, by_feature, _, _, _, _, _ = _make_graph(roads, anchors)
     edge_ids = [edge["edge_id"] for edge in by_feature["road-a"] if edge["edge_id"].endswith(":0:0") or edge["edge_id"].endswith(":1:0")]
     candidate = _candidate_from_derived_path(roads, edge_ids, anchor_input=anchors)
 
@@ -264,7 +264,7 @@ def test_independent_graph_validation_detects_prohibited_turn_transition():
             },
         ],
     }
-    _, by_feature, _, _, _, _ = _make_graph(roads)
+    _, by_feature, _, _, _, _, _ = _make_graph(roads)
     candidate = _candidate_from_derived_path(
         roads, [by_feature["road-a"][0]["edge_id"], by_feature["road-b"][0]["edge_id"]]
     )
@@ -315,7 +315,7 @@ def test_independent_graph_validation_detects_bus_restricted_road_edge():
             "properties": {"name": "Alpha Road", "access": "no"},
         }],
     }
-    _, by_feature, _, _, _, _ = _make_graph(roads)
+    _, by_feature, _, _, _, _, _ = _make_graph(roads)
     edge_id = by_feature["road-a"][0]["edge_id"]
     candidate = _candidate_from_derived_path(roads, [edge_id])
 
@@ -335,7 +335,7 @@ def test_independent_graph_validation_rejects_reversed_geometry_with_forward_edg
             "properties": {"name": "Alpha Road", "oneway": "yes"},
         }],
     }
-    _, by_feature, _, _, _, _ = _make_graph(roads)
+    _, by_feature, _, _, _, _, _ = _make_graph(roads)
     edge_id = by_feature["road-a"][0]["edge_id"]
     candidate = _candidate_from_derived_path(roads, [edge_id])
     candidate["features"][0]["geometry"]["coordinates"].reverse()
