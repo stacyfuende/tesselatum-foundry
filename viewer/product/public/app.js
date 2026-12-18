@@ -128,7 +128,7 @@ function showLogin(message = "", isError = false) {
   app.innerHTML = `
     <main class="auth-shell">
       <section class="auth-visual">
-        <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / SPATIAL PLATFORM</small></span></a>
+        <a class="vercel-auth-brand" href="/" aria-label="Tessellatum Foundry home"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / SPATIAL PLATFORM</small></span></a>
         <div class="auth-visual-copy">
           <p class="eyebrow">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</p>
           <h1>Spatial work.<br><em>Connected.</em></h1>
@@ -254,7 +254,7 @@ function shell() {
   app.innerHTML = `
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span class="brand-name">TESSELLATUM<small>FOUNDRY</small></span></a>
+        <a class="brand" href="/" aria-label="Tessellatum Foundry home"><span class="brand-mark"></span><span class="brand-name">TESSELLATUM<small>FOUNDRY</small></span></a>
         <div class="workspace-label">PRIVATE WORKSPACE</div>
         <nav class="nav" id="side-nav" aria-label="Workspace navigation"></nav>
         <div class="sidebar-footer"><span class="sidebar-footer-mark">T</span><span><strong>Tessellatum</strong><small>Owner workspace</small></span><span class="sidebar-footer-lock">PRIVATE</span></div>
@@ -271,7 +271,7 @@ function shell() {
   side.querySelectorAll("[data-page]").forEach(button=>button.onclick=()=>go(button.dataset.page));
   document.getElementById("mobile-nav").innerHTML=nav.map(([key,icon,label])=>`<button type="button" data-page="${key}" class="${active===key?"active":""}" ${active===key?'aria-current="page"':""}><span>${icon}</span><small>${label}</small></button>`).join("");
   document.getElementById("mobile-nav").querySelectorAll("[data-page]").forEach(button=>button.onclick=()=>go(button.dataset.page));
-  document.getElementById("signout").onclick=()=>sb.auth.signOut();
+  document.getElementById("signout").onclick=()=>sb.auth.signOut().then(()=>location.assign("/"));
   document.getElementById("top-title").innerHTML='<span>Foundry</span><b>/</b>'+esc(nav.find(item=>item[0]===active)?.[2]||"Overview");
 }
 async function go(page) {
@@ -607,7 +607,7 @@ function showStartupError(error) {
   app.innerHTML = `
     <main class="auth-shell">
       <section class="auth-visual">
-        <a class="vercel-auth-brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / SPATIAL PLATFORM</small></span></a>
+        <a class="vercel-auth-brand" href="/" aria-label="Tessellatum Foundry home"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY / SPATIAL PLATFORM</small></span></a>
         <div class="auth-visual-copy"><p class="eyebrow">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</p><h1>Spatial work.<br><em>Connected.</em></h1><p>Bring data, methods and execution together.</p></div>
         <div class="auth-visual-foot"><span>FOUNDRY / 01</span><span>DATA → METHODS → EXECUTION</span></div>
       </section>
