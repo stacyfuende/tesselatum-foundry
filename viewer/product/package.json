@@ -1,0 +1,11 @@
+{
+  "name": "tessellatum-foundry-app",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@vercel/sandbox": "5.4.0"
+  }
+}
