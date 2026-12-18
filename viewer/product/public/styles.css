@@ -11,7 +11,7 @@
   --rust-dark:#a94d34;
   --green:#287a55;
   --mono:"DM Mono",ui-monospace,monospace;
-  --sans:"Manrope",Inter,Arial,sans-serif;
+  --sans:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   --shadow:0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.035);
 }
 *{box-sizing:border-box}
@@ -385,3 +385,46 @@ h2{font-size:17px;letter-spacing:-.035em}
 .vercel-auth-magic:hover{color:#111}
 .auth-message{margin-top:14px;font-size:11px}
 @media(max-width:480px){.vercel-auth-screen{padding:22px}.vercel-auth-card{max-width:360px}.vercel-auth-brand{margin-bottom:32px}}
+
+/* Main workspace: reduced to projects and activity. */
+.initial-loader,.content-loading{display:grid;place-items:center;min-height:100vh;background:#fff}
+.initial-loader:after,.content-loading:after{content:"";width:16px;height:16px;border:2px solid #e5e5e5;border-top-color:#333;border-radius:50%;animation:foundry-spin .7s linear infinite}
+.content-loading{min-height:180px}
+@keyframes foundry-spin{to{transform:rotate(360deg)}}
+.sidebar{padding:16px 12px}
+.brand{border:0;padding:5px 9px 24px}
+.nav-label{padding:13px 10px 8px;font:11px var(--sans);font-weight:600;letter-spacing:0;text-transform:none;color:#777}
+.sidebar .nav{gap:2px}
+.sidebar .nav button{padding:8px 10px;border-radius:5px;font-size:12px;font-weight:500}
+.sidebar .nav button.active{background:#f3f3f3;border-color:transparent;color:#111}
+.sidebar .nav button.active .nav-icon{color:#111}
+.sidebar-spacer{flex:1}
+.top-title{font:12px var(--sans);font-weight:500;color:#555}
+.top-actions{gap:10px}
+.top-actions .btn{min-height:30px;padding:6px 10px;font-size:11px}
+.content{padding-top:30px}
+.dashboard-heading{margin-bottom:30px}
+.dashboard-heading h1{font-size:24px;font-weight:600;letter-spacing:-.04em;margin:0}
+.dashboard-section{margin-bottom:30px}
+.section-heading{align-items:center;margin-bottom:12px}
+.section-heading h2{font-size:14px;font-weight:600;color:#222;margin:0}
+.project-card{padding:13px 14px;border-radius:5px}
+.project-card-icon{width:28px;height:28px;background:#f5f5f5;border:0;color:#444}
+.project-card-main{gap:4px}
+.project-card-main strong{font-size:12px;font-weight:600}
+.project-card-main small{font-size:11px}
+.project-card-arrow{font-size:13px;color:#777}
+.dashboard-table-wrap{border-radius:5px}
+.dashboard-table th{background:#fafafa;color:#777;font-size:10px;letter-spacing:.02em}
+.dashboard-table td{font-size:11px}
+.dashboard-table td strong{font-size:11px;font-weight:550}
+.dashboard-table td small{font-size:10px;color:#888}
+.table-empty{padding:24px!important}
+.text-action{font-size:11px;color:#555}
+@media(max-width:760px){
+  .sidebar{display:none}
+  .nav-label{display:none}
+  .content{padding:22px 15px 42px}
+  .dashboard-heading{margin-bottom:24px}
+  .dashboard-section{margin-bottom:24px}
+}
