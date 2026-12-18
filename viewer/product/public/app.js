@@ -29,7 +29,7 @@ const nav = [
   ["overview", "⌂", "Overview"],
   ["routes", "▦", "Projects"],
   ["runs", "◷", "Runs"],
-  ["artifacts", "◫", "Storage"],
+  ["artifacts", "◫", "Artifacts"],
   ["capabilities", "◇", "Compute"],
   ["recipes", "▤", "Workflows"]
 ];
@@ -164,29 +164,16 @@ function shell() {
     <div class="app-shell">
       <aside class="sidebar">
         <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>FOUNDRY</small></span></a>
-        <button class="workspace-switcher" type="button" aria-label="Current workspace">
-          <span class="workspace-avatar">T</span>
-          <span class="workspace-name"><strong>Tessellatum</strong><small>Owner workspace</small></span>
-          <span class="workspace-chevron">⌄</span>
-        </button>
-        <div class="nav-label">WORKSPACE</div>
+        <div class="nav-label">Workspace</div>
         <nav class="nav" id="side-nav"></nav>
-        <div class="nav-label project-nav-label">PROJECTS <span>01</span></div>
-        <button class="project-shortcut ${active === "routes" ? "selected" : ""}" id="project-shortcut" type="button">
-          <span class="project-dot"></span><span>Route Intelligence</span><span class="project-state">●</span>
-        </button>
         <div class="sidebar-spacer"></div>
-        <a class="sidebar-docs" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer"><span>▤</span> Documentation <span>↗</span></a>
-        <div class="sidebar-foot"><span class="sidebar-foot-mark">●</span> PRIVATE OWNER WORKSPACE<br>TESSELLATUM FOUNDRY</div>
       </aside>
       <main class="main">
         <header class="topbar">
           <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>FOUNDRY</small></span></div>
-          <div class="top-title" id="top-title">SPATIAL INTELLIGENCE / WORKSPACE</div>
+          <div class="top-title" id="top-title">Workspace</div>
           <div class="top-actions">
-            <span class="connection ${runtime.configured ? "online" : "offline"}"><i></i>${runtime.configured ? "RUNTIME CONFIGURED" : "RUNTIME NOT CONFIGURED"}</span>
-            <span class="user-email">${esc(user.email)}</span>
-            <button class="btn ghost small" id="signout">Sign out ↗</button>
+            <button class="btn ghost small" id="signout">Sign out</button>
           </div>
         </header>
         <nav class="mobile-nav" id="mobile-nav"></nav>
@@ -201,9 +188,7 @@ function shell() {
   side.querySelectorAll("[data-page]").forEach((button) => {
     button.onclick = () => go(button.dataset.page);
   });
-  document.getElementById("project-shortcut").onclick = () => go("routes");
-
-  const mobilePages = nav;
+   const mobilePages = nav;
   document.getElementById("mobile-nav").innerHTML = mobilePages.map(([key, icon, label]) =>
     `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span>${icon}</span><small>${label === "Route Intelligence" ? "Routes" : label}</small></button>`
   ).join("");
@@ -261,25 +246,29 @@ async function loadReports() {
 async function renderOverview(view) {
   const reports = await loadReports();
   view.innerHTML = `
-    <div class="dashboard-heading"><div><div class="eyebrow">WORKSPACE / OVERVIEW</div><h1>Overview</h1><p class="subtitle">Your spatial projects, recent execution activity and platform resources.</p></div><a class="btn secondary" href="https://github.com/stacyfuende/tesselatum-foundry/tree/foundry-route-intelligence-app/docs/FOUNDRY_PLATFORM_PACKAGE.md" target="_blank" rel="noreferrer">Documentation ↗</a></div>
-    <section class="dashboard-section"><div class="section-heading"><div><h2>Projects</h2><p>Spatial applications and workspaces</p></div><span class="section-count">1 PROJECT</span></div>
-      <button class="project-card" id="open-routes"><span class="project-card-icon">◈</span><span class="project-card-main"><strong>Route Intelligence</strong><small>Spatial network analysis · Latest run: ${reports[0] ? date(reports[0].created_at) : "Not yet run"}</small><span class="project-card-tags"><i>Python</i><i>GeoJSON</i><i>Spatial analysis</i></span></span><span class="project-card-meta"><b class="project-live-dot"></b> Owner project</span><span class="project-card-arrow">↗</span></button>
+    <div class="dashboard-heading"><div><h1>Overview</h1></div></div>
+    <section class="dashboard-section">
+      <div class="section-heading"><h2>Projects</h2></div>
+      <button class="project-card" id="open-routes">
+        <span class="project-card-icon">◈</span>
+        <span class="project-card-main"><strong>Route Intelligence</strong><small>Spatial network analysis</small></span>
+        <span class="project-card-arrow">↗</span>
+      </button>
     </section>
-    <section class="dashboard-section"><div class="section-heading"><div><h2>Activity</h2><p>Recent work across this workspace</p></div><button class="text-action" id="view-runs">View all runs ↗</button></div>
-      <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>WORKFLOW / RUN</th><th>STATUS</th><th>ROUTES</th><th>STOP OBSERVATIONS</th><th>CREATED</th></tr></thead><tbody>
-      ${reports.slice(0,6).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${number(report.summary?.route_count)}</td><td>${number(report.summary?.stop_observation_count)}</td><td>${date(report.created_at)}</td></tr>`).join("") || '<tr><td colspan="5" class="table-empty">No runs yet. Open Route Intelligence to upload a dataset and start your first analysis.</td></tr>'}
-      </tbody></table></div></section>
-    <section class="dashboard-section"><div class="section-heading"><div><h2>Workspace resources</h2><p>Explore the components available in this workspace</p></div></div><div class="resource-grid">
-      <button class="resource-card" id="resource-artifacts"><span class="resource-icon">◫</span><span><strong>Artifacts</strong><small>Private source files and result reports</small></span><b>↗</b></button>
-      <button class="resource-card" id="resource-compute"><span class="resource-icon">◇</span><span><strong>Compute</strong><small>Versioned spatial operation contracts</small></span><b>↗</b></button>
-      <button class="resource-card" id="resource-workflows"><span class="resource-icon">▤</span><span><strong>Workflows</strong><small>Reusable spatial analysis recipes</small></span><b>↗</b></button>
-    </div></section><p class="micro-note">Workspace activity is derived from persisted reports. Deployment management, hosted endpoints, team workspaces and billing are not yet implemented.</p>`;
+    <section class="dashboard-section">
+      <div class="section-heading"><h2>Recent activity</h2><button class="text-action" id="view-runs">View all</button></div>
+      <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>RUN</th><th>STATUS</th><th>ROUTES</th><th>STOPS</th><th>CREATED</th></tr></thead><tbody>
+      ${reports.slice(0,8).map(report => `<tr class="clickable-row" data-run="${esc(report.run_id)}"><td><strong>${esc(report.workflow || "Route Intelligence")}</strong><small>${esc(shortId(report.run_id))}</small></td><td><span class="status ok">Completed</span></td><td>${number(report.summary?.route_count)}</td><td>${number(report.summary?.stop_observation_count)}</td><td>${date(report.created_at)}</td></tr>`).join("") || '<tr><td colspan="5" class="table-empty">No runs yet.</td></tr>'}
+      </tbody></table></div>
+    </section>`;
   view.querySelector("#open-routes").onclick = () => go("routes");
   view.querySelector("#view-runs").onclick = () => go("runs");
-  view.querySelector("#resource-artifacts").onclick = () => go("artifacts");
-  view.querySelector("#resource-compute").onclick = () => go("capabilities");
-  view.querySelector("#resource-workflows").onclick = () => go("recipes");
-  view.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => { const id = row.dataset.run; await go("runs"); const report = cachedReports.find(item => item.run_id === id); if (report) showReport(report, document.getElementById("run-detail")); });
+  view.querySelectorAll("[data-run]").forEach(row => row.onclick = async () => {
+    const id = row.dataset.run;
+    await go("runs");
+    const report = cachedReports.find(item => item.run_id === id);
+    if (report) showReport(report, document.getElementById("run-detail"));
+  });
 }
 function renderRouteWorkspace(view) {
   view.innerHTML = `
@@ -464,7 +453,7 @@ function renderRecipes(view) {
 async function render() {
   shell();
   const view = document.getElementById("view");
-  view.innerHTML = '<div class="boot">FOUNDRY <span>LOADING WORKSPACE</span></div>';
+  view.innerHTML = '<div class="content-loading" aria-label="Loading"></div>';
   try {
     if (active === "overview") await renderOverview(view);
     else if (active === "routes") renderRouteWorkspace(view);
