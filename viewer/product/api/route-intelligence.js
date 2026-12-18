@@ -84,7 +84,7 @@ export default async function handler(req, res) {
     sandbox = await Sandbox.create({
       source: { type: "snapshot", snapshotId },
       networkPolicy: "deny-all",
-      timeout: 120_000,
+      timeout: 45_000,
       persistent: false,
       region: "fra1",
       resources: { vcpus: 1, memory: 2048 }
