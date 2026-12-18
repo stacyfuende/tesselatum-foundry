@@ -132,7 +132,7 @@ function showLogin(message = "", isError = false) {
         <div class="auth-visual-copy">
           <p class="eyebrow">UNIFIED INFRASTRUCTURE FOR SPATIAL DATA</p>
           <h1>Spatial work.<br><em>Connected.</em></h1>
-          <p>Bring data, methods and execution together. Build spatial systems on a foundation you can inspect, reproduce and extend.</p>
+          <p>One workspace for spatial data, methods and execution.</p>
         </div>
         <div class="auth-visual-foot"><span>FOUNDRY / 01</span><span>DATA → METHODS → EXECUTION</span></div>
       </section>
@@ -168,7 +168,7 @@ function showLogin(message = "", isError = false) {
     });
     if (error) {
       button.disabled = false;
-      button.innerHTML = 'Sign in <span>↗</span>';
+      button.textContent = 'Continue';
       showLogin(error.message, true);
     }
   };
@@ -254,42 +254,26 @@ function shell() {
   app.innerHTML = `
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span>TESSELLATUM<small>SPATIAL PLATFORM</small></span></a>
-        <nav class="nav" id="side-nav"></nav>
-        <div class="sidebar-spacer"></div>
+        <a class="brand" href="#" aria-label="Tessellatum Foundry"><span class="brand-mark"></span><span class="brand-name">TESSELLATUM<small>FOUNDRY</small></span></a>
+        <div class="workspace-label">PRIVATE WORKSPACE</div>
+        <nav class="nav" id="side-nav" aria-label="Workspace navigation"></nav>
+        <div class="sidebar-footer"><span class="sidebar-footer-mark">T</span><span><strong>Tessellatum</strong><small>Owner workspace</small></span><span class="sidebar-footer-lock">PRIVATE</span></div>
       </aside>
       <main class="main">
-        <header class="topbar">
-          <div class="mobile-brand"><span class="brand-mark"></span><span>TESSELLATUM <small>SPATIAL PLATFORM</small></span></div>
-          <div class="top-title" id="top-title">Workspace</div>
-          <div class="top-actions">
-            <button type="button" class="theme-control" data-theme-control></button>
-            <button class="btn ghost small" id="signout">Sign out</button>
-          </div>
-        </header>
-        <nav class="mobile-nav" id="mobile-nav"></nav>
+        <header class="topbar"><div class="mobile-brand"><span class="brand-mark"></span><span>FOUNDRY</span></div><div class="top-title" id="top-title"></div><div class="top-actions"><span class="workspace-context">OWNER WORKSPACE</span><button type="button" class="theme-control" data-theme-control></button><button class="btn ghost small" id="signout">Sign out</button></div></header>
+        <nav class="mobile-nav" id="mobile-nav" aria-label="Workspace navigation"></nav>
         <section class="main-scroll"><div class="content" id="view"></div></section>
       </main>
     </div>`;
-
   bindThemeControl();
-  const side = document.getElementById("side-nav");
-  const groups = [...new Set(nav.map((item) => item[3]))];
-  side.innerHTML = groups.map((group) => `<div class="nav-group"><div class="nav-label">${group}</div>${nav.filter((item) => item[3] === group).map(([key, icon, label]) => `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span class="nav-icon">${icon}</span><span>${label}</span></button>`).join("")}</div>`).join("");
-  side.querySelectorAll("[data-page]").forEach((button) => {
-    button.onclick = () => go(button.dataset.page);
-  });
-   const mobilePages = nav;
-  document.getElementById("mobile-nav").innerHTML = mobilePages.map(([key, icon, label]) =>
-    `<button type="button" data-page="${key}" class="${active === key ? "active" : ""}"><span>${icon}</span><small>${label}</small></button>`
-  ).join("");
-  document.getElementById("mobile-nav").querySelectorAll("[data-page]").forEach((button) => {
-    button.onclick = () => go(button.dataset.page);
-  });
-  document.getElementById("signout").onclick = () => sb.auth.signOut();
-  document.getElementById("top-title").innerHTML = '<span>Foundry</span><b>/</b>' + esc(nav.find((item) => item[0] === active)?.[2] || "Overview");
+  const side=document.getElementById("side-nav"), groups=[...new Set(nav.map(item=>item[3]))];
+  side.innerHTML=groups.map(group=>`<div class="nav-group"><div class="nav-label">${group}</div>${nav.filter(item=>item[3]===group).map(([key,icon,label])=>`<button type="button" data-page="${key}" class="${active===key?"active":""}" ${active===key?'aria-current="page"':""}><span class="nav-icon">${icon}</span><span>${label}</span></button>`).join("")}</div>`).join("");
+  side.querySelectorAll("[data-page]").forEach(button=>button.onclick=()=>go(button.dataset.page));
+  document.getElementById("mobile-nav").innerHTML=nav.map(([key,icon,label])=>`<button type="button" data-page="${key}" class="${active===key?"active":""}" ${active===key?'aria-current="page"':""}><span>${icon}</span><small>${label}</small></button>`).join("");
+  document.getElementById("mobile-nav").querySelectorAll("[data-page]").forEach(button=>button.onclick=()=>go(button.dataset.page));
+  document.getElementById("signout").onclick=()=>sb.auth.signOut();
+  document.getElementById("top-title").innerHTML='<span>Foundry</span><b>/</b>'+esc(nav.find(item=>item[0]===active)?.[2]||"Overview");
 }
-
 async function go(page) {
   active = page;
   selectedReport = null;
@@ -342,36 +326,29 @@ async function loadReports() {
 
 function renderOverview(view) {
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">WORKSPACE</div><h1>Overview</h1><p class="subtitle">Build and run spatial applications with shared data, capabilities and workflows.</p></div><span class="status">Private workspace</span></div>
-    <section class="panel platform-project">
-      <div class="panel-head"><div><span class="eyebrow">PROJECTS</span><h2>Your projects</h2></div><span class="status ok">1 project</span></div>
-      <div class="project-entry">
-        <div class="project-entry-mark">◈</div>
-        <div class="project-entry-copy"><strong>Route Intelligence</strong><p>Public transport network data, reconstruction and spatial analysis.</p><div class="project-tags"><span>Spatial application</span><span>First-party</span></div></div>
-        <button class="btn secondary small" id="open-route-workspace">Open project ↗</button>
-      </div>
+    <div class="page-head overview-head"><div><div class="eyebrow">WORKSPACE / HOME</div><h1>Overview</h1><p class="subtitle">Your spatial platform, projects and recent work.</p></div><span class="status private-status">PRIVATE WORKSPACE</span></div>
+    <section class="overview-section"><div class="section-heading"><div><span class="eyebrow">01 / PROJECTS</span><h2>Projects</h2></div><span class="section-count">CURRENT WORK</span></div>
+      <button class="project-entry" id="open-route-workspace" type="button"><span class="project-entry-index">01</span><span class="project-entry-mark">⌁</span><span class="project-entry-copy"><strong>Route Intelligence</strong><small>Spatial network data, reconstruction and analysis.</small><span class="project-tags"><i>APPLICATION</i><i>ACTIVE</i></span></span><span class="project-entry-arrow">↗</span></button>
     </section>
-    <div class="section-grid platform-home-grid">
-      <section class="panel"><div class="panel-head"><div><span class="eyebrow">RECENT ACTIVITY</span><h2>Executions</h2></div><button class="text-action" id="view-runs">View all</button></div><div id="recent-activity-body" class="activity-list"><div class="empty">Loading executions…</div></div></section>
-      <section class="panel"><div class="panel-head"><div><span class="eyebrow">PLATFORM</span><h2>Spatial building blocks</h2></div></div><div class="platform-links">
-        <button data-platform-page="artifacts"><span class="platform-link-icon">▧</span><span><strong>Artifacts</strong><small>Versioned spatial data and outputs</small></span><b>↗</b></button>
+    <div class="overview-columns">
+      <section class="overview-section activity-section"><div class="section-heading"><div><span class="eyebrow">02 / ACTIVITY</span><h2>Recent executions</h2></div><button class="text-action" id="view-runs">All executions ↗</button></div><div class="panel activity-panel"><div id="recent-activity-body" class="activity-list"><div class="empty">Loading executions…</div></div></div></section>
+      <section class="overview-section platform-section"><div class="section-heading"><div><span class="eyebrow">03 / PLATFORM</span><h2>Core resources</h2></div></div><div class="panel platform-links">
+        <button data-platform-page="artifacts"><span class="platform-link-icon">▧</span><span><strong>Artifacts</strong><small>Data and generated outputs</small></span><b>↗</b></button>
         <button data-platform-page="capabilities"><span class="platform-link-icon">◇</span><span><strong>Capabilities</strong><small>Reusable spatial operations</small></span><b>↗</b></button>
-        <button data-platform-page="recipes"><span class="platform-link-icon">≋</span><span><strong>Workflows</strong><small>Compose operations into repeatable processes</small></span><b>↗</b></button>
-        <button data-platform-page="runs"><span class="platform-link-icon">↗</span><span><strong>Executions</strong><small>Inspect completed computation runs</small></span><b>↗</b></button>
+        <button data-platform-page="recipes"><span class="platform-link-icon">≋</span><span><strong>Workflows</strong><small>Repeatable processes</small></span><b>↗</b></button>
+        <button data-platform-page="runs"><span class="platform-link-icon">↗</span><span><strong>Executions</strong><small>Run history and provenance</small></span><b>↗</b></button>
       </div></section>
-    </div>`;
-  view.querySelector("#open-route-workspace").onclick = () => go("routes");
-  view.querySelector("#view-runs").onclick = () => go("runs");
-  view.querySelectorAll("[data-platform-page]").forEach(button => button.onclick = () => go(button.dataset.platformPage));
-  withTimeout(loadReports(), "Recent executions").then(reports => {
-    if (document.getElementById("view") !== view || active !== "overview") return;
+    </div><div class="platform-footnote"><span>FOUNDRY / SPATIAL COMPUTE PLATFORM</span><span>DATA <b>→</b> CAPABILITIES <b>→</b> WORKFLOWS <b>→</b> EXECUTIONS</span></div>`;
+  view.querySelector("#open-route-workspace").onclick=()=>go("routes");
+  view.querySelector("#view-runs").onclick=()=>go("runs");
+  view.querySelectorAll("[data-platform-page]").forEach(button=>button.onclick=()=>go(button.dataset.platformPage));
+  withTimeout(loadReports(),"Recent executions").then(reports=>{
+    if(document.getElementById("view")!==view||active!=="overview")return;
     const body=view.querySelector("#recent-activity-body");
-    body.innerHTML=reports.slice(0,5).map(report => `<button class="activity-row" data-run="${esc(report.run_id)}"><span class="activity-state">✓</span><span><strong>${esc(report.workflow || "Route network baseline")}</strong><small>${date(report.created_at)} · ${number(report.summary?.route_count)} routes</small></span><b>↗</b></button>`).join("") || '<div class="empty">No executions yet. Open Route Intelligence to import data and run your first analysis.</div>';
-    body.querySelectorAll("[data-run]").forEach(row => row.onclick=async()=>{await go("runs");const report=cachedReports.find(item=>item.run_id===row.dataset.run);if(report)showReport(report,document.getElementById("run-detail"));});
-  }).catch(error=>{
-    if(document.getElementById("view")!==view || active!=="overview")return;
-    view.querySelector("#recent-activity-body").innerHTML=`<div class="empty">${esc(error.message || "Activity could not be loaded.")}</div>`;
-  });
+    body.innerHTML=reports.slice(0,5).map(report=>`<button class="activity-row" data-run="${esc(report.run_id)}"><span class="activity-state">✓</span><span><strong>${esc(report.workflow||"Route network baseline")}</strong><small>${date(report.created_at)} · ${number(report.summary?.route_count)} routes</small></span><b>↗</b></button>`).join("")||'<div class="empty"><strong>No executions yet.</strong><p>Import a route dataset to create your first spatial analysis run.</p><button class="btn secondary small" id="empty-start-routes">Open Route Intelligence</button></div>';
+    body.querySelector("#empty-start-routes")?.addEventListener("click",()=>go("routes"));
+    body.querySelectorAll("[data-run]").forEach(row=>row.onclick=async()=>{await go("runs");const report=cachedReports.find(item=>item.run_id===row.dataset.run);if(report)showReport(report,document.getElementById("run-detail"));});
+  }).catch(error=>{if(document.getElementById("view")!==view||active!=="overview")return;view.querySelector("#recent-activity-body").innerHTML=`<div class="empty">${esc(error.message||"Activity could not be loaded.")}</div>`;});
 }
 function renderRouteWorkspace(view) {
   view.innerHTML = `
