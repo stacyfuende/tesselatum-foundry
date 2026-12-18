@@ -428,3 +428,39 @@ h2{font-size:17px;letter-spacing:-.035em}
   .dashboard-heading{margin-bottom:24px}
   .dashboard-section{margin-bottom:24px}
 }
+
+
+/* Workspace alignment: use the available canvas, not a narrow centered column. */
+#app{width:100%;min-width:0}
+.app-shell{width:100%;grid-template-columns:238px minmax(0,1fr)}
+.main{width:100%;min-width:0}
+.main-scroll{width:100%}
+.content{width:100%;max-width:none;margin:0;padding:28px 36px 64px}
+.dashboard-heading{width:100%;margin-bottom:24px}
+.dashboard-heading h1{font-size:24px;font-weight:600;letter-spacing:-.04em}
+.dashboard-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,.82fr);gap:22px;align-items:start;width:100%}
+.dashboard-section{min-width:0;margin:0}
+.dashboard-table-wrap{width:100%;overflow-x:auto}
+.dashboard-table{width:100%;min-width:0}
+.project-list-table td{padding:14px 15px;vertical-align:middle}
+.project-table-name{display:flex;align-items:center;gap:11px;min-width:210px}
+.project-table-icon{width:28px;height:28px;display:grid;place-items:center;background:#f5f5f5;border-radius:5px;color:#555;flex:none}
+.project-table-name>span:last-child{display:grid;gap:4px}
+.project-table-name strong{font-size:11px;font-weight:600;color:#171717}
+.project-table-name small{font-size:10px;color:#888}
+.project-table-arrow{text-align:right;color:#777}
+.dashboard-activity .dashboard-table{min-width:340px}
+.dashboard-activity .dashboard-table th,.dashboard-activity .dashboard-table td{padding-left:12px;padding-right:12px}
+.dashboard-activity .dashboard-table td:last-child{white-space:nowrap}
+.section-count{font:9px var(--mono);color:#888}
+.vercel-auth-screen{height:100dvh;min-height:0;overflow:hidden;padding:0;background:#fff}
+.vercel-auth-card{max-width:350px}
+.vercel-auth-brand{margin-bottom:34px}
+.initial-loader{height:100dvh;min-height:0}
+@media(max-width:1000px){.dashboard-layout{grid-template-columns:1fr}.dashboard-activity .dashboard-table{min-width:520px}}
+@media(max-width:760px){
+ .content{padding:22px 15px 42px}
+ .dashboard-layout{grid-template-columns:minmax(0,1fr);gap:22px}
+ .dashboard-activity .dashboard-table{min-width:520px}
+ .vercel-auth-screen{padding:20px}
+}
