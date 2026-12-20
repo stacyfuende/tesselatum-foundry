@@ -182,3 +182,14 @@ The provider-neutral `network.route@1.0.0` capability and bounded authenticated 
 Fresh contracts-and-conformance CI passed on the current PR head. Automated tests use mocked provider transport; no live provider request is claimed. The Render Blueprint is a free-tier smoke-test configuration only. Do not deploy for customer use, store customer data, or claim production readiness until a controlled live-provider test is completed, provider usage/licensing is reviewed, and production ingress/operations are approved.
 
 The current RouteTool integration remains draft and must be retested against the merged API contract before promotion. Production billing, entitlements, credentials and deployments remain outside this change.
+
+
+## Provider-backed network routing API — merged 20 December 2026
+
+PR #52 was merged to `main` after the clean mainline integration passed the full `contracts-and-conformance` workflow, including lint, schema/fixture checks, Render Blueprint validation, Docker image builds and the test suite with PostGIS. Squash merge: `b94e1519cd3cc5ca3bb71239465a333638c38f97`.
+
+The merged code provides the provider-neutral `network.route@1.0.0` contract, OpenRouteService adapter, Foundry Run/Artifact lifecycle, independent output validation, authenticated single-service-token HTTP API, bounded request/response handling and a deterministic candidate-corridor preview. PR #27 is closed as superseded; PR #25 was already closed as a duplicate implementation.
+
+**Production boundary remains unchanged:** tests use mocked provider transport; no live OpenRouteService request has been made. The Render Blueprint is a free-tier smoke-test configuration, not production. Do not use it for customer data or durable computation. A controlled live-provider test, geographic coverage and usage/licensing review, secure ingress, persistent storage, backups, monitoring and explicit operating-cost approval remain prerequisites for production.
+
+RouteTool is the first intended product consumer. Its narrow integration is being prepared separately; billing, Paystack, customer entitlements, connected database migrations and production deployments remain untouched.
