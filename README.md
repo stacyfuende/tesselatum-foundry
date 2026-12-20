@@ -11,13 +11,12 @@ The repository follows a contracts-first implementation sequence. The first mile
 - [x] JSON Schema validator and Recipe graph semantic validator implemented with CI tests.
 - [x] Spatial metadata, CRS and measurement-unit validation implemented.
 - [x] Engine-independent vector.buffer contract and shared request validator implemented.
-- [~] Provider-neutral network.route@1.0.0 contract plus an OpenRouteService implementation, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, and Recipe integration are implemented on the active feature branch; full repository CI passes on `d97cab4dc544490ab90bc647b7880cbf3bd6bca2` (236 tests); live provider coverage and production readiness remain unverified.
 - [x] Independent Shapely and PostGIS vector.buffer implementations pass shared geometry conformance.
 - [x] Canonical Capability registry and conformance-gated implementation registry implemented.
 - [x] Immutable versioned Cell and Recipe definition storage implemented.
 - [x] Local Docker execution path for one vector.buffer Geo-Cell implemented and integration-tested.
 - [x] Sequential Recipe runner resolves upstream Runs to immutable Artifacts and preserves node lineage.
-- [x] Installed distribution packages schemas, Capability contracts, and implementation manifests, including network.route and its OpenRouteService adapter.
+- [x] Installed distribution packages schemas, Capability contracts, and implementation manifests.
 - [x] Minimal local Python SDK composes canonical registries, immutable stores, and sequential Recipe execution.
 - [~] Execution/output validation and operation-specific methodological evidence are implemented for vector.buffer and vector.reproject. Rights provenance evidence records declarations and lineage without inferring permission. Analytical suitability, area-of-use/accuracy review, and authoritative rights/security policy evaluation remain outstanding.
 - [~] Recipe orchestration dispatches through exact capability-version runner registrations. vector.buffer@1.0.0 and vector.reproject@1.0.0 now have separate Run services and isolated local Docker workers; a mixed-capability sequential Recipe is integration-tested. Parallel scheduling remains outstanding.
@@ -29,9 +28,65 @@ The repository follows a contracts-first implementation sequence. The first mile
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
 
+## Foundry's role — shared spatial computation infrastructure
+
+Foundry is Tessellatum's reusable spatial computation and execution foundation. It provides explicit contracts, versioned operations, reproducible execution, immutable artifacts, provenance and independent validation so that customer-facing products can deliver trustworthy spatial workflows.
+
+Foundry is not itself a general GIS application, a route-reconstruction product, an autonomous intelligence system or a complete hosted developer platform. It does not replace domain-specific products, data rights review, expert interpretation or human approval.
+
+Its responsibilities are deliberately bounded:
+
+1. **Define:** maintain versioned, engine-independent spatial Capability contracts and declarative computation definitions.
+2. **Compose:** represent reusable operations as versioned Recipes with explicit inputs, dependencies and outputs.
+3. **Execute:** dispatch work to registered implementations and compatible execution environments.
+4. **Preserve:** retain immutable Run and Artifact lineage, implementation identity and source provenance.
+5. **Validate:** test outputs independently against declared operation semantics and quality requirements, while exposing methodological limits.
+6. **Serve:** expose capabilities to products through authenticated, tenant-safe service boundaries when those boundaries are verified and production-ready.
+
+Data acquisition, domain-specific intelligence, customer workflows, commercial packaging and editorial judgement remain explicit responsibilities of the relevant product or service. Language models may assist with bounded interpretation or planning, but they do not replace deterministic execution, independent validation or human approval.
+
+## Near-term product focus — Route Intelligence
+
+**The first applied intelligence domain is route intelligence.** Foundry should build a coherent understanding of route networks as living spatial systems—not simply produce lines on a map.
+
+The near-term route-intelligence layer is concerned with:
+
+- **Network understanding:** routes, stops, segments, junctions, connectivity, directionality, transfer relationships and network structure.
+- **Service understanding:** route variants, service patterns, operating context, coverage, service gaps and change over time where evidence is available.
+- **Spatial analysis:** network measures, accessibility, catchments, connectivity, proximity, constraints and scenario comparisons.
+- **Evidence and change:** source provenance, freshness, conflicting assertions, observed changes and confidence/verification state.
+- **Decision support:** explainable answers to operational and planning questions, with the underlying evidence, assumptions, methods and limitations visible.
+- **Reusable computation:** versioned capabilities and Recipes that can be composed by RouteTool and other Tessellatum applications.
+
+Route reconstruction from gazetted descriptions is one ingestion capability in this system. **The gazette reconstruction build phase is closed; it is not the near-term roadmap.** Maintain the existing capability and address it only when a specific defect blocks route intelligence. Do not spend further cycles polishing its endpoints or building another reconstruction demo.
+
+### First route-intelligence proof
+
+Build one evidence-backed route intelligence workflow that can ingest an existing route/network dataset, represent its entities and relationships, calculate useful network measures, expose data-quality and evidence limitations, and answer a defined operational question with a reproducible result. Start with data already available or a bounded, rights-cleared fixture. Do not trigger large-area downloads or paid API use without a concrete need.
+
+The first proof should demonstrate:
+1. a route/network knowledge model with explicit identifiers and provenance;
+2. a reproducible network-analysis Recipe using existing Foundry contracts and capabilities where they fit;
+3. independent validation of the analytical outputs and declared limitations;
+4. a decision-ready result that a human can inspect and use;
+5. a documented interface through which RouteTool or another application can consume the result.
+
+The immediate objective is a useful intelligence capability, not a broad agent platform, an unrelated new product, or a rewrite of the existing contracts-first foundation.
+
+### Explicitly deferred
+
+- General-purpose autonomous agents and opaque model-led execution.
+- Broad raster, 3D, temporal and point-cloud expansion without a route-intelligence requirement.
+- Parallel scheduling, large SDK expansion and multi-tenant federation without a demonstrated consumer.
+- New route-reconstruction features beyond maintenance.
+- Large-area Overpass downloads and uncontrolled external API consumption.
+- Rewriting working contracts, registries, execution services or conformance tests.
+
+Preserve existing contracts, implementations, decision records and tests. Grow Foundry by connecting reusable capabilities to evidence-backed customer workflows—not by accumulating disconnected features.
+
 ## Python SDK
 
-The local SDK is the first convenience interface over the canonical contracts. It registers exact runners for vector.buffer and vector.reproject; an optional provider-backed network.route runner can be supplied explicitly. Install the Shapely extra for host-side output validation, then use an explicit persistent directory. The vector capabilities use isolated Docker workers by default:
+The local SDK is the first convenience interface over the canonical contracts. It registers exact runners for both vector.buffer and vector.reproject; install the Shapely extra for host-side output validation, then use an explicit persistent directory. Each capability executes through its isolated Docker worker by default:
 
 ```bash
 pip install 'tessellatum-foundry[shapely]'
@@ -53,9 +108,7 @@ result = foundry.execute_recipe(
 print(result.status, result.execution_id)
 ```
 
-Pass `reproject_worker` to override the default reprojection worker; the original `worker` argument remains the vector.buffer worker for compatibility. Pass `network_route_worker=OpenRouteServiceAdapter(api_key=os.environ['OPENROUTESERVICE_API_KEY'])` to enable provider-backed routing. Supply the key from a secret manager or environment variable; do not put credentials in a Geo-Cell, manifest, source file, or Artifact. Routing makes an outbound request to OpenRouteService from the configured Python process and is not an isolated Docker worker. The provider adapter is nondeterministic, is not cached, and fails closed on provider errors or invalid/incomplete outputs. Its test suite uses a mocked transport; live coverage and production readiness remain unverified. The facade also exposes `store_artifact`, `get_run`, `list_recipe_runs`, `get_artifact`, `get_validation_report`, and `read_artifact`. The latter verifies the Artifact checksum. This is a local SDK, not an authenticated network API or multi-tenant service. See [ADR-025](docs/decisions/025-local-python-sdk.md).
-
-See [Network routing guide](docs/guides/network-routing.md) for the provider-backed route adapter and two-output Run lifecycle.
+Pass `reproject_worker` to `LocalFoundry` to override the default reprojection worker; the original `worker` argument remains the vector.buffer worker for compatibility. The facade also exposes `store_artifact`, `get_run`, `list_recipe_runs`, `get_artifact`, `get_validation_report`, and `read_artifact`. The latter verifies the Artifact checksum. This is a local SDK, not an authenticated network API or multi-tenant service. See [ADR-025](docs/decisions/025-local-python-sdk.md).
 
 ## Read-only Recipe viewer
 
@@ -97,10 +150,6 @@ The Validation Report is a separate evidence object. Implementations are registe
 
 `vector.reproject@1.0.0` is the second registered vector operation. Its Shapely/pyproj kernel accepts an explicit source CRS from Artifact metadata and an explicit target CRS parameter, uses x/y axis order, rejects ballpark coordinate operations, preserves feature IDs/properties and geometry types, and fails closed on invalid or non-finite geometries. It deliberately does not repair geometry, densify edges, clip, or split antimeridian crossings. Its contract and kernel pass the registered conformance suite in [CI run 502](https://github.com/stacyfuende/tesselatum-foundry/actions/runs/42509028218). It now has a dedicated Run service, local Docker worker, and independent output critic; mixed-capability sequential Recipe execution is tested. It uses the shared spatial output critic 0.2.0 and can reuse deterministic outputs only when the source Run's complete validation evidence, target-CRS invariant, Artifact metadata, rights, and checksum all pass cache checks. See [ADR-033](docs/decisions/033-vector-reproject-crs-semantics.md), [ADR-035](docs/decisions/035-vector-reproject-run-integration.md), and [ADR-037](docs/decisions/037-reprojection-cache-evidence.md).
 
-## Network routing capability
-
-`network.route@1.0.0` defines a provider-neutral contract for routing through ordered WGS84 stops. It produces network-derived route geometry and ordered leg metrics, declares neutral travel profiles and objectives, and fails closed on partial routes, unsupported constraints, missing stops, or synthetic straight-line fallbacks. Because provider network data and service conditions can change, v1 is explicitly nondeterministic and non-cacheable. The first provider-backed implementation is integrated on the active feature branch: an OpenRouteService adapter, conformance-gated implementation manifest, independent route critic, dual-output Run/Artifact lifecycle, provider provenance, and Recipe runner. Full repository CI passed on commit `e89707fa44d41a5bb5113f3e352c31b21563f1af` (232 tests). Tests use mocked provider transport; live coverage, account access, licensing, and production readiness remain unverified. See [the routing guide](docs/guides/network-routing.md) and [ADR-045](docs/decisions/045-provider-neutral-network-routing.md). See [ADR-045](docs/decisions/045-provider-neutral-network-routing.md).
-
 ## First capability: vector.buffer
 
 `vector.buffer@1.0.0` supports Point, MultiPoint, LineString, MultiLineString, Polygon and MultiPolygon inputs. It requires an explicit projected measurement CRS equal to the input CRS, rejects invalid input geometries rather than repairing them, and returns valid Polygon/MultiPolygon outputs while preserving feature IDs and properties. Its first two independent realizations are Shapely and PostGIS; both use the same semantic request validator. The PostGIS adapter requires an unambiguous EPSG CRS and checks the output SRID. Both implementations passed the shared geometry conformance suite in [CI run 173](https://github.com/stacyfuende/tesselatum-foundry/actions/runs/42486888151). That conformance claim is limited to the declared contract and tested cases/tolerances; it does not imply byte-identical geometry encodings.
@@ -124,3 +173,12 @@ The sequential Recipe runner composes vector.buffer and vector.reproject cells i
 ## Scope boundary
 
 This repository is Tessellatum Foundry. It is an independent project with its own architecture, implementation, and lifecycle.
+
+
+## Network routing capability
+
+`network.route@1.0.0` defines a provider-neutral contract for routing through ordered WGS84 stops. It produces route geometry and ordered leg metrics, declares neutral travel profiles and objectives, and fails closed on partial routes, unsupported constraints, missing stops or synthetic straight-line fallbacks. Provider network data and service conditions can change, so v1 is nondeterministic and non-cacheable.
+
+The initial provider-backed implementation is a local Foundry runner: an OpenRouteService adapter, conformance-gated implementation manifest, independent route critic, two-output Run/Artifact lifecycle, provider provenance and Recipe integration. It is not a hosted API or a production service. Tests use mocked transport; no live OpenRouteService request has been made. Geographic coverage, account access, usage/licensing and production network behavior remain unverified. The adapter is opt-in and makes outbound requests only when configured; credentials must be supplied through environment/secret management and never embedded in a Geo-Cell, manifest, source file or Artifact.
+
+See [Network routing guide](docs/guides/network-routing.md) and [ADR-045](docs/decisions/045-provider-neutral-network-routing.md).
