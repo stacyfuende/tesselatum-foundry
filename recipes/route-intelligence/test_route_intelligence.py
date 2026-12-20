@@ -161,6 +161,21 @@ class RouteAuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit(feed_path, date(2026, 12, 19))
 
+    def test_duplicate_archive_member_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            feed_path = Path(directory) / "feed.zip"
+            self.feed(feed_path)
+
+            with zipfile.ZipFile(feed_path, "a") as archive:
+                archive.writestr(
+                    "routes.txt",
+                    "route_id,agency_id,route_short_name,route_long_name,route_type\\n"
+                    "shadow,a,x,Shadow,3\\n",
+                )
+
+            with self.assertRaisesRegex(ValueError, "duplicate member names"):
+                audit(feed_path, date(2026, 12, 18))
+
 
 if __name__ == "__main__":
     unittest.main()
