@@ -28,21 +28,22 @@ The repository follows a contracts-first implementation sequence. The first mile
 
 Items are marked complete when implementation and corresponding tests are present. Runtime and CI verification are reported separately.
 
-## Foundry's role — the Tessellatum brain
+## Foundry's role — shared spatial computation infrastructure
 
-Foundry is the intelligence and computation substrate of Tessellatum. It is not merely a GIS engine, a route-reconstruction service, or a collection of spatial algorithms. Its purpose is to give Tessellatum a coherent way to **observe, understand, reason about, plan, execute, validate, and learn from spatial systems**.
+Foundry is Tessellatum's reusable spatial computation and execution foundation. It provides explicit contracts, versioned operations, reproducible execution, immutable artifacts, provenance and independent validation so that customer-facing products can deliver trustworthy spatial workflows.
 
-The brain is built from explicit, inspectable components rather than one opaque model:
+Foundry is not itself a general GIS application, a route-reconstruction product, an autonomous intelligence system or a complete hosted developer platform. It does not replace domain-specific products, data rights review, expert interpretation or human approval.
 
-1. **Observe:** connect to permitted data, documents, services, sensors and external evidence; retain source, time, licence and provenance.
-2. **Understand:** resolve spatial entities and their relationships across geometry, networks, time, operations and context.
-3. **Reason:** combine domain rules, statistical and computational methods, models and evidence while exposing assumptions and uncertainty.
-4. **Plan:** translate an objective into a reviewable, versioned Recipe with declared inputs, dependencies, methods and outputs.
-5. **Execute:** dispatch work to the most suitable conformance-tested capability and engine.
-6. **Critique:** independently test outputs, methodological suitability, provenance, rights and declared quality requirements.
-7. **Learn:** preserve results, decisions, feedback and reusable knowledge so later work starts from accumulated evidence rather than from zero.
+Its responsibilities are deliberately bounded:
 
-Language models may help interpret intent, retrieve context and propose plans. They do not replace explicit contracts, deterministic execution, independent validation or human approval where decisions carry material consequences.
+1. **Define:** maintain versioned, engine-independent spatial Capability contracts and declarative computation definitions.
+2. **Compose:** represent reusable operations as versioned Recipes with explicit inputs, dependencies and outputs.
+3. **Execute:** dispatch work to registered implementations and compatible execution environments.
+4. **Preserve:** retain immutable Run and Artifact lineage, implementation identity and source provenance.
+5. **Validate:** test outputs independently against declared operation semantics and quality requirements, while exposing methodological limits.
+6. **Serve:** expose capabilities to products through authenticated, tenant-safe service boundaries when those boundaries are verified and production-ready.
+
+Data acquisition, domain-specific intelligence, customer workflows, commercial packaging and editorial judgement remain explicit responsibilities of the relevant product or service. Language models may assist with bounded interpretation or planning, but they do not replace deterministic execution, independent validation or human approval.
 
 ## Near-term product focus — Route Intelligence
 
@@ -81,7 +82,7 @@ The immediate objective is a useful intelligence capability, not a broad agent p
 - Large-area Overpass downloads and uncontrolled external API consumption.
 - Rewriting working contracts, registries, execution services or conformance tests.
 
-Preserve existing contracts, implementations, decision records and tests. Grow the brain by connecting reusable capabilities to evidence and useful intelligence—not by accumulating disconnected features.
+Preserve existing contracts, implementations, decision records and tests. Grow Foundry by connecting reusable capabilities to evidence-backed customer workflows—not by accumulating disconnected features.
 
 ## Python SDK
 
