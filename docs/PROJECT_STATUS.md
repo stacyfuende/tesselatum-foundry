@@ -173,3 +173,12 @@ Check current GitHub state before acting; this section is a dated snapshot, not 
 - PR #25 is closed as superseded.
 - PR #27 is retained temporarily as the historical implementation source; it is superseded by clean PR #52 based directly on current main. Close #27 after #52 has passed full CI and the integration is accepted.
 - PR #52 has one commit based on current main, contains the reviewed routing capability/API change set, and GitHub reports a clean mergeable state. Its fresh `contracts-and-conformance` job is in progress. Do not merge until the job completes successfully and review is complete.
+
+
+## Provider-backed network routing API — integration candidate
+
+The provider-neutral `network.route@1.0.0` capability and bounded authenticated HTTP API are being introduced through [PR #52](https://github.com/stacyfuende/tesselatum-foundry/pull/52), rebased onto the latest mainline. The integration retains the Route Intelligence-first roadmap and does not reopen Gazette feature development or multi-tenant platform expansion.
+
+Fresh contracts-and-conformance CI passed on the current PR head. Automated tests use mocked provider transport; no live provider request is claimed. The Render Blueprint is a free-tier smoke-test configuration only. Do not deploy for customer use, store customer data, or claim production readiness until a controlled live-provider test is completed, provider usage/licensing is reviewed, and production ingress/operations are approved.
+
+The current RouteTool integration remains draft and must be retested against the merged API contract before promotion. Production billing, entitlements, credentials and deployments remain outside this change.

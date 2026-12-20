@@ -13,6 +13,9 @@ dependencies = [
   "pyproj>=3.7,<4",
 ]
 
+[project.scripts]
+foundry-network-route-api = "tessellatum_foundry.api.network_route:main"
+
 [project.optional-dependencies]
 dev = [
   "pytest>=8.3,<9",
@@ -32,9 +35,11 @@ where = ["src"]
 "share/tessellatum-foundry/schema" = ["schema/*.schema.json"]
 "share/tessellatum-foundry/capabilities/vector.buffer" = ["capabilities/vector.buffer/1.0.0.json"]
 "share/tessellatum-foundry/capabilities/vector.reproject" = ["capabilities/vector.reproject/1.0.0.json"]
+"share/tessellatum-foundry/capabilities/network.route" = ["capabilities/network.route/1.0.0.json"]
 "share/tessellatum-foundry/implementations/vector.buffer/shapely" = ["implementations/vector.buffer/shapely/1.0.0.json"]
 "share/tessellatum-foundry/implementations/vector.buffer/postgis" = ["implementations/vector.buffer/postgis/1.0.0.json"]
 "share/tessellatum-foundry/implementations/vector.reproject/pyproj-shapely" = ["implementations/vector.reproject/pyproj-shapely/1.0.0.json"]
+"share/tessellatum-foundry/implementations/network.route/openrouteservice" = ["implementations/network.route/openrouteservice/1.0.0.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

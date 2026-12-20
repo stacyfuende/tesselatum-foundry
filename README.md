@@ -173,3 +173,10 @@ The sequential Recipe runner composes vector.buffer and vector.reproject cells i
 ## Scope boundary
 
 This repository is Tessellatum Foundry. It is an independent project with its own architecture, implementation, and lifecycle.
+
+
+## Provider-backed network routing
+
+Foundry defines a provider-neutral `network.route@1.0.0` capability and an optional authenticated application API at `POST /v1/network/routes`. The API preserves Foundry Run, Artifact, provider-provenance and independent-validation evidence for consuming products. RouteTool is the first intended application consumer.
+
+The API and OpenRouteService adapter are implementation candidates, not a production service. The current Render Blueprint is a free-tier smoke-test configuration; do not use it for customer data or durable execution. A live provider test, usage/licensing review, production ingress and operational design are required before customer use. See [network routing](docs/guides/network-routing.md), [HTTP API guide](docs/guides/network-route-http-api.md), and [deployment boundary](docs/deployment/network-route-api.md).
