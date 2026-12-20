@@ -1,7 +1,7 @@
 # Route Intelligence: GTFS Network Structure Audit
 
 **Recipe ID:** FND-RI-001  
-**Status:** working prototype; synthetic-fixture validation pending before customer use  
+**Status:** prototype; synthetic fixture tests and full CI passed on 20 December 2026; rights-cleared real-feed and buyer validation remain pending before customer use  
 **Purpose:** turn a rights-cleared GTFS feed into an inspectable first-pass view of route connectivity, shared stops, network concentration and scheduled service supply.
 
 ## Buyer job
