@@ -1,6 +1,6 @@
 # ADR: RouteTool–Foundry network API boundary
 
-- **Status:** Accepted — integration is gated on a verified Foundry HTTP API
+- **Status:** Accepted — API implementation exists; product integration is gated on deployment and end-to-end verification
 - **Date:** 2026-12-20
 - **Decision owners:** Tessellatum
 - **Scope:** RouteTool directions and Foundry network-routing capabilities
@@ -11,13 +11,13 @@ RouteTool currently calculates directions through its authenticated server-side 
 
 A proposed RouteTool integration branch introduces a client for `POST /v1/network/routes`, sends a FeatureCollection of stop points, expects a particular response envelope (route, legs, provenance, validation report and artifacts), and proposes persisting a route summary.
 
-The current Foundry repository status does not establish that contract as an implemented, authenticated, production-ready API. The Foundry README explicitly lists the authenticated network API and generated client SDK as outstanding, while describing remote worker and HTTP execution work as still requiring deployment hardening and end-to-end conformance.
+Foundry `main` already contains `src/tessellatum_foundry/api/network_route.py`, which implements `POST /v1/network/routes`, a single trusted-service bearer token, a 2 MiB request limit, bounded concurrency, Run/Artifact creation, provider provenance, validation evidence, and typed failure responses. The service has automated HTTP tests using an injected worker. Its request and response contract is also documented in `docs/guides/network-route-http-api.md`.
 
-A client implementation in RouteTool is not evidence that the corresponding server endpoint exists or that its request and response schemas are stable.
+This is an implemented application-facing API, but it is not a production multi-tenant service. Its token authenticates the calling application as a whole; it does not identify individual RouteTool users or enforce user-level quotas. The deployment guide explicitly describes the Render Free configuration as a smoke test with ephemeral storage and no production suitability. Live provider availability and deployed end-to-end conformance remain unverified. The earlier statement that the endpoint itself was absent was incorrect.
 
 ## Decision
 
-**Do not merge, enable, or deploy the proposed RouteTool–Foundry network API integration until Foundry publishes and verifies the server-side API contract.**
+**Keep the existing Foundry API as the integration target, but do not enable RouteTool against it until the deployed service passes end-to-end verification and its operating boundary is acceptable.**
 
 Until that gate is met:
 
@@ -32,15 +32,15 @@ Until that gate is met:
 
 Foundry must provide all of the following:
 
-- A documented, versioned HTTPS endpoint and authentication model.
-- A canonical request schema, including coordinate order, CRS, travel profile, limits and supported routing objectives.
-- A canonical response schema, including route geometry, leg ordering, units, run identity, provenance, artifact references and validation evidence.
-- Explicit error semantics for invalid requests, unavailable providers, quota exhaustion, timeout and failed validation.
-- Tenant and user isolation rules, credential rotation guidance, request/response size limits and operational timeouts.
-- Automated contract tests and an end-to-end test against the deployed service.
-- Evidence that the service can be deployed and operated without requiring an unbudgeted external provider call for routine development.
+- A versioned HTTPS deployment of the existing `POST /v1/network/routes` API behind an appropriate ingress. The current Render Free Blueprint is for smoke testing only.
+- Confirmed request/response contract compatibility with the RouteTool adapter, including the FeatureCollection, profile/objective fields, Run ID, route, legs, provenance, validation report and artifact references.
+- A service-token rotation and storage procedure; the token remains server-only in both systems.
+- A decision on tenant isolation. For the current single-service-token design, RouteTool must authenticate users and enforce its durable per-user quota before calling Foundry. Foundry must not be exposed as a public multi-tenant endpoint.
+- Persistent storage, backups/restore, monitoring, ingress rate limits, request timeouts and resource limits before any customer data or production traffic.
+- Deployed end-to-end tests for successful requests, invalid inputs, provider failures/timeouts, failed validation, authentication failure, and retryability semantics.
+- An explicit provider-usage and operating-cost decision before any live external provider call.
 
-The API contract must be derived from the actual Foundry implementation and tests, not copied from the proposed RouteTool client.
+The documented contract should remain derived from the actual Foundry implementation and tests.
 
 ## RouteTool integration requirements after the gate
 
@@ -58,10 +58,10 @@ When the Foundry API is ready:
 
 - RouteTool remains usable while Foundry's remote API is completed.
 - Foundry remains the reusable spatial computation and execution foundation; RouteTool remains the customer-facing route workflow.
-- The boundary prevents application code from defining a fictional or unstable Foundry API.
-- The integration will take longer than simply merging the experimental adapter, but avoids coupling production behaviour to an unverified endpoint.
+- The boundary prevents RouteTool from treating a tested local HTTP service as a production-ready hosted service.
+- RouteTool can integrate against an existing contract after its adapter is reconciled with the implementation; it does not need to wait for a newly invented endpoint.
 - No production migration, deployment, provider call or credential change is authorised by this decision.
 
 ## Revisit condition
 
-Revisit this decision when the Foundry repository contains the implemented API route, published schemas, authentication and isolation controls, deployment configuration, contract tests and a passing end-to-end test. Update this ADR with the actual endpoint and schema version before changing RouteTool.
+Revisit this decision when the Foundry service is deployed with an approved operating model and a passing end-to-end test, and when RouteTool's adapter has been reconciled with the documented API contract. This ADR records the current implementation and the remaining production gates.
