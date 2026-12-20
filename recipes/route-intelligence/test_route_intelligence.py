@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+import zipfile
+from datetime import date
+from pathlib import Path
+
+from route_intelligence import audit
+
+
+class RouteAuditTests(unittest.TestCase):
+    def feed(self, path: Path) -> None:
+        data = {
+            "agency.txt": (
+                "agency_id,agency_name,agency_url,agency_timezone\n"
+                "a,Demo,https://example.org,Africa/Nairobi\n"
+            ),
+            "routes.txt": (
+                "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                "r1,a,1,North,3\n"
+                "r2,a,2,South,3\n"
+                "r3,a,3,East,3\n"
+            ),
+            "trips.txt": (
+                "route_id,service_id,trip_id\n"
+                "r1,wk,t1\n"
+                "r2,wk,t2\n"
+                "r3,wk,t3\n"
+                "r3,we,t4\n"
+            ),
+            "calendar.txt": (
+                "service_id,monday,tuesday,wednesday,thursday,friday,"
+                "saturday,sunday,start_date,end_date\n"
+                "wk,1,1,1,1,1,0,0,20260101,20261231\n"
+                "we,0,0,0,0,0,1,1,20260101,20261231\n"
+            ),
+            "calendar_dates.txt": "service_id,date,exception_type\n",
+            "stops.txt": (
+                "stop_id,stop_name,stop_lat,stop_lon\n"
+                "s1,Central,-1.0,36.0\n"
+                "s2,Market,-1.1,36.1\n"
+                "s3,Terminal,-1.2,36.2\n"
+            ),
+            "stop_times.txt": (
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                "t1,08:00:00,08:00:00,s1,1\n"
+                "t1,08:10:00,08:10:00,s2,2\n"
+                "t2,08:00:00,08:00:00,s2,1\n"
+                "t2,08:10:00,08:10:00,s3,2\n"
+                "t3,08:00:00,08:00:00,s3,1\n"
+                "t3,08:10:00,08:10:00,s1,2\n"
+                "t4,09:00:00,09:00:00,s1,1\n"
+            ),
+        }
+
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, content in data.items():
+                archive.writestr(name, content)
+
+    def test_weekday_graph_and_shared_stops(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            feed_path = Path(directory) / "feed.zip"
+            self.feed(feed_path)
+
+            result = audit(feed_path, date(2026, 12, 18))
+
+            self.assertEqual(result["summary"]["active_trip_count"], 3)
+            self.assertEqual(result["summary"]["route_graph_component_count"], 1)
+            self.assertEqual(result["summary"]["largest_component_routes"], 3)
+            self.assertEqual(result["summary"]["isolated_routes"], 0)
+            shared_stop = next(
+                stop for stop in result["stops"] if stop["stop_id"] == "s2"
+            )
+            self.assertEqual(shared_stop["route_degree"], 2)
+
+    def test_weekend_service_calendar(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            feed_path = Path(directory) / "feed.zip"
+            self.feed(feed_path)
+
+            result = audit(feed_path, date(2026, 12, 19))
+
+            self.assertEqual(result["summary"]["active_trip_count"], 1)
+            self.assertEqual(result["summary"]["routes_with_stop_times"], 1)
+            self.assertEqual(result["summary"]["isolated_routes"], 1)
+
+    def test_missing_core_file_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            feed_path = Path(directory) / "bad.zip"
+            with zipfile.ZipFile(feed_path, "w") as archive:
+                archive.writestr("routes.txt", "route_id\nr1\n")
+
+            with self.assertRaises(ValueError):
+                audit(feed_path, date(2026, 12, 19))
+
+
+if __name__ == "__main__":
+    unittest.main()
