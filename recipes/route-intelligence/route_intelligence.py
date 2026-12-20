@@ -5,120 +5,244 @@ This measures scheduled GTFS structure, not real-world service quality, road
 connectivity, accessibility, or passenger outcomes. Input is a local GTFS ZIP.
 """
 from __future__ import annotations
-import argparse, csv, json, zipfile
+
+import argparse
+import csv
+import json
+import zipfile
 from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
-def rows(zf, name):
+
+def rows(zf: zipfile.ZipFile, name: str) -> list[dict[str, str]]:
+    """Read one optional GTFS CSV file from an archive."""
     try:
-        with zf.open(name) as f:
-            return list(csv.DictReader((line.decode("utf-8-sig") for line in f)))
+        with zf.open(name) as source:
+            decoded = (line.decode("utf-8-sig") for line in source)
+            return list(csv.DictReader(decoded))
     except KeyError:
         return []
 
-def active_services(zf, day):
+
+def active_services(zf: zipfile.ZipFile, day: date) -> set[str]:
+    """Resolve active GTFS service IDs, including date-specific exceptions."""
     key = day.strftime("%Y%m%d")
-    active = set()
-    for r in rows(zf, "calendar.txt"):
-        start, end = r.get("start_date", ""), r.get("end_date", "")
-        if start and end and start <= key <= end and r.get(day.strftime("%A").lower()) == "1":
-            active.add(r["service_id"])
-    for r in rows(zf, "calendar_dates.txt"):
-        if r.get("date") == key:
-            if r.get("exception_type") == "1": active.add(r["service_id"])
-            elif r.get("exception_type") == "2": active.discard(r["service_id"])
+    active: set[str] = set()
+
+    for record in rows(zf, "calendar.txt"):
+        start = record.get("start_date", "")
+        end = record.get("end_date", "")
+        weekday = day.strftime("%A").lower()
+        if (
+            start
+            and end
+            and start <= key <= end
+            and record.get(weekday) == "1"
+        ):
+            active.add(record["service_id"])
+
+    for record in rows(zf, "calendar_dates.txt"):
+        if record.get("date") != key:
+            continue
+        if record.get("exception_type") == "1":
+            active.add(record["service_id"])
+        elif record.get("exception_type") == "2":
+            active.discard(record["service_id"])
+
     return active
 
-def audit(path, day):
-    with zipfile.ZipFile(path) as zf:
-        agencies = rows(zf, "agency.txt")
-        routes = rows(zf, "routes.txt")
-        trips = rows(zf, "trips.txt")
-        stop_times = rows(zf, "stop_times.txt")
-        stops = rows(zf, "stops.txt")
+
+def audit(path: str | Path, day: date) -> dict[str, object]:
+    """Audit route connectivity and scheduled trip supply for one date."""
+    with zipfile.ZipFile(path) as archive:
+        agencies = rows(archive, "agency.txt")
+        routes = rows(archive, "routes.txt")
+        trips = rows(archive, "trips.txt")
+        stop_times = rows(archive, "stop_times.txt")
+        stops = rows(archive, "stops.txt")
+
         if not routes or not trips or not stop_times:
-            raise ValueError("GTFS must include routes.txt, trips.txt and stop_times.txt")
-        active = active_services(zf, day) if rows(zf, "calendar.txt") or rows(zf, "calendar_dates.txt") else None
-        trip_route, trip_service = {}, {}
-        for t in trips:
-            if active is None or t.get("service_id") in active:
-                trip_route[t["trip_id"]] = t["route_id"]
-                trip_service[t["trip_id"]] = t.get("service_id", "")
-        route_stops = defaultdict(set)
-        stop_routes = defaultdict(set)
-        trip_counts = Counter()
-        trip_stop_order = defaultdict(list)
-        for t in trips:
-            if t["trip_id"] in trip_route: trip_counts[trip_route[t["trip_id"]]] += 1
-        for st in stop_times:
-            tid = st.get("trip_id")
-            if tid not in trip_route: continue
-            rid, sid = trip_route[tid], st.get("stop_id")
-            if not sid: continue
-            route_stops[rid].add(sid); stop_routes[sid].add(rid)
-            try: seq = int(st.get("stop_sequence", "0"))
-            except ValueError: seq = 0
-            trip_stop_order[tid].append((seq, sid))
-        route_map = {r["route_id"]: r for r in routes}
+            raise ValueError(
+                "GTFS must include routes.txt, trips.txt and stop_times.txt"
+            )
+
+        has_calendar = bool(
+            rows(archive, "calendar.txt")
+            or rows(archive, "calendar_dates.txt")
+        )
+        active = active_services(archive, day) if has_calendar else None
+
+        trip_route: dict[str, str] = {}
+        for trip in trips:
+            if active is None or trip.get("service_id") in active:
+                trip_route[trip["trip_id"]] = trip["route_id"]
+
+        route_stops: defaultdict[str, set[str]] = defaultdict(set)
+        stop_routes: defaultdict[str, set[str]] = defaultdict(set)
+        trip_counts: Counter[str] = Counter()
+
+        for trip_id, route_id in trip_route.items():
+            trip_counts[route_id] += 1
+
+        for stop_time in stop_times:
+            trip_id = stop_time.get("trip_id")
+            if trip_id not in trip_route:
+                continue
+
+            route_id = trip_route[trip_id]
+            stop_id = stop_time.get("stop_id")
+            if not stop_id:
+                continue
+
+            route_stops[route_id].add(stop_id)
+            stop_routes[stop_id].add(route_id)
+
+        route_map = {route["route_id"]: route for route in routes}
         valid_routes = set(route_map) & set(route_stops)
-        # Route graph: two routes are adjacent when they share a GTFS stop_id.
-        adjacency = {rid: set() for rid in valid_routes}
-        for rid in valid_routes:
-            for sid in route_stops[rid]:
-                adjacency[rid].update(stop_routes[sid] & valid_routes)
-            adjacency[rid].discard(rid)
-        components, unseen = [], set(valid_routes)
+
+        # Two routes are adjacent when they share an exact GTFS stop_id.
+        adjacency = {route_id: set() for route_id in valid_routes}
+        for route_id in valid_routes:
+            for stop_id in route_stops[route_id]:
+                adjacency[route_id].update(
+                    stop_routes[stop_id] & valid_routes
+                )
+            adjacency[route_id].discard(route_id)
+
+        components: list[set[str]] = []
+        unseen = set(valid_routes)
         while unseen:
-            seed = unseen.pop(); stack = [seed]; comp = {seed}
+            seed = unseen.pop()
+            stack = [seed]
+            component = {seed}
+
             while stack:
-                cur = stack.pop()
-                for nxt in adjacency[cur] & unseen:
-                    unseen.remove(nxt); comp.add(nxt); stack.append(nxt)
-            components.append(comp)
+                current = stack.pop()
+                for neighbour in adjacency[current] & unseen:
+                    unseen.remove(neighbour)
+                    component.add(neighbour)
+                    stack.append(neighbour)
+
+            components.append(component)
+
         components.sort(key=len, reverse=True)
-        stop_rows = []
-        stop_names = {s["stop_id"]: s.get("stop_name", "") for s in stops}
-        for sid, rids in stop_routes.items():
-            if rids:
-                stop_rows.append({"stop_id": sid, "stop_name": stop_names.get(sid, ""),
-                                  "route_degree": len(rids), "routes": "|".join(sorted(rids))})
-        stop_rows.sort(key=lambda x: (-x["route_degree"], x["stop_id"]))
+
+        stop_names = {
+            stop["stop_id"]: stop.get("stop_name", "")
+            for stop in stops
+        }
+        stop_rows = [
+            {
+                "stop_id": stop_id,
+                "stop_name": stop_names.get(stop_id, ""),
+                "route_degree": len(route_ids & valid_routes),
+                "routes": "|".join(sorted(route_ids & valid_routes)),
+            }
+            for stop_id, route_ids in stop_routes.items()
+            if route_ids & valid_routes
+        ]
+        stop_rows.sort(
+            key=lambda item: (-item["route_degree"], item["stop_id"])
+        )
+
         route_rows = []
-        for rid in sorted(valid_routes):
-            r = route_map[rid]
-            route_rows.append({"route_id": rid, "route_short_name": r.get("route_short_name", ""),
-                "route_long_name": r.get("route_long_name", ""), "route_type": r.get("route_type", ""),
-                "unique_stops": len(route_stops[rid]), "shared_stop_count": sum(1 for s in route_stops[rid] if len(stop_routes[s]) > 1),
-                "scheduled_trips_on_date": trip_counts[rid], "intersecting_routes": len(adjacency[rid])})
+        for route_id in sorted(valid_routes):
+            route = route_map[route_id]
+            shared_stop_count = sum(
+                1
+                for stop_id in route_stops[route_id]
+                if len(stop_routes[stop_id] & valid_routes) > 1
+            )
+            route_rows.append(
+                {
+                    "route_id": route_id,
+                    "route_short_name": route.get("route_short_name", ""),
+                    "route_long_name": route.get("route_long_name", ""),
+                    "route_type": route.get("route_type", ""),
+                    "unique_stops": len(route_stops[route_id]),
+                    "shared_stop_count": shared_stop_count,
+                    "scheduled_trips_on_date": trip_counts[route_id],
+                    "intersecting_routes": len(adjacency[route_id]),
+                }
+            )
+
         summary = {
-            "input": Path(path).name, "analysis_date": day.isoformat(),
-            "agency_count": len(agencies), "route_count_in_feed": len(routes),
-            "active_trip_count": len(trip_route), "routes_with_stop_times": len(valid_routes),
-            "stop_count_in_feed": len(stops), "stops_used_by_active_trips": len(stop_routes),
+            "input": Path(path).name,
+            "analysis_date": day.isoformat(),
+            "agency_count": len(agencies),
+            "route_count_in_feed": len(routes),
+            "active_trip_count": len(trip_route),
+            "routes_with_stop_times": len(valid_routes),
+            "stop_count_in_feed": len(stops),
+            "stops_used_by_active_trips": len(stop_rows),
             "route_graph_component_count": len(components),
             "largest_component_routes": len(components[0]) if components else 0,
-            "isolated_routes": sum(1 for v in adjacency.values() if not v),
+            "isolated_routes": sum(
+                1 for neighbours in adjacency.values() if not neighbours
+            ),
             "limitations": [
-                "Route links use exact shared GTFS stop_id values; spatially adjacent stops with different IDs are not matched.",
-                "Trip counts are scheduled trips active on the selected date, not observed operations or passenger volumes.",
-                "No road-network, travel-time, fare, capacity, reliability, accessibility or demand data is evaluated.",
-                "A disconnected component is a data-structure finding, not proof of a disconnected physical service."
-            ]
+                (
+                    "Route links use exact shared GTFS stop_id values; "
+                    "spatially adjacent stops with different IDs are not matched."
+                ),
+                (
+                    "Trip counts are scheduled trips active on the selected date, "
+                    "not observed operations or passenger volumes."
+                ),
+                (
+                    "No road-network, travel-time, fare, capacity, reliability, "
+                    "accessibility or demand data is evaluated."
+                ),
+                (
+                    "A disconnected component is a data-structure finding, "
+                    "not proof of a disconnected physical service."
+                ),
+            ],
         }
-        return {"summary": summary, "routes": route_rows, "stops": stop_rows}
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("gtfs_zip"); p.add_argument("--date", default=date.today().isoformat())
-    p.add_argument("--out", default="route-intelligence-output")
-    a = p.parse_args(); day = date.fromisoformat(a.date)
-    result = audit(a.gtfs_zip, day); out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    (out / "summary.json").write_text(json.dumps(result["summary"], indent=2), encoding="utf-8")
+        return {
+            "summary": summary,
+            "routes": route_rows,
+            "stops": stop_rows,
+        }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("gtfs_zip")
+    parser.add_argument("--date", default=date.today().isoformat())
+    parser.add_argument("--out", default="route-intelligence-output")
+    args = parser.parse_args()
+
+    analysis_date = date.fromisoformat(args.date)
+    result = audit(args.gtfs_zip, analysis_date)
+    output_dir = Path(args.out)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    (output_dir / "summary.json").write_text(
+        json.dumps(result["summary"], indent=2),
+        encoding="utf-8",
+    )
+
     for key in ("routes", "stops"):
         items = result[key]
-        with (out / f"{key}.csv").open("w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=list(items[0]) if items else [])
-            if items: w.writeheader(); w.writerows(items)
+        with (output_dir / f"{key}.csv").open(
+            "w",
+            newline="",
+            encoding="utf-8",
+        ) as output_file:
+            if not items:
+                continue
+            writer = csv.DictWriter(
+                output_file,
+                fieldnames=list(items[0]),
+            )
+            writer.writeheader()
+            writer.writerows(items)
+
     print(json.dumps(result["summary"], indent=2))
-if __name__ == "__main__": main()
+
+
+if __name__ == "__main__":
+    main()
