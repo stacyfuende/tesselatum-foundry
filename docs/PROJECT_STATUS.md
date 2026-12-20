@@ -11,7 +11,7 @@ Tessellatum Foundry is contracts-first infrastructure for describing, composing,
 
 ## Current product direction — Route Intelligence (18 December 2026)
 
-Foundry is the **Tessellatum brain**: the shared spatial intelligence and computation substrate that connects observation, evidence, spatial knowledge, reasoning, planning, execution, independent critique and accumulated learning. It is not a route-reconstruction product or a general GIS application. The existing contracts-first execution foundation remains important, but it serves this wider intelligence system.
+Foundry is Tessellatum's **shared spatial computation and execution foundation**. It owns versioned spatial capability contracts, reproducible execution, immutable Run/Artifact lineage, provenance and independent validation. It is not a route-reconstruction product, general GIS application, autonomous intelligence system or complete hosted developer platform. Domain intelligence and customer workflows belong in the relevant products.
 
 The near-term applied domain is **Route Intelligence**. Focus on understanding route networks as spatial systems: topology and connectivity, route/stop/segment relationships, service patterns where evidence exists, network measures, accessibility, coverage and gaps, change over time, source quality, uncertainty and operational decision support. Build one reproducible, evidence-backed workflow that answers a real operational question and can be consumed by RouteTool.
 
@@ -130,3 +130,20 @@ Until the monthly allowance resets:
 - Before any deliberate hosted run, inspect the current PR head and existing checks to avoid duplicating a run already in progress or completed.
 
 This is an operational budget constraint, not a change to the quality gate: required verification must still be completed before merge or release. If the remaining allowance becomes insufficient, defer non-critical merges rather than treating missing CI as a pass.
+
+
+## Product estate alignment — 20 December 2026
+
+- **Route Intelligence** is the first applied workflow and near-term proof, not a separate generic platform. It should answer one real route/network question with rights-cleared data, explicit provenance, reproducible analysis and independently checked outputs.
+- **RouteTool** is the customer-facing route-planning and network-intelligence workspace. It consumes Foundry through a narrow authenticated service boundary when that boundary is verified.
+- **Tessellatum Core** remains the private application backend; it is not a second Foundry execution engine.
+- **Gazette reconstruction** remains a maintained intake capability. Its feature-development phase is closed; it is not the near-term roadmap.
+- **Spatial developer control plane, broad SDK ecosystem, marketplace, autonomous agent layer and unrelated capability families** are deferred until a named buyer or multiple proven consumers justify them.
+
+### Current PR gate snapshot
+
+- PR #51 (GTFS route-network audit): the two GTFS-specific checks pass; the shared contracts-and-conformance check fails at lint. Fix the shared failure and run full CI before merge; then validate against a rights-cleared real feed.
+- PR #50 (spatial developer platform): shared contracts-and-conformance fails at lint before later test stages. The platform scope is deferred; do not treat the proposed control plane as a current build commitment.
+- PR #24 (earlier spatial-information reorientation) is a prior draft; reconcile useful decisions into the current main branch rather than merging it wholesale.
+
+Check current GitHub state before acting; this section is a dated snapshot, not a substitute for live check status.
