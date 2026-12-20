@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import zipfile
 from collections import Counter, defaultdict
@@ -23,6 +24,28 @@ def rows(zf: zipfile.ZipFile, name: str) -> list[dict[str, str]]:
             return list(csv.DictReader(decoded))
     except KeyError:
         return []
+
+
+def unique_index(records: list[dict[str, str]], key: str, filename: str) -> dict[str, dict[str, str]]:
+    """Build a primary-key index and reject missing or duplicate identifiers."""
+    indexed: dict[str, dict[str, str]] = {}
+    for line_number, record in enumerate(records, start=2):
+        identifier = record.get(key, "").strip()
+        if not identifier:
+            raise ValueError(f"{filename} row {line_number} has no {key}")
+        if identifier in indexed:
+            raise ValueError(f"{filename} contains duplicate {key}: {identifier}")
+        indexed[identifier] = record
+    return indexed
+
+
+def file_sha256(path: str | Path) -> str:
+    """Hash the exact input archive without loading it into memory."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def active_services(zf: zipfile.ZipFile, day: date) -> set[str]:
@@ -67,6 +90,22 @@ def audit(path: str | Path, day: date) -> dict[str, object]:
                 "GTFS must include routes.txt, trips.txt and stop_times.txt"
             )
 
+        # Reject broken primary/foreign-key relationships before calculating
+        # graph metrics; silently dropping orphan rows would understate service.
+        route_map = unique_index(routes, "route_id", "routes.txt")
+        trip_map = unique_index(trips, "trip_id", "trips.txt")
+        stop_map = unique_index(stops, "stop_id", "stops.txt")
+        for trip_id, trip in trip_map.items():
+            if not trip.get("route_id"):
+                raise ValueError(f"trips.txt trip {trip_id} has no route_id")
+            if trip["route_id"] not in route_map:
+                raise ValueError(
+                    f"trips.txt trip {trip_id} references unknown route_id "
+                    f"{trip['route_id']}"
+                )
+            if not trip.get("service_id"):
+                raise ValueError(f"trips.txt trip {trip_id} has no service_id")
+
         has_calendar = bool(
             rows(archive, "calendar.txt")
             or rows(archive, "calendar_dates.txt")
@@ -74,9 +113,9 @@ def audit(path: str | Path, day: date) -> dict[str, object]:
         active = active_services(archive, day) if has_calendar else None
 
         trip_route: dict[str, str] = {}
-        for trip in trips:
+        for trip_id, trip in trip_map.items():
             if active is None or trip.get("service_id") in active:
-                trip_route[trip["trip_id"]] = trip["route_id"]
+                trip_route[trip_id] = trip["route_id"]
 
         route_stops: defaultdict[str, set[str]] = defaultdict(set)
         stop_routes: defaultdict[str, set[str]] = defaultdict(set)
@@ -85,20 +124,24 @@ def audit(path: str | Path, day: date) -> dict[str, object]:
         for trip_id, route_id in trip_route.items():
             trip_counts[route_id] += 1
 
-        for stop_time in stop_times:
-            trip_id = stop_time.get("trip_id")
+        for line_number, stop_time in enumerate(stop_times, start=2):
+            trip_id = stop_time.get("trip_id", "")
+            stop_id = stop_time.get("stop_id", "")
+            if trip_id not in trip_map:
+                raise ValueError(
+                    f"stop_times.txt row {line_number} references unknown trip_id {trip_id}"
+                )
+            if stop_id not in stop_map:
+                raise ValueError(
+                    f"stop_times.txt row {line_number} references unknown stop_id {stop_id}"
+                )
             if trip_id not in trip_route:
                 continue
 
             route_id = trip_route[trip_id]
-            stop_id = stop_time.get("stop_id")
-            if not stop_id:
-                continue
-
             route_stops[route_id].add(stop_id)
             stop_routes[stop_id].add(route_id)
 
-        route_map = {route["route_id"]: route for route in routes}
         valid_routes = set(route_map) & set(route_stops)
 
         # Two routes are adjacent when they share an exact GTFS stop_id.
@@ -167,8 +210,15 @@ def audit(path: str | Path, day: date) -> dict[str, object]:
                 }
             )
 
+        input_path = Path(path)
         summary = {
-            "input": Path(path).name,
+            "input": input_path.name,
+            "input_size_bytes": input_path.stat().st_size,
+            "input_sha256": file_sha256(input_path),
+            "gtfs_files": sorted(
+                name for name in archive.namelist()
+                if name.endswith(".txt") and "/" not in name
+            ),
             "analysis_date": day.isoformat(),
             "agency_count": len(agencies),
             "route_count_in_feed": len(routes),
