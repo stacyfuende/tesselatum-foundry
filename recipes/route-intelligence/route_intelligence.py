@@ -81,6 +81,10 @@ def active_services(zf: zipfile.ZipFile, day: date) -> set[str]:
 def audit(path: str | Path, day: date) -> dict[str, object]:
     """Audit route connectivity and scheduled trip supply for one date."""
     with zipfile.ZipFile(path) as archive:
+        member_names = [member.filename for member in archive.infolist()]
+        if len(member_names) != len(set(member_names)):
+            raise ValueError("GTFS archive contains duplicate member names")
+
         agencies = rows(archive, "agency.txt")
         routes = rows(archive, "routes.txt")
         trips = rows(archive, "trips.txt")
