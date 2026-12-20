@@ -151,10 +151,18 @@ This is an operational budget constraint, not a change to the quality gate: requ
 - **Gazette reconstruction** remains a maintained intake capability. Its feature-development phase is closed; it is not the near-term roadmap.
 - **Spatial developer control plane, broad SDK ecosystem, marketplace, autonomous agent layer and unrelated capability families** are deferred until a named buyer or multiple proven consumers justify them.
 
-### Current PR gate snapshot
+### Current PR gate snapshot — 20 December 2026
 
-- PR #51 (GTFS route-network audit): the two GTFS-specific checks pass; the shared contracts-and-conformance check fails at lint. Fix the shared failure and run full CI before merge; then validate against a rights-cleared real feed.
-- PR #50 (spatial developer platform): shared contracts-and-conformance fails at lint before later test stages. The platform scope is deferred; do not treat the proposed control plane as a current build commitment.
-- PR #24 (earlier spatial-information reorientation) is a prior draft; reconcile useful decisions into the current main branch rather than merging it wholesale.
+- **PR #51 — GTFS route-network audit:** merged to `main` as `c7dc3d038cd616529631cb4c245ba36473b923f5`. Full CI passed after lint repair. It remains a synthetic-fixture-only prototype; a rights-cleared real-feed run and buyer validation are still required.
+- **PR #27 — provider-neutral network routing plus application API:** draft; latest branch has a successful contracts-and-conformance run, but it is 14 commits behind current main and diverged from the current README, CI and project-status history. Do not merge as-is. Reconcile into a clean branch based on current main, preserve current product-roadmap decisions, then run full CI. No live OpenRouteService call or production deployment has been verified.
+- **PR #25 — standalone network routing capability:** closed as superseded by PR #27. Do not merge both implementations.
+- **PRs #28 and #30 — Gazette graph reconstruction and validation branch:** closed/deferred. Gazette feature development is closed; retain branches only as historical engineering material.
+- **PRs #31 and #32 — tenant-scoped PostgreSQL Run and definition persistence:** closed/deferred until a contracted multi-customer workload justifies hosted multi-tenancy and its operational controls.
+- **PRs #33 and #43 — cumulative Gazette runtimes:** closed/deferred; do not treat their endpoints as supported product capabilities.
+- **PR #44 — intermediate durable Job security slice:** closed as superseded by PR #45.
+- **PR #45 — durable tenant-safe Job runtime:** remains a draft research candidate. No migrations or Render changes are approved; defer until a named workflow requires durable asynchronous execution.
+- **PR #22 — raster band statistics:** remains outside the current Route Intelligence proof. Do not prioritise additional raster work until a concrete EO/raster workflow or buyer justifies it.
+- **PR #50 — spatial developer platform:** deferred; do not treat the proposed control plane as a current build commitment.
 
+Current priority: one evidence-backed route-intelligence workflow and a clean, bounded Foundry-to-RouteTool interface. Keep hosted compute, multi-tenant persistence and operator runtimes out of scope until required by a real customer or repeated product use.
 Check current GitHub state before acting; this section is a dated snapshot, not a substitute for live check status.
