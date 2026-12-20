@@ -23,7 +23,7 @@ Outputs:
 
 ## Input integrity and reproducibility
 
-Before calculating metrics, the workflow rejects duplicate or missing route, trip and stop identifiers; trips referencing unknown routes; and stop-time rows referencing unknown trips or stops. This prevents broken foreign-key relationships from being silently dropped and understating the network. The summary records the exact ZIP byte size, SHA-256 checksum and root-level GTFS text-file inventory so a result can be tied to its precise input archive. The checksum identifies bytes; it does not establish source ownership, licensing or permission. Preserve those records separately with the feed date and applicable terms.
+Before calculating metrics, the workflow rejects duplicate ZIP member names, duplicate or missing route, trip and stop identifiers; trips referencing unknown routes; and stop-time rows referencing unknown trips or stops. This prevents broken foreign-key relationships from being silently dropped and understating the network. The summary records the exact ZIP byte size, SHA-256 checksum and root-level GTFS text-file inventory so a result can be tied to its precise input archive. The checksum identifies bytes; it does not establish source ownership, licensing or permission. Preserve those records separately with the feed date and applicable terms.
 
 ## How the workflow reasons
 
