@@ -26,7 +26,9 @@ def rows(zf: zipfile.ZipFile, name: str) -> list[dict[str, str]]:
         return []
 
 
-def unique_index(records: list[dict[str, str]], key: str, filename: str) -> dict[str, dict[str, str]]:
+def unique_index(
+    records: list[dict[str, str]], key: str, filename: str
+) -> dict[str, dict[str, str]]:
     """Build a primary-key index and reject missing or duplicate identifiers."""
     indexed: dict[str, dict[str, str]] = {}
     for line_number, record in enumerate(records, start=2):
