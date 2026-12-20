@@ -166,3 +166,10 @@ This is an operational budget constraint, not a change to the quality gate: requ
 
 Current priority: one evidence-backed route-intelligence workflow and a clean, bounded Foundry-to-RouteTool interface. Keep hosted compute, multi-tenant persistence and operator runtimes out of scope until required by a real customer or repeated product use.
 Check current GitHub state before acting; this section is a dated snapshot, not a substitute for live check status.
+
+
+### Routing integration branch transition — 20 December 2026
+
+- PR #25 is closed as superseded.
+- PR #27 is retained temporarily as the historical implementation source; it is superseded by clean PR #52 based directly on current main. Close #27 after #52 has passed full CI and the integration is accepted.
+- PR #52 has one commit based on current main, contains the reviewed routing capability/API change set, and GitHub reports a clean mergeable state. Its fresh `contracts-and-conformance` job is in progress. Do not merge until the job completes successfully and review is complete.
