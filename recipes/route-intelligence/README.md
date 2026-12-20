@@ -17,9 +17,13 @@ python route_intelligence.py path/to/gtfs.zip --date 2026-12-19 --out audit-outp
 ```
 
 Outputs:
-- `summary.json`: feed coverage, active trips, route-graph components and explicit limitations.
+- `summary.json`: feed coverage, active trips, route-graph components, exact input ZIP SHA-256/size/file inventory and explicit limitations.
 - `routes.csv`: route stop counts, shared-stop counts, intersecting routes and scheduled trip counts on the selected date.
 - `stops.csv`: stop route-degree and route membership, useful for inspecting interchange candidates.
+
+## Input integrity and reproducibility
+
+Before calculating metrics, the workflow rejects duplicate or missing route, trip and stop identifiers; trips referencing unknown routes; and stop-time rows referencing unknown trips or stops. This prevents broken foreign-key relationships from being silently dropped and understating the network. The summary records the exact ZIP byte size, SHA-256 checksum and root-level GTFS text-file inventory so a result can be tied to its precise input archive. The checksum identifies bytes; it does not establish source ownership, licensing or permission. Preserve those records separately with the feed date and applicable terms.
 
 ## How the workflow reasons
 
@@ -47,4 +51,4 @@ Use only feeds the customer owns or is authorized to process, or public feeds wh
 
 ## Validation
 
-See `test_route_intelligence.py`. Synthetic fixtures test shared-stop graph construction, date-based service selection, disconnected components and missing required files. No real city feed or operational performance claim is bundled.
+See `test_route_intelligence.py`. Synthetic fixtures test shared-stop graph construction, date-based service selection, disconnected components, primary/foreign-key integrity, exact input identity and missing required files. No real city feed or operational performance claim is bundled.
