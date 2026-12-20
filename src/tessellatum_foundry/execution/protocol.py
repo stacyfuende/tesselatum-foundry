@@ -27,13 +27,13 @@ class SpatialWorkerIdentity(Protocol):
     worker_id: str
     worker_type: str
 
-    def image_digest(self) -> str:
-        """Return the immutable image identity that will execute the request."""
-        ...
-
 
 class VectorBufferWorker(SpatialWorkerIdentity, Protocol):
     """Execution contract required by the vector.buffer Run service."""
+
+    def image_digest(self) -> str:
+        """Return the immutable container image digest used for execution."""
+        ...
 
     def execute(
         self,
@@ -52,6 +52,10 @@ class VectorBufferWorker(SpatialWorkerIdentity, Protocol):
 class VectorReprojectWorker(SpatialWorkerIdentity, Protocol):
     """Execution contract required by the vector.reproject Run service."""
 
+    def image_digest(self) -> str:
+        """Return the immutable container image digest used for execution."""
+        ...
+
     def execute(
         self,
         *,
@@ -63,6 +67,31 @@ class VectorReprojectWorker(SpatialWorkerIdentity, Protocol):
         runtime_image_digest: str | None = None,
     ) -> WorkerResult:
         """Execute a normalized reprojection request and return an untrusted result."""
+        ...
+
+
+@dataclass(frozen=True)
+class NetworkRouteWorkerResult:
+    """Two normalized outputs and provider evidence returned by a routing worker."""
+
+    route_feature_collection: dict[str, Any]
+    legs_collection: dict[str, Any]
+    provenance: dict[str, Any]
+    duration_ms: int
+
+
+class NetworkRouteWorker(SpatialWorkerIdentity, Protocol):
+    """Execution contract for provider-backed network.route workers."""
+
+    def execute(
+        self,
+        *,
+        input_bytes: bytes,
+        capability_version: str,
+        parameters: dict[str, Any],
+        request_id: str,
+    ) -> NetworkRouteWorkerResult:
+        """Execute a route request and return normalized, untrusted outputs."""
         ...
 
 

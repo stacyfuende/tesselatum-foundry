@@ -46,6 +46,7 @@ jobs:
       FOUNDRY_POSTGIS_DSN: postgresql://postgres:postgres@localhost:5432/foundry
       FOUNDRY_VECTOR_BUFFER_IMAGE: tessellatum-foundry/vector-buffer-shapely:ci
       FOUNDRY_VECTOR_BUFFER_REMOTE_IMAGE: tessellatum-foundry/vector-buffer-remote:ci
+      FOUNDRY_NETWORK_ROUTE_API_IMAGE: tessellatum-foundry/network-route-api:ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -64,11 +65,16 @@ jobs:
         run: ruff check .
       - name: Validate schemas and fixtures
         run: python scripts/validate_schemas.py
+      - name: Validate Render smoke-test Blueprint
+        run: |
+          ruby -e 'require "yaml"; config = YAML.load_file("render.yaml"); service = config.fetch("services").fetch(0); abort "unexpected Render service type" unless service["type"] == "web"; abort "unexpected runtime" unless service["runtime"] == "docker"; abort "smoke test must remain free-tier" unless service["plan"] == "free"; abort "health check missing" unless service["healthCheckPath"] == "/healthz"; keys = service.fetch("envVars").map { |entry| entry["key"] }; abort "required secret placeholders missing" unless %w[FOUNDRY_API_TOKEN OPENROUTESERVICE_API_KEY].all? { |key| keys.include?(key) }; puts "Render smoke-test Blueprint structure valid"'
       - name: Enable PostGIS extension
         run: psql "$FOUNDRY_POSTGIS_DSN" -c "CREATE EXTENSION IF NOT EXISTS postgis;"
       - name: Build isolated Shapely worker image
         run: docker build --file workers/vector_buffer/Dockerfile --tag "$FOUNDRY_VECTOR_BUFFER_IMAGE" .
       - name: Build authenticated remote worker image
         run: docker build --file workers/vector_buffer/Dockerfile.remote --tag "$FOUNDRY_VECTOR_BUFFER_REMOTE_IMAGE" .
+      - name: Build authenticated Foundry network route API image
+        run: docker build --file workers/network_route_api/Dockerfile --tag "$FOUNDRY_NETWORK_ROUTE_API_IMAGE" .
       - name: Run tests, including Docker and PostGIS execution
         run: python -m pytest
