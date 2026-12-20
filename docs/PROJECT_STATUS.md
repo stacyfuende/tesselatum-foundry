@@ -1,6 +1,6 @@
 # Project status and collaboration guide
 
-**Last updated:** 2026-12-11  
+**Last updated:** 2026-12-20  
 **Status:** Living engineering tracker. Update this document when a capability, validation gate, PR dependency, or operational assumption changes.
 
 This page is the working hand-off for contributors and future sessions. It separates implemented behavior from work that is merely proposed, in review, or not yet verified. A checked implementation item does not imply that its current branch has passed CI or is production-ready. Read [Project vision](PROJECT_VISION.md) for the broader product ambition; this tracker remains the source of truth for implementation status.
@@ -8,6 +8,17 @@ This page is the working hand-off for contributors and future sessions. It separ
 ## Project intent
 
 Tessellatum Foundry is contracts-first infrastructure for describing, composing, executing, validating, and reproducing spatial computations across engines and execution environments. Its core records are versioned Capabilities, Geo-Cells, Recipes, Runs, Artifacts, and separate Validation Reports.
+
+## Current product direction — Route Intelligence (18 December 2026)
+
+Foundry is Tessellatum's **shared spatial computation and execution foundation**. It owns versioned spatial capability contracts, reproducible execution, immutable Run/Artifact lineage, provenance and independent validation. It is not a route-reconstruction product, general GIS application, autonomous intelligence system or complete hosted developer platform. Domain intelligence and customer workflows belong in the relevant products.
+
+The near-term applied domain is **Route Intelligence**. Focus on understanding route networks as spatial systems: topology and connectivity, route/stop/segment relationships, service patterns where evidence exists, network measures, accessibility, coverage and gaps, change over time, source quality, uncertainty and operational decision support. Build one reproducible, evidence-backed workflow that answers a real operational question and can be consumed by RouteTool.
+
+Gazette-based route reconstruction is an existing enabling ingestion capability. Its feature-development phase is closed; keep it in maintenance and do not make endpoint polishing, additional reconstruction demos or deployment troubleshooting a workstream unless a verified defect blocks Route Intelligence. Route reconstruction is one way to acquire route evidence, not the product definition.
+
+The first proof should use available or bounded rights-cleared data, explicit route/network entities and provenance, reusable Foundry capabilities/Recipes, independent validation, visible limitations and a decision-ready output. Do not start large data downloads, new paid services, broad agent work or unrelated capability families without a demonstrated need.
+
 
 Engineering principles:
 - Capability contracts are canonical and engine-independent; implementations are registered separately.
@@ -22,26 +33,36 @@ Engineering principles:
 | Area | Implemented / evidenced | Remaining / qualification |
 |---|---|---|
 | Contracts and registries | JSON Schema validation, semantic Recipe graph validation, canonical Capability registry, conformance-gated implementation registry | Continue contract evolution and installed-package checks for every new capability |
-| Network routing | Provider-neutral `network.route@1.0.0`; OpenRouteService adapter; conformance-gated implementation manifest; independent route critic; two-output Run/Artifact lifecycle; provider provenance; Recipe runner and mocked integration tests on `feat/network-route-capability-v1` | Full repository CI passed on branch head `d97cab4dc544490ab90bc647b7880cbf3bd6bca2` (workflow run 48776120364; 236 tests), including package installation, lint, schema validation, both Docker builds, PostGIS, and the full test suite. Live provider availability, geographic coverage, usage/licensing review, and production deployment remain unverified; no live ORS call has been made |
 | Vector buffer | Shapely and PostGIS realizations; shared conformance; dedicated Run path and isolated local Docker worker | Broader CRS/geometry edge-case coverage; suitability and authoritative rights/security policy remain outside current evidence |
 | Vector reprojection | Shapely/pyproj kernel; dedicated Run path and worker; independent output critic; mixed Recipe use; target-CRS-aware evidence-gated cache | Area-of-use review is proposed in PR #20; not a positional-accuracy guarantee |
+| Network routing | Provider-neutral `network.route@1.0.0`; OpenRouteService adapter; conformance-gated manifest; independent route critic; separate route/legs Run/Artifact outputs; provenance and sequential Recipe integration | Local SDK capability only. No live provider request, geographic coverage validation, paid usage, authenticated hosted API or production deployment. Non-cacheable; strict request/output validation and hard limits remain mandatory |
 | Recipe execution | Deterministic sequential topological execution; upstream Artifact and Run lineage; mixed buffer/reproject Recipe coverage | Parallel scheduling, retries/resume policy, and broader capability families |
 | Local SDK | LocalFoundry facade over canonical registries/stores and sequential Recipe execution | Authenticated network API, multi-tenant service boundary, generated client SDK |
-| Raster band statistics | Initial kernel, contract, Rasterio/NumPy packaging, independent critic, and generated GeoTIFF tests are proposed in PR #21 | Not yet integrated into Run/Artifact/Recipe lifecycle. The feature branch now processes source blocks incrementally in both the kernel and independent critic, with a multi-tile regression test. This bounds working memory to a source block, but CI verification is still outstanding; very wide striped rasters can still have large blocks. Verify CI and installed distribution before treating the branch as conformant |
+| Raster band statistics | Initial kernel, contract, Rasterio/NumPy packaging, independent critic, and generated GeoTIFF tests are proposed in PR #22 | Not yet integrated into Run/Artifact/Recipe lifecycle. The feature branch now processes source blocks incrementally in both the kernel and independent critic, with a multi-tile regression test. This bounds working memory to a source block, but CI verification is still outstanding; very wide striped rasters can still have large blocks. Verify CI and installed distribution before treating the branch as conformant |
 | Remote worker | Authenticated HTTPS transport and service exist for vector capabilities | PR #13 concurrency bound and PR #15 process-isolated hard timeouts are open; production ingress, resource policy, monitoring, secret rotation and deployment verification remain |
 | Provenance / methodology | Rights declarations and lineage are recorded; buffer approximation and reprojection operation evidence are recorded | Declarations are not proof of legal permission; suitability, authoritative rights policy, security policy and accuracy assessment require additional inputs and governance |
 
 ## Active pull requests and dependency notes
 
-All states below are a snapshot; check GitHub before acting.
+Snapshot reviewed 20 December 2026. Check the current GitHub state before acting.
 
-- [PR #25 — provider-neutral network routing](https://github.com/stacyfuende/tesselatum-foundry/pull/25) (feat/network-route-capability-v1, draft): OpenRouteService adapter, conformance-gated implementation manifest, independent critic for route geometry and ordered stops, two-output Run/Artifact lifecycle, provider provenance, mocked worker/adapter tests, Recipe registration and LocalFoundry injection. No live ORS call or production traffic. Full CI passed on implementation head `d97cab4dc544490ab90bc647b7880cbf3bd6bca2` (workflow run 48776120364; 236 tests); live provider coverage, account access, usage/licensing, and production network behavior remain unverified before merge or external use.
-- [PR #21 — first raster capability: band statistics](https://github.com/stacyfuende/tesselatum-foundry/pull/21) (feat/raster-band-statistics): contract, Rasterio/NumPy kernel, critic, packaging, tests and ADR-044. The contract JSON serialization defect was corrected in commit 0a15c8e916325398902ee231233fdbda4e463789. Windowed kernel/critic processing and a multi-tile regression test were added through commit 3b1505d4baf2332de428dc51ff609c6869e34aac; subsequent commits added non-finite floating-sample coverage, an independent critic pass across a multi-tile raster, and a tampered-output regression test. A malformed literal-newline import in the test module was found during review and corrected; the critic was also tightened to reject boolean values masquerading as integer dimensions, band counts, or pixel counts. Latest PR head known to this tracker: 6823c6422d43b8f4e204e57ecd25cdb2bc852d5d. Added a striped GeoTIFF window-aggregation regression test. GitHub Actions and combined-status queries returned no runs or statuses for this head; do not mark CI as passed. The PR explicitly says its implementation manifest is not_run and that runtime integration is follow-on work.
-- [PR #20 — reprojection area-of-use coverage](https://github.com/stacyfuende/tesselatum-foundry/pull/20) (feat/reproject-area-of-use-check): extent-level comparison against PROJ operation area-of-use, including antimeridian-wrapping bounds. This is a methodological warning, not a guarantee of positional accuracy.
-- [PR #13 — remote worker concurrency bound](https://github.com/stacyfuende/tesselatum-foundry/pull/13): process-local semaphore and overload response. Verify full CI and container behavior before merge.
-- [PR #15 — remote worker hard timeouts](https://github.com/stacyfuende/tesselatum-foundry/pull/15): child-process isolation and server-side timeout. It is stacked on PR #13; synchronize it with the latest PR #13 head, review/merge #13 first, then retarget #15 to main and rerun CI.
+### Route Intelligence and network routing
+- [PR #51 — GTFS route-network intelligence audit](https://github.com/stacyfuende/tesselatum-foundry/pull/51): **merged 20 December 2026** as `c7dc3d038cd616529631cb4c245ba36473b923f5`. Ruff lint, schema/fixture validation, both GTFS-specific checks, Docker image builds and the full PostGIS test job passed after the lint repair. The merged recipe remains a prototype: only synthetic fixtures have been validated; a rights-cleared real-feed run and buyer validation are still required before customer use.
+- [PR #27 — trusted network-routing application API](https://github.com/stacyfuende/tesselatum-foundry/pull/27): includes the provider-neutral `network.route@1.0.0` capability and API. Current check reports success, but the PR is draft and GitHub reports a dirty merge state. Its own verification notes say the API tests use a fake worker and no live OpenRouteService request was made. Its Render Blueprint is a free-tier smoke-test proposal, not a customer deployment; production requires paid always-on compute, persistent storage, backups, monitoring and reviewed ingress. Do not deploy or merge until branch conflicts and live integration evidence are resolved.
+- [PR #25 — provider-neutral network routing capability](https://github.com/stacyfuende/tesselatum-foundry/pull/25): standalone capability branch with a successful contracts-and-conformance check. PR #27 contains this capability plus the HTTP API, so avoid merging both independently and creating duplicate/conflicting history. Select one clean, fully verified integration path.
+- [PR #26 — bounded and isolated remote worker execution](https://github.com/stacyfuende/tesselatum-foundry/pull/26): current contracts-and-conformance check passes. Keep as a security/reliability prerequisite for remote worker exposure; verify runtime container behavior and production ingress before use.
 
-PR order: resolve #13 before #15. PR #20 and #21 are independent forward workstreams and need their own CI/review. Do not merge solely because code has been committed.
+### Tenant-scoped and Gazette runtime proposals
+- [PR #31 — tenant-scoped PostgreSQL Run persistence](https://github.com/stacyfuende/tesselatum-foundry/pull/31) and [PR #32 — tenant-scoped Geo-Cell/Recipe catalog](https://github.com/stacyfuende/tesselatum-foundry/pull/32): their recorded CI checks pass, but each explicitly leaves part of the full multi-tenant runtime incomplete and neither migration is applied to a live database. Defer until a real hosted customer workflow requires durable tenant-scoped records and the full security boundary can be reviewed together.
+- [PR #33 — tenant-scoped Gazette worker composition](https://github.com/stacyfuende/tesselatum-foundry/pull/33), [PR #43 — owner-authenticated Gazette runtime](https://github.com/stacyfuende/tesselatum-foundry/pull/43), [PR #44 — durable-job tenant isolation](https://github.com/stacyfuende/tesselatum-foundry/pull/44), and [PR #45 — tenant-safe durable job runtime](https://github.com/stacyfuende/tesselatum-foundry/pull/45) are stacked or overlapping Gazette runtime/security work. Several current checks pass, but these proposals are not an approved production system. Do not merge isolated pieces out of dependency order or apply their migrations to a live database without a reviewed staging plan.
+- [PR #30 — Gazette route safety validation](https://github.com/stacyfuende/tesselatum-foundry/pull/30) and [PR #28 — Gazette network graph/source parsing](https://github.com/stacyfuende/tesselatum-foundry/pull/28) belong to the earlier Gazette reconstruction programme. Gazette feature development is closed; keep existing functionality in maintenance and revisit only for a verified Route Intelligence blocker.
+
+### Deferred capability expansion
+- [PR #22 — raster band statistics](https://github.com/stacyfuende/tesselatum-foundry/pull/22): current checks include a successful conformance run and a cancelled earlier run. The implementation manifest remains `not_run` and the capability is not yet integrated into the Run/Artifact/Recipe lifecycle. Keep deferred until an EO/raster workflow and full lifecycle integration justify it.
+
+### Portfolio disposition
+- Earlier broad product-platform proposals and Gazette discovery extensions have been closed as deferred or superseded. Their branches remain available for selective recovery; they are not active implementation commitments.
+- Do not interpret open PR count as delivery progress. Prioritise one validated Route Intelligence workflow and the minimum secure infrastructure it requires.
 
 ## Raster statistics: implementation contract and next steps
 
@@ -86,7 +107,6 @@ Do not equate an empty status list with success. Do not claim a CI pass without 
 ## Decision and evidence index
 
 - [ADR-043](decisions/043-reprojection-area-of-use-coverage.md): reprojection area-of-use coverage (PR #20).
-- [ADR-045](decisions/045-provider-neutral-network-routing.md): provider-neutral network routing contract; implementation and runtime integration remain follow-on work.
 - [ADR-044](decisions/044-raster-band-statistics.md): raster band statistics scope and semantics (PR #21).
 - [ADR-039](decisions/039-methodological-evidence.md), [ADR-040](decisions/040-buffer-arc-approximation.md), [ADR-041](decisions/041-buffer-arc-tolerance.md), [ADR-042](decisions/042-reprojection-operation-evidence.md): methodology and operation evidence.
 - [ADR-032](decisions/032-authenticated-remote-worker-transport.md) and [ADR-036](decisions/036-remote-vector-capability-dispatch.md): remote transport and capability dispatch.
@@ -122,3 +142,25 @@ Until the monthly allowance resets:
 - Before any deliberate hosted run, inspect the current PR head and existing checks to avoid duplicating a run already in progress or completed.
 
 This is an operational budget constraint, not a change to the quality gate: required verification must still be completed before merge or release. If the remaining allowance becomes insufficient, defer non-critical merges rather than treating missing CI as a pass.
+
+
+## Product estate alignment — 20 December 2026
+
+- **Route Intelligence** is the first applied workflow and near-term proof, not a separate generic platform. It should answer one real route/network question with rights-cleared data, explicit provenance, reproducible analysis and independently checked outputs.
+- **RouteTool** is the customer-facing route-planning and network-intelligence workspace. It consumes Foundry through a narrow authenticated service boundary when that boundary is verified.
+- **Tessellatum Core** remains the private application backend; it is not a second Foundry execution engine.
+- **Gazette reconstruction** remains a maintained intake capability. Its feature-development phase is closed; it is not the near-term roadmap.
+- **Spatial developer control plane, broad SDK ecosystem, marketplace, autonomous agent layer and unrelated capability families** are deferred until a named buyer or multiple proven consumers justify them.
+
+### Current PR gate snapshot
+
+- PR #51 (GTFS route-network audit): the two GTFS-specific checks pass; the shared contracts-and-conformance check fails at lint. Fix the shared failure and run full CI before merge; then validate against a rights-cleared real feed.
+- PR #50 (spatial developer platform): shared contracts-and-conformance fails at lint before later test stages. The platform scope is deferred; do not treat the proposed control plane as a current build commitment.
+- PR #24 (earlier spatial-information reorientation) is a prior draft; reconcile useful decisions into the current main branch rather than merging it wholesale.
+
+Check current GitHub state before acting; this section is a dated snapshot, not a substitute for live check status.
+
+
+## Network routing capability — 20 December 2026
+
+The provider-neutral `network.route@1.0.0` capability is implemented in this branch and has a full passing CI run on the branch's current implementation baseline. It integrates with Foundry's Run, Artifact, Validation Report and Recipe lifecycle. The OpenRouteService adapter is opt-in, uses mocked transport in tests, and has not been exercised against a live provider. This is a local computation capability, not a hosted network API. Do not expose it to customers until a live provider test, geographic coverage review, licensing/usage review, authenticated service boundary and production operations plan are complete.
