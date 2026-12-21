@@ -51,4 +51,7 @@ This register records decisions that constrain Foundry's architecture. Each deci
 | [046](ADR-20261220-routetool-network-api-boundary.md) | Gate RouteTool integration on a verified authenticated Foundry network API | Accepted |
 | [039](039-methodological-evidence.md) | Produce operation-specific methodological evidence without a generic quality score | Accepted |
 
+| [046](046-bounded-remote-worker-concurrency.md) | Bound concurrent remote capability executions | Accepted |
+| [047](047-isolated-remote-execution-timeout.md) | Enforce hard remote execution deadlines in isolated child processes | Accepted |
+
 A decision may be superseded only by a new decision record that explains the change. Do not silently edit an accepted decision to reverse its meaning.
