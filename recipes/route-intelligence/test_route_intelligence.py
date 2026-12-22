@@ -85,6 +85,25 @@ class RouteAuditTests(unittest.TestCase):
             self.assertEqual(result["summary"]["routes_with_stop_times"], 1)
             self.assertEqual(result["summary"]["isolated_routes"], 1)
 
+
+    def test_calendar_date_exceptions_add_and_remove_service(self) -> None:
+        # GTFS exception_type=1 adds a service for one date; type=2 removes it.
+        with tempfile.TemporaryDirectory() as directory:
+            feed_path = Path(directory) / "feed.zip"
+            self.feed(feed_path)
+            with zipfile.ZipFile(feed_path, "a") as archive:
+                archive.writestr(
+                    "calendar_dates.txt",
+                    "service_id,date,exception_type\\n"
+                    "we,20261218,1\\n"
+                    "wk,20261218,2\\n",
+                )
+
+            result = audit(feed_path, date(2026, 12, 18))
+            self.assertEqual(result["summary"]["active_trip_count"], 1)
+            self.assertEqual(result["summary"]["routes_with_stop_times"], 1)
+            self.assertEqual(result["routes"][0]["route_id"], "r3")
+
     def test_missing_core_file_fails(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             feed_path = Path(directory) / "bad.zip"
